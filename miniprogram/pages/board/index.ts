@@ -1,8 +1,8 @@
 import {
   DAILY_ALL_BOARD,
-  LANGUAGE_SCOPE_DEFINITIONS,
   PERIOD_DEFINITIONS,
   getPeriodDefinition,
+  orderLanguageScopes,
   projectBoardRankEntries,
   toUtc8DateKey,
   type BoardCapture,
@@ -19,6 +19,11 @@ import {
   fetchArchivedSnapshot,
   fetchBoardLatest,
 } from "../../services/board-service";
+import {
+  ensurePreferencesHydrated,
+  getCachedPinnedLanguageScopes,
+  isPreferencesHydrated,
+} from "../../services/preferences-service";
 import {
   ensureReadMarkersHydrated,
   getCachedReadMarkers,
@@ -69,6 +74,8 @@ interface BoardPageCustom {
   allEntries: RankEntry[];
   loadedCapturedAt: string;
   loadBoard(isRefresh?: boolean): Promise<void>;
+  syncLanguageOptions(): void;
+  ensurePreferencesSynced(): void;
   ensureReadMarkersSynced(): void;
   buildFilteredView(isColdStart?: boolean): {
     entries: DisplayRankEntry[];
@@ -186,7 +193,7 @@ Page<BoardPageData, BoardPageCustom>({
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
     gainUnitLabel: getPeriodDefinition(DAILY_ALL_BOARD.period).gainUnitLabel,
     periodOptions: PERIOD_DEFINITIONS,
-    languageOptions: LANGUAGE_SCOPE_DEFINITIONS,
+    languageOptions: orderLanguageScopes(getCachedPinnedLanguageScopes()),
     newOnly: false,
     hideRead: false,
     todayDateKey: initialToday,
@@ -201,13 +208,19 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onLoad() {
+    this.syncLanguageOptions();
     void this.loadBoard(false);
+    this.ensurePreferencesSynced();
     this.ensureReadMarkersSynced();
   },
 
   onShow() {
+    this.syncLanguageOptions();
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();
+    }
+    if (!isPreferencesHydrated()) {
+      this.ensurePreferencesSynced();
     }
     if (!isReadMarkersHydrated()) {
       this.ensureReadMarkersSynced();
@@ -216,6 +229,9 @@ Page<BoardPageData, BoardPageCustom>({
 
   onPullDownRefresh() {
     void this.loadBoard(true);
+    if (!isPreferencesHydrated()) {
+      this.ensurePreferencesSynced();
+    }
     if (!isReadMarkersHydrated()) {
       this.ensureReadMarkersSynced();
     }
@@ -330,9 +346,31 @@ Page<BoardPageData, BoardPageCustom>({
 
   onRetry() {
     void this.loadBoard(false);
+    if (!isPreferencesHydrated()) {
+      this.ensurePreferencesSynced();
+    }
     if (!isReadMarkersHydrated()) {
       this.ensureReadMarkersSynced();
     }
+  },
+
+  syncLanguageOptions() {
+    const ordered = orderLanguageScopes(getCachedPinnedLanguageScopes());
+    const current = this.data.languageOptions;
+    const isSameOrder =
+      current.length === ordered.length &&
+      current.every((definition, index) => definition.scope === ordered[index]?.scope);
+    if (!isSameOrder) {
+      this.setData({ languageOptions: ordered });
+    }
+  },
+
+  ensurePreferencesSynced() {
+    void ensurePreferencesHydrated()
+      .then(() => {
+        this.syncLanguageOptions();
+      })
+      .catch(() => undefined);
   },
 
   ensureReadMarkersSynced() {

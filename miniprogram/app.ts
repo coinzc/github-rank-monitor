@@ -1,5 +1,6 @@
 import { CLOUDBASE_ENV_ID } from "./config";
 import { hydrateBookmarksSilently } from "./services/bookmark-service";
+import { hydratePreferencesSilently } from "./services/preferences-service";
 import { hydrateReadMarkersSilently } from "./services/read-marker-service";
 
 App({
@@ -14,6 +15,7 @@ App({
       traceUser: true,
     });
 
+    hydratePreferencesSilently();
     hydrateBookmarksSilently();
     hydrateReadMarkersSilently();
   },

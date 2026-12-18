@@ -38,10 +38,21 @@ export {
   buildReadMarkerMap,
   isRankEntryRead,
   projectBoardRankEntries,
+  sortReadMarkersNewestFirst,
   type BoardViewOptions,
   type ProjectedRankEntry,
   type ReadMarker,
 } from "./read-markers";
+
+export {
+  DEFAULT_PINNED_LANGUAGE_SCOPES,
+  movePinnedLanguageScope,
+  normalizePinnedLanguageScopes,
+  orderLanguageScopes,
+  partitionLanguageScopes,
+  togglePinnedLanguageScope,
+  type ReaderPreferences,
+} from "./preferences";
 
 export {
   SEARCH_PAGE_SIZE,
@@ -108,6 +119,7 @@ export const COLLECTIONS = {
   BOARD_LATEST: "board_latest",
   SNAPSHOTS: "snapshots",
   REPOSITORIES: "repositories",
+  READER_PREFERENCES: "reader_preferences",
   READER_BOOKMARKS: "reader_bookmarks",
   READER_READ_MARKERS: "reader_read_markers",
 } as const;

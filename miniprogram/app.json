@@ -2,6 +2,7 @@
   "pages": [
     "pages/board/index",
     "pages/bookmarks/index",
+    "pages/me/index",
     "pages/repository-detail/index",
     "pages/search/index"
   ],
@@ -25,6 +26,10 @@
       {
         "pagePath": "pages/bookmarks/index",
         "text": "收藏"
+      },
+      {
+        "pagePath": "pages/me/index",
+        "text": "我的"
       }
     ]
   },

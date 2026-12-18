@@ -1,0 +1,116 @@
+import { describe, expect, test } from "vitest";
+import {
+  DEFAULT_PINNED_LANGUAGE_SCOPES,
+  LANGUAGE_SCOPE_DEFINITIONS,
+  movePinnedLanguageScope,
+  normalizePinnedLanguageScopes,
+  orderLanguageScopes,
+  partitionLanguageScopes,
+  togglePinnedLanguageScope,
+} from "../src/index";
+
+describe("Pinned Language Scope preferences", () => {
+  test("falls back to sensible defaults when no preferences are saved", () => {
+    expect(normalizePinnedLanguageScopes(undefined)).toEqual([
+      ...DEFAULT_PINNED_LANGUAGE_SCOPES,
+    ]);
+    expect(normalizePinnedLanguageScopes(null)).toEqual([
+      ...DEFAULT_PINNED_LANGUAGE_SCOPES,
+    ]);
+
+    const ordered = orderLanguageScopes(undefined);
+    expect(ordered.map((definition) => definition.scope).slice(0, 5)).toEqual([
+      "all",
+      ...DEFAULT_PINNED_LANGUAGE_SCOPES,
+    ]);
+    expect(ordered).toHaveLength(LANGUAGE_SCOPE_DEFINITIONS.length);
+  });
+
+  test("preserves an explicit empty pinned list and places all followed by canonical curated order", () => {
+    expect(normalizePinnedLanguageScopes([])).toEqual([]);
+
+    const ordered = orderLanguageScopes([]);
+    expect(ordered.map((definition) => definition.scope)).toEqual(
+      LANGUAGE_SCOPE_DEFINITIONS.map((definition) => definition.scope),
+    );
+  });
+
+  test("deduplicates pinned Language Scopes, strips 'all' and unknown scopes, and orders pinned first", () => {
+    const normalized = normalizePinnedLanguageScopes([
+      "all",
+      "rust",
+      "unknown-lang",
+      "go",
+      "rust",
+      "jupyter-notebook",
+      "go",
+    ]);
+
+    expect(normalized).toEqual(["rust", "go", "jupyter-notebook"]);
+
+    const ordered = orderLanguageScopes(normalized);
+    expect(ordered.map((definition) => definition.scope).slice(0, 4)).toEqual([
+      "all",
+      "rust",
+      "go",
+      "jupyter-notebook",
+    ]);
+    // Every curated LanguageScope appears exactly once
+    expect(ordered).toHaveLength(LANGUAGE_SCOPE_DEFINITIONS.length);
+    expect(new Set(ordered.map((definition) => definition.scope)).size).toBe(
+      LANGUAGE_SCOPE_DEFINITIONS.length,
+    );
+  });
+
+  test("partitions curated mainstream languages into ordered pinned and canonical unpinned lists without 'all'", () => {
+    const { pinned, unpinned } = partitionLanguageScopes(["vue", "rust"]);
+
+    expect(pinned.map((definition) => definition.scope)).toEqual(["vue", "rust"]);
+    expect(unpinned.some((definition) => definition.scope === "all")).toBe(false);
+    expect(unpinned.some((definition) => definition.scope === "vue")).toBe(false);
+    expect(unpinned.some((definition) => definition.scope === "rust")).toBe(false);
+    expect(pinned.length + unpinned.length).toBe(
+      LANGUAGE_SCOPE_DEFINITIONS.length - 1,
+    );
+  });
+
+  test("toggles pinning and reorders pinned Language Scopes safely at boundaries", () => {
+    const afterPin = togglePinnedLanguageScope(["rust", "go"], "swift");
+    expect(afterPin).toEqual(["rust", "go", "swift"]);
+
+    const afterUnpin = togglePinnedLanguageScope(afterPin, "go");
+    expect(afterUnpin).toEqual(["rust", "swift"]);
+
+    // Ignoring 'all' on toggle
+    expect(togglePinnedLanguageScope(afterUnpin, "all")).toEqual([
+      "rust",
+      "swift",
+    ]);
+
+    // Move up / down
+    expect(movePinnedLanguageScope(["rust", "go", "swift"], "swift", "up")).toEqual([
+      "rust",
+      "swift",
+      "go",
+    ]);
+    expect(movePinnedLanguageScope(["rust", "go", "swift"], "rust", "down")).toEqual([
+      "go",
+      "rust",
+      "swift",
+    ]);
+
+    // Boundary no-ops
+    expect(movePinnedLanguageScope(["rust", "go"], "rust", "up")).toEqual([
+      "rust",
+      "go",
+    ]);
+    expect(movePinnedLanguageScope(["rust", "go"], "go", "down")).toEqual([
+      "rust",
+      "go",
+    ]);
+    expect(movePinnedLanguageScope(["rust", "go"], "python", "up")).toEqual([
+      "rust",
+      "go",
+    ]);
+  });
+});

@@ -3,6 +3,7 @@ import {
   buildReadMarkerMap,
   isRankEntryRead,
   projectBoardRankEntries,
+  sortReadMarkersNewestFirst,
   type RankEntry,
 } from "../src/index";
 
@@ -156,6 +157,22 @@ describe("projectBoardRankEntries", () => {
     });
     expect(combinedView.map((p) => p.entry.slug)).toEqual([
       "c/read-new-resurfaced",
+    ]);
+  });
+});
+
+describe("sortReadMarkersNewestFirst", () => {
+  test("sorts Read Markers newest lastReadAt first with deterministic slug tie-breaking", () => {
+    const sorted = sortReadMarkersNewestFirst([
+      { slug: "org/older", lastReadAt: "2026-12-16T08:00:00.000Z" },
+      { slug: "org/zebra", lastReadAt: "2026-12-18T10:00:00.000Z" },
+      { slug: "org/alpha", lastReadAt: "2026-12-18T10:00:00.000Z" },
+    ]);
+
+    expect(sorted.map((marker) => marker.slug)).toEqual([
+      "org/alpha",
+      "org/zebra",
+      "org/older",
     ]);
   });
 });

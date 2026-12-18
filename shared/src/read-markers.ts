@@ -39,6 +39,17 @@ export function buildReadMarkerMap(
   return byDocId;
 }
 
+export function sortReadMarkersNewestFirst(
+  markers: readonly ReadMarker[],
+): ReadMarker[] {
+  return [...markers].sort((left, right) => {
+    if (left.lastReadAt !== right.lastReadAt) {
+      return right.lastReadAt.localeCompare(left.lastReadAt);
+    }
+    return left.slug.localeCompare(right.slug);
+  });
+}
+
 export function isRankEntryRead(
   entry: Pick<RankEntry, "slug" | "isNewEntry">,
   readMarkersByDocId: ReadonlyMap<string, ReadMarker>,
