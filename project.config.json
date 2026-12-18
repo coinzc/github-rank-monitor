@@ -1,0 +1,43 @@
+{
+  "miniprogramRoot": "miniprogram/",
+  "projectname": "github-rank-monitor",
+  "description": "GitHub Trending monitor WeChat Mini Program",
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "libVersion": "3.7.0",
+  "packOptions": {
+    "ignore": [
+      {
+        "value": "pipeline",
+        "type": "folder"
+      },
+      {
+        "value": "shared",
+        "type": "folder"
+      },
+      {
+        "value": "docs",
+        "type": "folder"
+      },
+      {
+        "value": ".scratch",
+        "type": "folder"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "useCompilerPlugins": ["typescript"],
+    "packNpmManually": true,
+    "packNpmRelationList": [
+      {
+        "packageJsonPath": "./miniprogram/package.json",
+        "miniprogramNpmDistDir": "./miniprogram/"
+      }
+    ]
+  }
+}

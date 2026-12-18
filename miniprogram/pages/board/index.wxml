@@ -1,0 +1,53 @@
+<view class="board-page">
+  <view class="board-header">
+    <view class="board-title-row">
+      <text class="board-title">GitHub 日榜</text>
+      <t-tag size="small" variant="light" theme="primary">全部语言</t-tag>
+    </view>
+    <text class="board-updated" wx:if="{{updatedLabel}}">更新于 {{updatedLabel}}</text>
+  </view>
+
+  <view class="state-container" wx:if="{{status === 'loading'}}">
+    <t-loading theme="circular" size="48rpx" text="正在加载最新榜单..." layout="vertical" />
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'error'}}">
+    <t-empty icon="error-circle" description="{{errorMessage}}" />
+    <view class="retry-wrap">
+      <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
+    </view>
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'empty'}}">
+    <t-empty icon="info-circle" description="暂无榜单数据，等待首次同步" />
+  </view>
+
+  <view class="entry-list" wx:else>
+    <view class="entry-card" wx:for="{{entries}}" wx:key="slug">
+      <view class="entry-top">
+        <view class="rank-badge {{item.rank <= 3 ? 'rank-badge--top' : ''}}">
+          {{item.rank}}
+        </view>
+        <view class="repo-identity">
+          <text class="repo-owner">{{item.owner}}/</text>
+          <text class="repo-name">{{item.name}}</text>
+        </view>
+      </view>
+
+      <text class="repo-desc" wx:if="{{item.description}}">{{item.description}}</text>
+      <text class="repo-desc repo-desc--muted" wx:else>暂无仓库简介</text>
+
+      <view class="entry-meta">
+        <view class="meta-left">
+          <t-tag wx:if="{{item.primaryLanguage}}" size="small" variant="light" theme="default">
+            {{item.primaryLanguage}}
+          </t-tag>
+          <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
+        </view>
+        <view class="gain-pill">
+          <text>+{{item.starsGainedLabel}} 今日</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

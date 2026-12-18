@@ -1,0 +1,14 @@
+{
+  "pages": [
+    "pages/board/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTitleText": "GitHub 榜单",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f6f8fa"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

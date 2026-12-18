@@ -1,0 +1,15 @@
+{
+  "name": "github-rank-monitor",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build:shared": "pnpm --filter @github-rank-monitor/shared build",
+    "typecheck": "pnpm build:shared && pnpm -r typecheck",
+    "test": "vitest run",
+    "sync": "pnpm build:shared && pnpm --filter @github-rank-monitor/pipeline sync"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}
