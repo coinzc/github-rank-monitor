@@ -1,6 +1,7 @@
 {
   "pages": [
-    "pages/board/index"
+    "pages/board/index",
+    "pages/repository-detail/index"
   ],
   "window": {
     "backgroundTextStyle": "dark",

@@ -271,6 +271,11 @@ describe("runSyncCycle", () => {
       license: "MIT",
       topics: ["react", "nextjs"],
       brief: null,
+      latestRankedAt: "2026-12-18T12:00:00.000Z",
+      latestPeriodGains: { daily: 1280 },
+      trajectory: [
+        { dateKey: "2026-12-18", bestRank: 1, totalStars: 128500 },
+      ],
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
 
@@ -287,6 +292,11 @@ describe("runSyncCycle", () => {
       license: null,
       topics: [],
       brief: null,
+      latestRankedAt: "2026-12-18T12:00:00.000Z",
+      latestPeriodGains: { daily: 1200 },
+      trajectory: [
+        { dateKey: "2026-12-18", bestRank: 3, totalStars: 340500 },
+      ],
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
   });
@@ -1261,5 +1271,110 @@ describe("runSyncCycle", () => {
     expect(result.briefFailures[0]?.reason).toMatch(/README fetch failed/i);
     expect(result.briefFailures[6]?.reason).toMatch(/consecutive/i);
     expect((await store.getRepository("org/one"))?.brief).toBeNull();
+  });
+
+  test("maintains bounded 30-day recorded trajectory on repositories using best daily rank without polling unranked days", async () => {
+    const store = createInMemoryRankingStore();
+
+    // 2026-11-10 (>30 days before Dec 15)
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "vercel", name: "next.js", stars: 120000, gain: 300 },
+          ]),
+        ),
+        store,
+        clock: createFixedClock("2026-11-10T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    // 2026-12-10: ranked #2 on daily:all, #1 on daily:typescript, #3 on weekly:all
+    const dec10Boards: readonly Board[] = [
+      { period: "daily", languageScope: "all" },
+      { period: "daily", languageScope: "typescript" },
+      { period: "weekly", languageScope: "all" },
+    ];
+    const dec10Github = createStubGitHubDataSource("", {}, {
+      async fetchTrendingHtml(board) {
+        const key = makeBoardKey(board);
+        if (key === "daily:all") {
+          return buildTrendingHtml([
+            { owner: "astral-sh", name: "ruff", stars: 30000, gain: 600 },
+            { owner: "vercel", name: "next.js", stars: 125000, gain: 450 },
+          ]);
+        }
+        if (key === "daily:typescript") {
+          return buildTrendingHtml([
+            { owner: "vercel", name: "next.js", stars: 125000, gain: 450 },
+          ]);
+        }
+        return buildTrendingHtml([
+          { owner: "a", name: "one", stars: 1000, gain: 100 },
+          { owner: "b", name: "two", stars: 1000, gain: 100 },
+          { owner: "vercel", name: "next.js", stars: 125000, gain: 2400 },
+        ]);
+      },
+    });
+
+    await runSyncCycle(
+      {
+        github: dec10Github,
+        store,
+        clock: createFixedClock("2026-12-10T15:55:00.000Z"),
+      },
+      { boards: dec10Boards },
+    );
+
+    // 2026-12-12: vercel/next.js is NOT ranked -> must NOT be polled or get a synthetic point
+    const metadataRequests: string[] = [];
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "astral-sh", name: "ruff", stars: 31000, gain: 500 },
+          ]),
+          {},
+          {
+            async fetchRepositoryMetadata(owner, name) {
+              metadataRequests.push(`${owner}/${name}`);
+              return null;
+            },
+          },
+        ),
+        store,
+        clock: createFixedClock("2026-12-12T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+    expect(metadataRequests).toEqual(["astral-sh/ruff"]);
+
+    // 2026-12-15: vercel/next.js returns at #3 -> 2026-11-10 (>30d) is pruned, Dec 12 omitted
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "a", name: "one", stars: 1000, gain: 50 },
+            { owner: "b", name: "two", stars: 1000, gain: 40 },
+            { owner: "vercel", name: "next.js", stars: 128000, gain: 520 },
+          ]),
+        ),
+        store,
+        clock: createFixedClock("2026-12-15T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    const nextRepository = await store.getRepository("vercel/next.js");
+    expect(nextRepository?.latestRankedAt).toBe("2026-12-15T15:55:00.000Z");
+    expect(nextRepository?.latestPeriodGains).toEqual({
+      daily: 520,
+      weekly: 2400,
+    });
+    expect(nextRepository?.trajectory).toEqual([
+      { dateKey: "2026-12-10", bestRank: 1, totalStars: 125000 },
+      { dateKey: "2026-12-15", bestRank: 3, totalStars: 128000 },
+    ]);
   });
 });

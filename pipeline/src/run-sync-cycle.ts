@@ -8,6 +8,7 @@ import {
   repositoryUrlFromSlug,
   shiftUtc8DateKey,
   toUtc8DateKey,
+  upsertTrajectoryPoint,
   type BaseRankEntry,
   type Board,
   type BoardKey,
@@ -79,6 +80,8 @@ interface CycleRepositoryContext {
   readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
   readonly repositoryCache: Map<string, Repository>;
   readonly dirtyRepositoryIds: Set<string>;
+  readonly bestDailyRankByDocId: Map<string, number>;
+  readonly bestFallbackRankByDocId: Map<string, number>;
   readonly briefFailures: BriefGenerationFailure[];
   consecutiveBriefFailures: number;
 }
@@ -224,6 +227,11 @@ async function resolveRepositoryRecord(
       license,
       topics,
       brief,
+      latestRankedAt: context.capturedAt,
+      ...(existing?.latestPeriodGains
+        ? { latestPeriodGains: existing.latestPeriodGains }
+        : {}),
+      ...(existing?.trajectory ? { trajectory: existing.trajectory } : {}),
       ...(existing?.periodAppearances
         ? { periodAppearances: existing.periodAppearances }
         : {}),
@@ -262,7 +270,31 @@ async function syncSingleBoard(
 
   const baseEntries: BaseRankEntry[] = [];
   for (const parsed of parsedEntries) {
-    baseEntries.push(await resolveRepositoryRecord(deps, context, parsed));
+    const entry = await resolveRepositoryRecord(deps, context, parsed);
+    baseEntries.push(entry);
+
+    const docId = repositoryDocId(entry.slug);
+    const rankMap =
+      board.period === "daily"
+        ? context.bestDailyRankByDocId
+        : context.bestFallbackRankByDocId;
+    const prevRank = rankMap.get(docId);
+    if (prevRank === undefined || entry.rank < prevRank) {
+      rankMap.set(docId, entry.rank);
+    }
+
+    const cached = context.repositoryCache.get(docId);
+    if (cached) {
+      context.repositoryCache.set(docId, {
+        ...cached,
+        latestRankedAt: context.capturedAt,
+        latestPeriodGains: {
+          ...(cached.latestPeriodGains ?? {}),
+          [board.period]: entry.starsGained,
+        },
+      });
+      context.dirtyRepositoryIds.add(docId);
+    }
   }
 
   const baselineRange = getBaselineDateRange(board.period, context.dateKey);
@@ -357,6 +389,8 @@ export async function runSyncCycle(
     metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
     repositoryCache: new Map<string, Repository>(),
     dirtyRepositoryIds: new Set<string>(),
+    bestDailyRankByDocId: new Map<string, number>(),
+    bestFallbackRankByDocId: new Map<string, number>(),
     briefFailures: [],
     consecutiveBriefFailures: 0,
   };
@@ -385,9 +419,30 @@ export async function runSyncCycle(
 
   for (const docId of repositoryContext.dirtyRepositoryIds) {
     const repository = repositoryContext.repositoryCache.get(docId);
-    if (repository) {
-      await deps.store.upsertRepository(repository);
+    if (!repository) {
+      continue;
     }
+
+    const bestRank =
+      repositoryContext.bestDailyRankByDocId.get(docId) ??
+      repositoryContext.bestFallbackRankByDocId.get(docId);
+    const finalized: Repository =
+      bestRank !== undefined
+        ? {
+            ...repository,
+            trajectory: upsertTrajectoryPoint(
+              repository.trajectory,
+              {
+                dateKey: repositoryContext.dateKey,
+                bestRank,
+                totalStars: repository.totalStars,
+              },
+              repositoryContext.dateKey,
+            ),
+          }
+        : repository;
+
+    await deps.store.upsertRepository(finalized);
   }
 
   const failureRatio =

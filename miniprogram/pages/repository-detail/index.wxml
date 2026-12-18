@@ -1,0 +1,145 @@
+<view class="detail-page">
+  <view class="state-container" wx:if="{{status === 'loading'}}">
+    <t-loading theme="circular" size="48rpx" text="正在加载仓库详情..." layout="vertical" />
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'error'}}">
+    <t-empty icon="error-circle" description="{{errorMessage}}" />
+    <view class="retry-wrap">
+      <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
+    </view>
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'empty'}}">
+    <t-empty icon="info-circle" description="未找到该仓库的收录信息" />
+  </view>
+
+  <view class="detail-content" wx:else>
+    <view class="card hero-card">
+      <view class="hero-slug">
+        <text class="hero-owner">{{owner}}/</text>
+        <text class="hero-name">{{name}}</text>
+      </view>
+      <view class="hero-tags">
+        <t-tag wx:if="{{primaryLanguage}}" size="small" variant="light" theme="primary">
+          {{primaryLanguage}}
+        </t-tag>
+        <t-tag wx:if="{{license}}" size="small" variant="light" theme="default">
+          {{license}}
+        </t-tag>
+        <text class="hero-ranked-time" wx:if="{{latestRankedLabel}}">
+          最近上榜 {{latestRankedLabel}}
+        </text>
+      </view>
+    </view>
+
+    <view class="metrics-grid">
+      <view class="metric-tile">
+        <text class="metric-value">{{totalStarsLabel}}</text>
+        <text class="metric-label">总 Star</text>
+      </view>
+      <view class="metric-tile">
+        <text class="metric-value">{{forksLabel}}</text>
+        <text class="metric-label">Forks</text>
+      </view>
+      <view class="metric-tile">
+        <text class="metric-value metric-value--gain">{{periodGainValueLabel}}</text>
+        <text class="metric-label">{{periodGainTitleLabel}}</text>
+      </view>
+      <view class="metric-tile">
+        <text class="metric-value metric-value--compact">{{license || '未标注'}}</text>
+        <text class="metric-label">开源协议</text>
+      </view>
+    </view>
+
+    <view class="card section-card">
+      <view class="section-header">
+        <text class="section-title">项目速览</text>
+      </view>
+
+      <block wx:if="{{brief}}">
+        <text class="brief-positioning">{{brief.oneLinePositioning}}</text>
+
+        <view class="brief-block" wx:if="{{brief.coreHighlights.length > 0}}">
+          <text class="brief-block-title">核心亮点</text>
+          <view class="bullet-item" wx:for="{{brief.coreHighlights}}" wx:key="*this">
+            <text class="bullet-dot">•</text>
+            <text class="bullet-text">{{item}}</text>
+          </view>
+        </view>
+
+        <view class="brief-block" wx:if="{{brief.typicalUseCases.length > 0}}">
+          <text class="brief-block-title">适用场景</text>
+          <view class="bullet-item" wx:for="{{brief.typicalUseCases}}" wx:key="*this">
+            <text class="bullet-dot">•</text>
+            <text class="bullet-text">{{item}}</text>
+          </view>
+        </view>
+
+        <view class="brief-tags" wx:if="{{brief.technologyTags.length > 0}}">
+          <t-tag
+            wx:for="{{brief.technologyTags}}"
+            wx:key="*this"
+            size="small"
+            variant="light"
+            theme="default"
+          >
+            {{item}}
+          </t-tag>
+        </view>
+      </block>
+
+      <block wx:else>
+        <text class="fallback-desc" wx:if="{{description}}">{{description}}</text>
+        <text class="fallback-desc fallback-desc--muted" wx:else>暂无仓库简介</text>
+      </block>
+    </view>
+
+    <view class="card section-card">
+      <view class="section-header">
+        <text class="section-title">近 30 天在榜趋势</text>
+        <view class="chart-tabs" wx:if="{{trajectoryPointCount > 0}}">
+          <view
+            class="chart-tab {{chartMetric === 'stars' ? 'chart-tab--active' : ''}}"
+            data-metric="stars"
+            bind:tap="onSelectChartMetric"
+          >
+            Star 走势
+          </view>
+          <view
+            class="chart-tab {{chartMetric === 'rank' ? 'chart-tab--active' : ''}}"
+            data-metric="rank"
+            bind:tap="onSelectChartMetric"
+          >
+            排名轨迹
+          </view>
+        </view>
+      </view>
+
+      <block wx:if="{{trajectoryPointCount > 0}}">
+        <text class="chart-summary">{{trajectorySummary}}</text>
+        <canvas
+          type="2d"
+          id="trajectory-canvas"
+          class="trajectory-canvas"
+        />
+      </block>
+      <text class="fallback-desc fallback-desc--muted" wx:else>
+        暂无近 30 天在榜记录
+      </text>
+    </view>
+  </view>
+
+  <view class="action-bar" wx:if="{{status === 'ready'}}">
+    <view class="action-btn-wrap">
+      <t-button theme="primary" block="{{true}}" bind:tap="onCopyUrl">
+        复制 GitHub 链接
+      </t-button>
+    </view>
+    <view class="action-btn-wrap">
+      <t-button theme="light" block="{{true}}" open-type="share">
+        转发给好友
+      </t-button>
+    </view>
+  </view>
+</view>

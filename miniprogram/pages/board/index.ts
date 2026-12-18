@@ -17,6 +17,11 @@ import {
   fetchArchivedSnapshot,
   fetchBoardLatest,
 } from "../../services/board-service";
+import {
+  formatCompactNumber,
+  formatGainCount,
+  formatUtc8DateTime,
+} from "../../utils/format";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
@@ -65,28 +70,8 @@ interface BoardPageCustom {
   ): void;
   onSelectDate(event: WechatMiniprogram.CustomEvent<{ value: string }>): void;
   onReturnToToday(): void;
+  onTapRankEntry(event: WechatMiniprogram.TouchEvent<{ slug?: string }>): void;
   onRetry(): void;
-}
-
-function formatStarCount(count: number): string {
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1)}k`;
-  }
-  return String(count);
-}
-
-function formatGainCount(count: number): string {
-  return count.toLocaleString("en-US");
-}
-
-function formatCapturedAtUtc8(isoTimestamp: string): string {
-  const date = new Date(isoTimestamp);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const utc8 = new Date(date.getTime() + 8 * 60 * 60 * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(utc8.getUTCMonth() + 1)}-${pad(utc8.getUTCDate())} ${pad(utc8.getUTCHours())}:${pad(utc8.getUTCMinutes())}`;
 }
 
 function describeMovement(
@@ -137,7 +122,7 @@ function toDisplayEntries(
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     return {
       ...entry,
-      totalStarsLabel: formatStarCount(entry.totalStars),
+      totalStarsLabel: formatCompactNumber(entry.totalStars),
       starsGainedLabel: formatGainCount(entry.starsGained),
       briefOneLineText,
       movementTone,
@@ -241,6 +226,16 @@ Page<BoardPageData, BoardPageCustom>({
     this.applyDateSelection("");
   },
 
+  onTapRankEntry(event) {
+    const slug = event.currentTarget.dataset.slug;
+    if (!slug) {
+      return;
+    }
+    wx.navigateTo({
+      url: `/pages/repository-detail/index?slug=${encodeURIComponent(slug)}&period=${this.data.activePeriod}`,
+    });
+  },
+
   onRetry() {
     void this.loadBoard(false);
   },
@@ -294,7 +289,7 @@ Page<BoardPageData, BoardPageCustom>({
           isColdStart: false,
           entries: [],
           updatedLabel: boardCapture
-            ? formatCapturedAtUtc8(boardCapture.capturedAt)
+            ? formatUtc8DateTime(boardCapture.capturedAt)
             : "",
           emptyMessage: historicalDate
             ? `${historicalDate} 暂无该榜单的历史归档`
@@ -314,7 +309,7 @@ Page<BoardPageData, BoardPageCustom>({
         pickerDateValue,
         isColdStart,
         entries: toDisplayEntries(filtered, isColdStart),
-        updatedLabel: formatCapturedAtUtc8(boardCapture.capturedAt),
+        updatedLabel: formatUtc8DateTime(boardCapture.capturedAt),
       });
     } catch (error) {
       if (requestId !== this.requestSequence) {

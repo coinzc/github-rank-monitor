@@ -91,7 +91,13 @@
   </view>
 
   <view class="entry-list" wx:else>
-    <view class="rank-entry" wx:for="{{entries}}" wx:key="slug">
+    <view
+      class="rank-entry"
+      wx:for="{{entries}}"
+      wx:key="slug"
+      data-slug="{{item.slug}}"
+      bind:tap="onTapRankEntry"
+    >
       <view class="entry-top">
         <view class="rank-column">
           <view class="rank-badge {{item.rank <= 3 ? 'rank-badge--top' : ''}}">

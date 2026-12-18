@@ -14,6 +14,16 @@ export {
   type ComputeRankMetricsResult,
 } from "./rank-metrics";
 
+export {
+  TRAJECTORY_WINDOW_DAYS,
+  projectTrajectorySeries,
+  upsertTrajectoryPoint,
+  type ProjectedTrajectoryPoint,
+  type TrajectoryChartSeries,
+  type TrajectoryPoint,
+} from "./trajectory";
+
+import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
 export const PERIODS = ["daily", "weekly", "monthly"] as const;
@@ -116,6 +126,9 @@ export interface Repository {
   readonly license: string | null;
   readonly topics: readonly string[];
   readonly brief: Brief | null;
+  readonly latestRankedAt?: string;
+  readonly latestPeriodGains?: Readonly<Partial<Record<Period, number>>>;
+  readonly trajectory?: readonly TrajectoryPoint[];
   readonly periodAppearances?: Readonly<
     Record<string, PeriodAppearanceCounter>
   >;
