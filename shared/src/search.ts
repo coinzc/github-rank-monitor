@@ -1,7 +1,7 @@
 import type { Brief, RepositorySlug } from "./index";
 
 export const SEARCH_PAGE_SIZE = 20;
-const MAX_SEARCH_PAGE_SIZE = 30;
+const MAX_SEARCH_PAGE_SIZE = 20;
 const MAX_SEARCH_TOKENS = 5;
 const MAX_SEARCH_QUERY_LENGTH = 80;
 
@@ -34,11 +34,18 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function addNormalizedToken(target: Set<string>, raw: string | null | undefined): void {
+function normalizeFragment(raw: string | null | undefined): string {
   if (!raw) {
-    return;
+    return "";
   }
-  const normalized = raw.trim().toLowerCase();
+  return raw.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function addNormalizedToken(
+  target: Set<string>,
+  raw: string | null | undefined,
+): void {
+  const normalized = normalizeFragment(raw);
   if (normalized.length > 0) {
     target.add(normalized);
   }
@@ -48,7 +55,7 @@ export function buildRepositorySearchIndex(
   input: RepositorySearchIndexInput,
 ): RepositorySearchIndex {
   const tokenSet = new Set<string>();
-  const normalizedSlug = input.slug.trim().toLowerCase();
+  const normalizedSlug = normalizeFragment(input.slug);
   addNormalizedToken(tokenSet, normalizedSlug);
 
   const [owner, name] = normalizedSlug.split("/");
@@ -63,27 +70,26 @@ export function buildRepositorySearchIndex(
     addNormalizedToken(tokenSet, topic);
   }
 
+  const searchTokens = [...tokenSet];
+  const briefLine = normalizeFragment(input.brief?.oneLinePositioning);
+  const descriptionLine = normalizeFragment(input.description);
+
   const textParts = [
-    normalizedSlug,
-    input.primaryLanguage?.trim().toLowerCase() ?? "",
-    ...(input.brief?.technologyTags ?? []).map((tag) =>
-      tag.trim().toLowerCase(),
-    ),
-    ...input.topics.map((topic) => topic.trim().toLowerCase()),
-    input.brief?.oneLinePositioning.trim().toLowerCase() ?? "",
-    input.description?.trim().toLowerCase() ?? "",
+    ...searchTokens.filter((token) => token !== owner && token !== name),
+    briefLine,
+    descriptionLine,
   ].filter((part) => part.length > 0);
 
   return {
     searchText: textParts.join(" ").replace(/\s+/g, " ").trim(),
-    searchTokens: [...tokenSet],
+    searchTokens,
   };
 }
 
 export function normalizeSearchQuery(rawQuery: string): NormalizedSearchQuery {
   const truncated = rawQuery
-    .slice(0, MAX_SEARCH_QUERY_LENGTH)
     .trim()
+    .slice(0, MAX_SEARCH_QUERY_LENGTH)
     .toLowerCase();
 
   if (truncated.length === 0) {
@@ -137,5 +143,11 @@ export function hasMoreSearchResults(
   fetchedCount: number,
   pageSize = SEARCH_PAGE_SIZE,
 ): boolean {
-  return fetchedCount >= pageSize;
+  if (!Number.isFinite(fetchedCount) || !Number.isFinite(pageSize)) {
+    return false;
+  }
+  if (fetchedCount <= 0 || pageSize <= 0) {
+    return false;
+  }
+  return fetchedCount >= Math.min(MAX_SEARCH_PAGE_SIZE, Math.floor(pageSize));
 }

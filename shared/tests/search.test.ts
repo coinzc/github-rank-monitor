@@ -71,6 +71,11 @@ describe("normalizeSearchQuery", () => {
 
     const capped = normalizeSearchQuery("one two three four five six seven");
     expect(capped.tokens).toHaveLength(5);
+
+    const padded = normalizeSearchQuery(
+      `${" ".repeat(40)}vercel/next.js`,
+    );
+    expect(padded.tokens).toEqual(["vercel/next.js"]);
   });
 });
 
@@ -81,11 +86,12 @@ describe("search pagination boundaries", () => {
       limit: SEARCH_PAGE_SIZE,
     });
     expect(computeSearchPagination(2, 20)).toEqual({ offset: 40, limit: 20 });
-    expect(computeSearchPagination(-3, 50)).toEqual({ offset: 0, limit: 30 });
+    expect(computeSearchPagination(-3, 50)).toEqual({ offset: 0, limit: 20 });
     expect(computeSearchPagination(1.9, 0)).toEqual({ offset: 1, limit: 1 });
 
     expect(hasMoreSearchResults(20, 20)).toBe(true);
     expect(hasMoreSearchResults(19, 20)).toBe(false);
     expect(hasMoreSearchResults(0, 20)).toBe(false);
+    expect(hasMoreSearchResults(0, 0)).toBe(false);
   });
 });

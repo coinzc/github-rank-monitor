@@ -44,8 +44,10 @@ interface SearchPageCustom {
   debounceTimer: ReturnType<typeof setTimeout> | null;
   requestSequence: number;
   currentPage: number;
+  activeExecutedQuery: string;
   loadedDocIds: Set<string>;
   clearDebounceTimer(): void;
+  resetToIdle(clearQuery: boolean): void;
   scheduleSearch(rawQuery: string): void;
   executeSearch(rawQuery: string, pageIndex: number): Promise<void>;
   onQueryInput(event: WechatMiniprogram.Input): void;
@@ -86,6 +88,7 @@ Page<SearchPageData, SearchPageCustom>({
   debounceTimer: null,
   requestSequence: 0,
   currentPage: 0,
+  activeExecutedQuery: "",
   loadedDocIds: new Set<string>(),
 
   data: {
@@ -98,8 +101,16 @@ Page<SearchPageData, SearchPageCustom>({
     errorMessage: "",
   },
 
+  onLoad() {
+    this.loadedDocIds = new Set<string>();
+    this.activeExecutedQuery = "";
+    this.currentPage = 0;
+  },
+
   onUnload() {
     this.clearDebounceTimer();
+    this.requestSequence += 1;
+    this.loadedDocIds.clear();
   },
 
   onReachBottom() {
@@ -113,20 +124,27 @@ Page<SearchPageData, SearchPageCustom>({
     }
   },
 
+  resetToIdle(clearQuery) {
+    this.clearDebounceTimer();
+    this.requestSequence += 1;
+    this.currentPage = 0;
+    this.activeExecutedQuery = "";
+    this.loadedDocIds.clear();
+    this.setData({
+      status: "idle",
+      ...(clearQuery ? { query: "" } : {}),
+      results: [],
+      hasMore: false,
+      loadingMore: false,
+      errorMessage: "",
+    });
+  },
+
   scheduleSearch(rawQuery) {
     this.clearDebounceTimer();
     const parsed = normalizeSearchQuery(rawQuery);
     if (parsed.isEmpty) {
-      this.requestSequence += 1;
-      this.currentPage = 0;
-      this.loadedDocIds.clear();
-      this.setData({
-        status: "idle",
-        results: [],
-        hasMore: false,
-        loadingMore: false,
-        errorMessage: "",
-      });
+      this.resetToIdle(false);
       return;
     }
 
@@ -148,18 +166,7 @@ Page<SearchPageData, SearchPageCustom>({
   },
 
   onClearQuery() {
-    this.clearDebounceTimer();
-    this.requestSequence += 1;
-    this.currentPage = 0;
-    this.loadedDocIds.clear();
-    this.setData({
-      status: "idle",
-      query: "",
-      results: [],
-      hasMore: false,
-      loadingMore: false,
-      errorMessage: "",
-    });
+    this.resetToIdle(true);
   },
 
   onTapSuggestion(event) {
@@ -174,13 +181,16 @@ Page<SearchPageData, SearchPageCustom>({
 
   onLoadMore() {
     if (
+      this.debounceTimer !== null ||
       this.data.status !== "ready" ||
       !this.data.hasMore ||
-      this.data.loadingMore
+      this.data.loadingMore ||
+      !this.activeExecutedQuery ||
+      this.activeExecutedQuery !== this.data.query
     ) {
       return;
     }
-    void this.executeSearch(this.data.query, this.currentPage + 1);
+    void this.executeSearch(this.activeExecutedQuery, this.currentPage + 1);
   },
 
   onRetry() {
@@ -201,7 +211,7 @@ Page<SearchPageData, SearchPageCustom>({
   async executeSearch(rawQuery, pageIndex) {
     const parsed = normalizeSearchQuery(rawQuery);
     if (parsed.isEmpty) {
-      this.onClearQuery();
+      this.resetToIdle(true);
       return;
     }
 
@@ -210,6 +220,7 @@ Page<SearchPageData, SearchPageCustom>({
 
     if (isInitialPage) {
       this.currentPage = 0;
+      this.activeExecutedQuery = rawQuery;
       this.loadedDocIds.clear();
       this.setData({
         status: "loading",
