@@ -1,7 +1,8 @@
 import {
   filterBookmarks,
   repositoryDocId,
-  type BookmarkViewItem,
+  sortBookmarksNewestFirst,
+  type EnrichedBookmark,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import {
@@ -12,10 +13,16 @@ import { formatCompactNumber, formatUtc8DateTime } from "../../utils/format";
 
 type PageStatus = "loading" | "ready" | "error";
 
-interface DisplayBookmark extends BookmarkViewItem {
+interface DisplayBookmark extends EnrichedBookmark {
   readonly totalStarsLabel: string;
   readonly briefOneLineText: string;
   readonly bookmarkedAtLabel: string;
+}
+
+interface LoadBookmarksOptions {
+  readonly forceRefresh: boolean;
+  readonly showLoading: boolean;
+  readonly stopPullDown: boolean;
 }
 
 interface BookmarksPageData {
@@ -28,9 +35,9 @@ interface BookmarksPageData {
 
 interface BookmarksPageCustom {
   requestSequence: number;
-  allBookmarks: BookmarkViewItem[];
-  removingSlugs: Set<string>;
-  loadBookmarks(isRefresh?: boolean): Promise<void>;
+  allBookmarks: EnrichedBookmark[];
+  removingDocIds: Set<string>;
+  loadBookmarks(options: LoadBookmarksOptions): Promise<void>;
   applyFilter(): void;
   onKeywordInput(event: WechatMiniprogram.Input): void;
   onClearKeyword(): void;
@@ -44,9 +51,9 @@ interface BookmarksPageCustom {
 }
 
 function toDisplayBookmarks(
-  items: readonly BookmarkViewItem[],
+  bookmarks: readonly EnrichedBookmark[],
 ): DisplayBookmark[] {
-  return items.map((entry) => ({
+  return bookmarks.map((entry) => ({
     ...entry,
     totalStarsLabel: formatCompactNumber(entry.totalStars),
     briefOneLineText:
@@ -58,7 +65,7 @@ function toDisplayBookmarks(
 Page<BookmarksPageData, BookmarksPageCustom>({
   requestSequence: 0,
   allBookmarks: [],
-  removingSlugs: new Set<string>(),
+  removingDocIds: new Set<string>(),
 
   data: {
     status: "loading",
@@ -69,15 +76,27 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   onShow() {
-    void this.loadBookmarks(this.allBookmarks.length > 0);
+    void this.loadBookmarks({
+      forceRefresh: false,
+      showLoading: this.allBookmarks.length === 0,
+      stopPullDown: false,
+    });
   },
 
   onPullDownRefresh() {
-    void this.loadBookmarks(true);
+    void this.loadBookmarks({
+      forceRefresh: true,
+      showLoading: false,
+      stopPullDown: true,
+    });
   },
 
   onRetry() {
-    void this.loadBookmarks(false);
+    void this.loadBookmarks({
+      forceRefresh: true,
+      showLoading: true,
+      stopPullDown: false,
+    });
   },
 
   onKeywordInput(event) {
@@ -108,15 +127,21 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     if (!slug) {
       return;
     }
-    const key = repositoryDocId(slug);
-    if (this.removingSlugs.has(key)) {
+    const docId = repositoryDocId(slug);
+    if (this.removingDocIds.has(docId)) {
       return;
     }
 
-    const previous = [...this.allBookmarks];
-    this.removingSlugs.add(key);
+    const removedEntry = this.allBookmarks.find(
+      (entry) => repositoryDocId(entry.slug) === docId,
+    );
+    if (!removedEntry) {
+      return;
+    }
+
+    this.removingDocIds.add(docId);
     this.allBookmarks = this.allBookmarks.filter(
-      (entry) => repositoryDocId(entry.slug) !== key,
+      (entry) => repositoryDocId(entry.slug) !== docId,
     );
     this.applyFilter();
 
@@ -125,38 +150,51 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       wx.showToast({ title: "已取消收藏", icon: "none" });
     } catch (error) {
       console.error("Failed to remove bookmark:", slug, error);
-      this.allBookmarks = previous;
-      this.applyFilter();
+      const stillMissing = !this.allBookmarks.some(
+        (entry) => repositoryDocId(entry.slug) === docId,
+      );
+      if (stillMissing) {
+        this.allBookmarks = sortBookmarksNewestFirst([
+          ...this.allBookmarks,
+          removedEntry,
+        ]);
+        this.applyFilter();
+      }
       wx.showToast({ title: "取消收藏失败，请重试", icon: "none" });
     } finally {
-      this.removingSlugs.delete(key);
+      this.removingDocIds.delete(docId);
     }
   },
 
   applyFilter() {
-    const filtered = filterBookmarks(this.allBookmarks, this.data.keyword);
+    const nextKeyword =
+      this.allBookmarks.length === 0 ? "" : this.data.keyword;
+    const filtered = filterBookmarks(this.allBookmarks, nextKeyword);
     this.setData({
+      keyword: nextKeyword,
       totalCount: this.allBookmarks.length,
       bookmarks: toDisplayBookmarks(filtered),
     });
   },
 
-  async loadBookmarks(isRefresh = false) {
+  async loadBookmarks(options) {
     const requestId = ++this.requestSequence;
-    if (!isRefresh) {
+    if (options.showLoading) {
       this.setData({ status: "loading", errorMessage: "" });
     }
 
     try {
-      const enriched = await loadEnrichedBookmarks(true);
+      const enriched = await loadEnrichedBookmarks(options.forceRefresh);
       if (requestId !== this.requestSequence) {
         return;
       }
 
       this.allBookmarks = enriched;
-      const filtered = filterBookmarks(this.allBookmarks, this.data.keyword);
+      const nextKeyword = enriched.length === 0 ? "" : this.data.keyword;
+      const filtered = filterBookmarks(this.allBookmarks, nextKeyword);
       this.setData({
         status: "ready",
+        keyword: nextKeyword,
         totalCount: this.allBookmarks.length,
         bookmarks: toDisplayBookmarks(filtered),
       });
@@ -166,7 +204,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       }
 
       console.error("Failed to load bookmarks:", error);
-      if (isRefresh && this.allBookmarks.length > 0) {
+      if (!options.showLoading && this.allBookmarks.length > 0) {
         wx.showToast({ title: "刷新收藏失败", icon: "none" });
         return;
       }
@@ -176,7 +214,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
         errorMessage: "收藏列表加载失败，请点击重试",
       });
     } finally {
-      if (isRefresh) {
+      if (options.stopPullDown) {
         wx.stopPullDownRefresh();
       }
     }

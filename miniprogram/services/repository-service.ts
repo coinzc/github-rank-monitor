@@ -4,8 +4,7 @@ import {
   type Repository,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
-
-const CLIENT_BATCH_LIMIT = 20;
+import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
 
 export async function fetchRepositoryBySlug(
   slug: RepositorySlug,
@@ -35,12 +34,19 @@ export async function fetchRepositoriesBySlugs(
   const db = wx.cloud.database();
   const _ = db.command;
 
-  for (let offset = 0; offset < uniqueDocIds.length; offset += CLIENT_BATCH_LIMIT) {
-    const batch = uniqueDocIds.slice(offset, offset + CLIENT_BATCH_LIMIT);
+  for (
+    let offset = 0;
+    offset < uniqueDocIds.length;
+    offset += CLOUDBASE_CLIENT_PAGE_LIMIT
+  ) {
+    const batch = uniqueDocIds.slice(
+      offset,
+      offset + CLOUDBASE_CLIENT_PAGE_LIMIT,
+    );
     const result = await db
       .collection(COLLECTIONS.REPOSITORIES)
       .where({ _id: _.in(batch) })
-      .limit(CLIENT_BATCH_LIMIT)
+      .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
       .get();
 
     const docs = result.data as unknown as Repository[];

@@ -16,7 +16,7 @@ export interface Bookmark {
   readonly bookmarkedAt: string;
 }
 
-export interface BookmarkViewItem extends Bookmark {
+export interface EnrichedBookmark extends Bookmark {
   readonly isCurrentlyRanked: boolean;
 }
 
@@ -52,11 +52,23 @@ export function isRepositoryCurrentlyRanked(
   return rankedMs >= cycleMs;
 }
 
+export function sortBookmarksNewestFirst<T extends Pick<Bookmark, "slug" | "bookmarkedAt">>(
+  bookmarks: readonly T[],
+): T[] {
+  return [...bookmarks].sort((a, b) => {
+    const timeOrder = b.bookmarkedAt.localeCompare(a.bookmarkedAt);
+    if (timeOrder !== 0) {
+      return timeOrder;
+    }
+    return a.slug.localeCompare(b.slug);
+  });
+}
+
 export function mergeBookmarksWithRepositories(
   bookmarks: readonly Bookmark[],
   repositoriesByDocId: ReadonlyMap<string, Repository>,
   latestCycleCapturedAt: string | null,
-): BookmarkViewItem[] {
+): EnrichedBookmark[] {
   const dedupedByDocId = new Map<string, Bookmark>();
 
   for (const bookmark of bookmarks) {
@@ -67,25 +79,15 @@ export function mergeBookmarksWithRepositories(
     }
   }
 
-  const merged: BookmarkViewItem[] = [];
+  const merged: EnrichedBookmark[] = [];
   for (const [docId, bookmark] of dedupedByDocId.entries()) {
     const repository = repositoriesByDocId.get(docId);
+    const base = repository
+      ? createBookmarkFromRepository(repository, bookmark.bookmarkedAt)
+      : bookmark;
+
     merged.push({
-      slug: repository?.slug ?? bookmark.slug,
-      owner: repository?.owner ?? bookmark.owner,
-      name: repository?.name ?? bookmark.name,
-      primaryLanguage: repository
-        ? repository.primaryLanguage
-        : bookmark.primaryLanguage,
-      totalStars: repository ? repository.totalStars : bookmark.totalStars,
-      description: repository ? repository.description : bookmark.description,
-      briefOneLine: repository
-        ? (repository.brief?.oneLinePositioning ?? null)
-        : bookmark.briefOneLine,
-      technologyTags: repository
-        ? (repository.brief?.technologyTags ?? [])
-        : bookmark.technologyTags,
-      bookmarkedAt: bookmark.bookmarkedAt,
+      ...base,
       isCurrentlyRanked: isRepositoryCurrentlyRanked(
         repository?.latestRankedAt,
         latestCycleCapturedAt,
@@ -93,19 +95,13 @@ export function mergeBookmarksWithRepositories(
     });
   }
 
-  return merged.sort((a, b) => {
-    const timeOrder = b.bookmarkedAt.localeCompare(a.bookmarkedAt);
-    if (timeOrder !== 0) {
-      return timeOrder;
-    }
-    return a.slug.localeCompare(b.slug);
-  });
+  return sortBookmarksNewestFirst(merged);
 }
 
 export function filterBookmarks(
-  bookmarks: readonly BookmarkViewItem[],
+  bookmarks: readonly EnrichedBookmark[],
   keyword: string,
-): BookmarkViewItem[] {
+): EnrichedBookmark[] {
   const tokens = keyword
     .trim()
     .toLowerCase()

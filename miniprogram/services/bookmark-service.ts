@@ -4,15 +4,15 @@ import {
   createBookmarkFromRepository,
   mergeBookmarksWithRepositories,
   repositoryDocId,
+  sortBookmarksNewestFirst,
   type Bookmark,
-  type BookmarkViewItem,
+  type EnrichedBookmark,
   type Repository,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
+import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
 import { fetchBoardLatest } from "./board-service";
 import { fetchRepositoriesBySlugs } from "./repository-service";
-
-const CLIENT_PAGE_LIMIT = 20;
 
 interface StoredBookmarkDoc extends Bookmark {
   readonly _id?: string;
@@ -22,6 +22,8 @@ interface StoredBookmarkDoc extends Bookmark {
 let cachedBookmarks: Bookmark[] = [];
 let hasHydrated = false;
 let inFlightHydration: Promise<Bookmark[]> | null = null;
+let hydrationSequence = 0;
+const pendingOverlays = new Map<string, Bookmark | null>();
 
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   return {
@@ -37,6 +39,21 @@ function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   };
 }
 
+function applyOverlays(baseBookmarks: readonly Bookmark[]): Bookmark[] {
+  const byDocId = new Map<string, Bookmark>();
+  for (const bookmark of baseBookmarks) {
+    byDocId.set(repositoryDocId(bookmark.slug), bookmark);
+  }
+  for (const [docId, overlay] of pendingOverlays.entries()) {
+    if (overlay === null) {
+      byDocId.delete(docId);
+    } else {
+      byDocId.set(docId, overlay);
+    }
+  }
+  return sortBookmarksNewestFirst([...byDocId.values()]);
+}
+
 async function fetchAllReaderBookmarks(): Promise<Bookmark[]> {
   const db = wx.cloud.database();
   const results: Bookmark[] = [];
@@ -47,7 +64,7 @@ async function fetchAllReaderBookmarks(): Promise<Bookmark[]> {
       .collection(COLLECTIONS.READER_BOOKMARKS)
       .orderBy("bookmarkedAt", "desc")
       .skip(offset)
-      .limit(CLIENT_PAGE_LIMIT)
+      .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
       .get();
 
     const batch = response.data as unknown as StoredBookmarkDoc[];
@@ -57,29 +74,33 @@ async function fetchAllReaderBookmarks(): Promise<Bookmark[]> {
       }
     }
 
-    if (batch.length < CLIENT_PAGE_LIMIT) {
+    if (batch.length < CLOUDBASE_CLIENT_PAGE_LIMIT) {
       break;
     }
-    offset += CLIENT_PAGE_LIMIT;
+    offset += CLOUDBASE_CLIENT_PAGE_LIMIT;
   }
 
   return results;
 }
 
-export async function hydrateBookmarks(force = false): Promise<Bookmark[]> {
+async function hydrateBookmarks(force = false): Promise<Bookmark[]> {
   if (hasHydrated && !force) {
-    return [...cachedBookmarks];
+    return applyOverlays(cachedBookmarks);
   }
 
   if (inFlightHydration && !force) {
     return inFlightHydration;
   }
 
+  const requestId = ++hydrationSequence;
   const request = fetchAllReaderBookmarks()
-    .then((bookmarks) => {
-      cachedBookmarks = bookmarks;
-      hasHydrated = true;
-      return [...cachedBookmarks];
+    .then((remoteBookmarks) => {
+      if (requestId === hydrationSequence) {
+        cachedBookmarks = applyOverlays(remoteBookmarks);
+        pendingOverlays.clear();
+        hasHydrated = true;
+      }
+      return applyOverlays(cachedBookmarks);
     })
     .finally(() => {
       if (inFlightHydration === request) {
@@ -99,6 +120,9 @@ export function hydrateBookmarksSilently(): void {
 
 export function isBookmarkedInCache(slug: RepositorySlug): boolean {
   const targetKey = repositoryDocId(slug);
+  if (pendingOverlays.has(targetKey)) {
+    return pendingOverlays.get(targetKey) !== null;
+  }
   return cachedBookmarks.some(
     (bookmark) => repositoryDocId(bookmark.slug) === targetKey,
   );
@@ -141,13 +165,8 @@ export async function addBookmark(repository: Repository): Promise<Bookmark> {
       .add({ data: record });
   }
 
-  cachedBookmarks = [
-    bookmark,
-    ...cachedBookmarks.filter(
-      (entry) => repositoryDocId(entry.slug) !== slugKey,
-    ),
-  ];
-  hasHydrated = true;
+  pendingOverlays.set(slugKey, bookmark);
+  cachedBookmarks = applyOverlays(cachedBookmarks);
   return bookmark;
 }
 
@@ -158,7 +177,7 @@ export async function removeBookmark(slug: RepositorySlug): Promise<void> {
   const existing = await db
     .collection(COLLECTIONS.READER_BOOKMARKS)
     .where({ slugKey })
-    .limit(CLIENT_PAGE_LIMIT)
+    .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
     .get();
   const docs = existing.data as unknown as StoredBookmarkDoc[];
 
@@ -171,15 +190,13 @@ export async function removeBookmark(slug: RepositorySlug): Promise<void> {
     }
   }
 
-  cachedBookmarks = cachedBookmarks.filter(
-    (entry) => repositoryDocId(entry.slug) !== slugKey,
-  );
-  hasHydrated = true;
+  pendingOverlays.set(slugKey, null);
+  cachedBookmarks = applyOverlays(cachedBookmarks);
 }
 
 export async function loadEnrichedBookmarks(
-  forceRefresh = true,
-): Promise<BookmarkViewItem[]> {
+  forceRefresh = false,
+): Promise<EnrichedBookmark[]> {
   const bookmarks = await hydrateBookmarks(forceRefresh);
   if (bookmarks.length === 0) {
     return [];

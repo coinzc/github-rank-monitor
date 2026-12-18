@@ -38,14 +38,6 @@
   color: var(--text-muted);
 }
 
-.state-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 160rpx 32rpx;
-}
-
 .action-wrap {
   margin-top: 28rpx;
 }
@@ -69,25 +61,6 @@
   justify-content: space-between;
   gap: 16rpx;
   margin-bottom: 14rpx;
-}
-
-.repository-identity {
-  flex: 1;
-  word-break: break-all;
-  line-height: 1.4;
-}
-
-.repository-owner {
-  font-size: 28rpx;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-}
-
-.repository-name {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: var(--accent-primary);
-  font-family: var(--font-mono);
 }
 
 .bookmark-top-actions {
@@ -114,61 +87,11 @@
   font-size: 22rpx;
 }
 
-.brief-overview {
-  margin-bottom: 18rpx;
-  padding: 12rpx 16rpx;
-  border-radius: 10rpx;
-  background-color: var(--bg-subtle);
-  line-height: 1.55;
-}
-
-.brief-label {
-  display: inline-block;
-  margin-right: 12rpx;
-  padding: 2rpx 10rpx;
-  border-radius: 6rpx;
-  background-color: var(--accent-soft);
-  color: var(--accent-primary);
-  font-size: 20rpx;
-  font-weight: 600;
-  vertical-align: middle;
-}
-
-.brief-text {
-  font-size: 26rpx;
-  color: var(--text-primary);
-  vertical-align: middle;
-}
-
-.repository-desc {
-  display: block;
-  font-size: 26rpx;
-  color: var(--text-secondary);
-  margin-bottom: 18rpx;
-  line-height: 1.55;
-}
-
-.repository-desc--muted {
-  color: var(--text-muted);
-}
-
 .bookmark-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
-}
-
-.meta-left {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-}
-
-.meta-stars {
-  font-size: 24rpx;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
 }
 
 .saved-time {

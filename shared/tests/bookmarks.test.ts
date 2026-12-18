@@ -72,7 +72,7 @@ describe("isRepositoryCurrentlyRanked", () => {
 });
 
 describe("mergeBookmarksWithRepositories", () => {
-  test("sorts Bookmarks in reverse chronological order, refreshes repository stats/Brief, and marks currently ranked items", () => {
+  test("sorts Bookmarks in reverse chronological order, refreshes repository stats/Brief, and marks currently ranked Bookmarks", () => {
     const older = makeBookmark({
       slug: "vercel/next.js",
       bookmarkedAt: "2026-12-17T08:00:00.000Z",
@@ -89,7 +89,7 @@ describe("mergeBookmarksWithRepositories", () => {
       bookmarkedAt: "2026-12-18T10:00:00.000Z",
     });
 
-    const repos = new Map<string, Repository>([
+    const repositories = new Map<string, Repository>([
       [repositoryDocId("vercel/next.js"), makeRepository()],
       [
         repositoryDocId("astral-sh/ruff"),
@@ -108,7 +108,7 @@ describe("mergeBookmarksWithRepositories", () => {
 
     const merged = mergeBookmarksWithRepositories(
       [older, newer],
-      repos,
+      repositories,
       "2026-12-18T12:00:00.000Z",
     );
 

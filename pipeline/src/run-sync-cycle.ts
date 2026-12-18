@@ -367,7 +367,16 @@ export async function runSyncCycle(
   deps: SyncCycleDeps,
   options: SyncCycleOptions = {},
 ): Promise<SyncCycleResult> {
-  const boards = options.boards ?? ALL_TRACKED_BOARDS;
+  const requestedBoards = options.boards ?? ALL_TRACKED_BOARDS;
+  // Process daily:all last so its board_latest.capturedAt advances only after other Boards complete.
+  const boards = [
+    ...requestedBoards.filter(
+      (board) => makeBoardKey(board) !== "daily:all",
+    ),
+    ...requestedBoards.filter(
+      (board) => makeBoardKey(board) === "daily:all",
+    ),
+  ];
   const now = deps.clock.now();
   const capturedAt = now.toISOString();
   const dateKey = toUtc8DateKey(now);

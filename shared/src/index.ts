@@ -28,8 +28,9 @@ export {
   filterBookmarks,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
+  sortBookmarksNewestFirst,
   type Bookmark,
-  type BookmarkViewItem,
+  type EnrichedBookmark,
 } from "./bookmarks";
 
 import type { TrajectoryPoint } from "./trajectory";
