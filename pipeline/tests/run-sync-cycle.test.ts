@@ -149,7 +149,7 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
 function createStubGitHubDataSource(
   html: string,
   metadataBySlug: Record<string, GitHubRepositoryMetadata | null> = {},
-  readmeBySlug: Record<string, string | null> = {},
+  overrides: Partial<GitHubDataSource> = {},
 ): GitHubDataSource {
   return {
     async fetchTrendingHtml(_board: Board) {
@@ -158,14 +158,10 @@ function createStubGitHubDataSource(
     async fetchRepositoryMetadata(owner: string, name: string) {
       return metadataBySlug[`${owner}/${name}`] ?? null;
     },
-    async fetchRepositoryReadmeExcerpt(
-      owner: string,
-      name: string,
-      maxChars: number,
-    ) {
-      const content = readmeBySlug[`${owner}/${name}`] ?? null;
-      return content ? content.slice(0, maxChars) : null;
+    async fetchRepositoryReadmeExcerpt() {
+      return null;
     },
+    ...overrides,
   };
 }
 
@@ -1051,7 +1047,7 @@ describe("runSyncCycle", () => {
       { period: "weekly", languageScope: "python" },
     ];
 
-    // Day 0: generates Brief once per unique Repository (4 unique repos across 2 boards)
+    // Day 0: generates Brief once per unique Repository (4 unique Repositories across 2 Boards)
     await runSyncCycle(
       {
         github,
@@ -1207,5 +1203,63 @@ describe("runSyncCycle", () => {
       "astral-sh/ruff 补齐中文定位",
     );
     expect(secondBoard?.entries[2]?.briefOneLine).toBe("精选开源清单聚合仓库");
+  });
+
+  test("defers Brief generation on transient README fetch errors and trips circuit breaker after consecutive LLM failures", async () => {
+    const htmlWithSevenEntries = buildTrendingHtml([
+      { owner: "org", name: "one", stars: 1000, gain: 50 },
+      { owner: "org", name: "two", stars: 900, gain: 45 },
+      { owner: "org", name: "three", stars: 800, gain: 40 },
+      { owner: "org", name: "four", stars: 700, gain: 35 },
+      { owner: "org", name: "five", stars: 600, gain: 30 },
+      { owner: "org", name: "six", stars: 500, gain: 25 },
+      { owner: "org", name: "seven", stars: 400, gain: 20 },
+    ]);
+    const store = createInMemoryRankingStore();
+    const llmCalls: string[] = [];
+
+    const github = createStubGitHubDataSource(htmlWithSevenEntries, {}, {
+      async fetchRepositoryReadmeExcerpt(owner, name) {
+        if (`${owner}/${name}` === "org/one") {
+          throw new Error("GitHub 502 while fetching README");
+        }
+        return `# ${owner}/${name}`;
+      },
+    });
+
+    const outageBriefGenerator: BriefGenerator = {
+      async generateBrief(input) {
+        llmCalls.push(input.slug);
+        throw new Error("LLM 503 outage");
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator: outageBriefGenerator,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    // Board still publishes all 7 entries cleanly
+    expect(result.failedBoards).toEqual([]);
+    expect(store.inspectBoardLatest("daily:all")?.entries).toHaveLength(7);
+
+    // org/one was deferred due to transient README error (never hit LLM or cached a shallow Brief)
+    // org/two..org/six hit 5 consecutive LLM failures -> circuit breaker skips org/seven without calling LLM
+    expect(llmCalls).toEqual([
+      "org/two",
+      "org/three",
+      "org/four",
+      "org/five",
+      "org/six",
+    ]);
+    expect(result.briefFailures).toHaveLength(7);
+    expect(result.briefFailures[0]?.reason).toMatch(/README fetch failed/i);
+    expect(result.briefFailures[6]?.reason).toMatch(/consecutive/i);
+    expect((await store.getRepository("org/one"))?.brief).toBeNull();
   });
 });

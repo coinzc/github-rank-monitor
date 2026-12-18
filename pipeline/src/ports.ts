@@ -2,6 +2,7 @@ import type {
   Board,
   BoardKey,
   BoardLatest,
+  Brief,
   DateKey,
   DateKeyRange,
   Repository,
@@ -39,12 +40,7 @@ export interface BriefGenerationInput {
   readonly readmeExcerpt: string | null;
 }
 
-export interface GeneratedBriefPayload {
-  readonly oneLinePositioning: string;
-  readonly coreHighlights: readonly string[];
-  readonly typicalUseCases: readonly string[];
-  readonly technologyTags: readonly string[];
-}
+export type GeneratedBriefPayload = Omit<Brief, "generatedAt">;
 
 export interface BriefGenerator {
   generateBrief(input: BriefGenerationInput): Promise<GeneratedBriefPayload>;

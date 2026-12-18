@@ -22,6 +22,7 @@ import {
 } from "@github-rank-monitor/shared";
 import { validateBriefPayload } from "./brief-validator.js";
 import type {
+  BriefGenerationInput,
   BriefGenerator,
   Clock,
   GitHubDataSource,
@@ -68,6 +69,7 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 const MAX_FAILURE_RATIO = 0.2;
 const FINE_SNAPSHOT_RETENTION_DAYS = 7;
 const README_EXCERPT_MAX_CHARS = 4000;
+const MAX_CONSECUTIVE_BRIEF_FAILURES = 5;
 
 interface CycleRepositoryContext {
   readonly now: Date;
@@ -78,6 +80,14 @@ interface CycleRepositoryContext {
   readonly repositoryCache: Map<string, Repository>;
   readonly dirtyRepositoryIds: Set<string>;
   readonly briefFailures: BriefGenerationFailure[];
+  consecutiveBriefFailures: number;
+}
+
+interface ResolveBriefContext {
+  readonly promptBase: Omit<BriefGenerationInput, "readmeExcerpt">;
+  readonly owner: string;
+  readonly name: string;
+  readonly existingBrief: Brief | null;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -112,15 +122,7 @@ async function resolveRepositoryMetadata(
 async function resolveBrief(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
-  input: {
-    readonly slug: RepositorySlug;
-    readonly owner: string;
-    readonly name: string;
-    readonly description: string | null;
-    readonly primaryLanguage: string | null;
-    readonly topics: readonly string[];
-    readonly existingBrief: Brief | null;
-  },
+  input: ResolveBriefContext,
 ): Promise<Brief | null> {
   if (isBriefFresh(input.existingBrief, context.now)) {
     return input.existingBrief;
@@ -130,33 +132,44 @@ async function resolveBrief(
     return input.existingBrief;
   }
 
-  let readmeExcerpt: string | null = null;
+  if (context.consecutiveBriefFailures >= MAX_CONSECUTIVE_BRIEF_FAILURES) {
+    context.briefFailures.push({
+      slug: input.promptBase.slug,
+      reason: "Skipped after consecutive Brief generator failures",
+    });
+    return input.existingBrief;
+  }
+
+  let readmeExcerpt: string | null;
   try {
     readmeExcerpt = await deps.github.fetchRepositoryReadmeExcerpt(
       input.owner,
       input.name,
       README_EXCERPT_MAX_CHARS,
     );
-  } catch {
-    readmeExcerpt = null;
+  } catch (error) {
+    context.briefFailures.push({
+      slug: input.promptBase.slug,
+      reason: `README fetch failed: ${toErrorMessage(error)}`,
+    });
+    return input.existingBrief;
   }
 
   try {
     const rawPayload = await deps.briefGenerator.generateBrief({
-      slug: input.slug,
-      description: input.description,
-      primaryLanguage: input.primaryLanguage,
-      topics: input.topics,
+      ...input.promptBase,
       readmeExcerpt,
     });
     const validated = validateBriefPayload(rawPayload);
+    context.consecutiveBriefFailures = 0;
     return {
       ...validated,
       generatedAt: context.capturedAt,
     };
   } catch (error) {
+    context.consecutiveBriefFailures += 1;
     context.briefFailures.push({
-      slug: input.slug,
+      slug: input.promptBase.slug,
       reason: toErrorMessage(error),
     });
     return input.existingBrief;
@@ -188,12 +201,14 @@ async function resolveRepositoryRecord(
     const license = metadata?.license ?? existing?.license ?? null;
     const topics = metadata?.topics ?? existing?.topics ?? [];
     const brief = await resolveBrief(deps, context, {
-      slug: parsed.slug,
+      promptBase: {
+        slug: parsed.slug,
+        description,
+        primaryLanguage,
+        topics,
+      },
       owner: parsed.owner,
       name: parsed.name,
-      description,
-      primaryLanguage,
-      topics,
       existingBrief: existing?.brief ?? null,
     });
 
@@ -343,6 +358,7 @@ export async function runSyncCycle(
     repositoryCache: new Map<string, Repository>(),
     dirtyRepositoryIds: new Set<string>(),
     briefFailures: [],
+    consecutiveBriefFailures: 0,
   };
 
   let currentConsecutiveFailures = 0;

@@ -51,10 +51,18 @@ function stripJsonCodeFence(content: string): string {
   return fenced?.[1]?.trim() ?? trimmed;
 }
 
+function buildChatCompletionsEndpoint(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  if (trimmed.endsWith("/chat/completions")) {
+    return trimmed;
+  }
+  return `${trimmed}/chat/completions`;
+}
+
 export function createOpenAiCompatibleBriefGenerator(
   options: OpenAiCompatibleBriefOptions,
 ): BriefGenerator {
-  const endpoint = `${options.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const endpoint = buildChatCompletionsEndpoint(options.baseUrl);
   const timeoutMs = options.timeoutMs ?? 25_000;
 
   return {

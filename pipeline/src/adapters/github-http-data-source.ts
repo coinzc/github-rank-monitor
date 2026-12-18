@@ -66,6 +66,40 @@ export function createGitHubHttpDataSource(
 ): GitHubDataSource {
   const timeoutMs = options.timeoutMs ?? 15_000;
 
+  async function fetchRepositoryEndpoint(
+    owner: string,
+    name: string,
+    suffix: string,
+    accept: string,
+    label: string,
+  ): Promise<Response | null> {
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}${suffix}`;
+    const headers: Record<string, string> = {
+      "User-Agent": "github-rank-monitor/0.1",
+      Accept: accept,
+    };
+    if (options.token) {
+      headers.Authorization = `Bearer ${options.token}`;
+    }
+
+    const response = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        `Failed to fetch GitHub ${label} (${owner}/${name}): HTTP ${response.status}`,
+      );
+    }
+
+    return response;
+  }
+
   return {
     async fetchTrendingHtml(board: Board): Promise<string> {
       const url = buildTrendingUrl(board);
@@ -90,28 +124,15 @@ export function createGitHubHttpDataSource(
       owner: string,
       name: string,
     ): Promise<GitHubRepositoryMetadata | null> {
-      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
-      const headers: Record<string, string> = {
-        "User-Agent": "github-rank-monitor/0.1",
-        Accept: "application/vnd.github+json",
-      };
-      if (options.token) {
-        headers.Authorization = `Bearer ${options.token}`;
-      }
-
-      const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (response.status === 404) {
+      const response = await fetchRepositoryEndpoint(
+        owner,
+        name,
+        "",
+        "application/vnd.github+json",
+        "metadata",
+      );
+      if (!response) {
         return null;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `Failed to fetch GitHub metadata (${owner}/${name}): HTTP ${response.status}`,
-        );
       }
 
       const payload = (await response.json()) as GitHubRepositoryApiPayload;
@@ -130,28 +151,15 @@ export function createGitHubHttpDataSource(
       name: string,
       maxChars: number,
     ): Promise<string | null> {
-      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/readme`;
-      const headers: Record<string, string> = {
-        "User-Agent": "github-rank-monitor/0.1",
-        Accept: "application/vnd.github.raw+json",
-      };
-      if (options.token) {
-        headers.Authorization = `Bearer ${options.token}`;
-      }
-
-      const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (response.status === 404) {
+      const response = await fetchRepositoryEndpoint(
+        owner,
+        name,
+        "/readme",
+        "application/vnd.github.raw+json",
+        "README",
+      );
+      if (!response) {
         return null;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `Failed to fetch GitHub README (${owner}/${name}): HTTP ${response.status}`,
-        );
       }
 
       const text = (await response.text()).trim();
