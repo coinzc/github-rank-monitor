@@ -15,28 +15,24 @@ export const PERIOD_DEFINITIONS: readonly PeriodDefinition[] = [
 ];
 
 export const LANGUAGE_SCOPE_DEFINITIONS = [
-  { scope: "all", label: "全部", githubTrendingSlug: "" },
-  { scope: "python", label: "Python", githubTrendingSlug: "python" },
-  { scope: "typescript", label: "TypeScript", githubTrendingSlug: "typescript" },
-  { scope: "javascript", label: "JavaScript", githubTrendingSlug: "javascript" },
-  { scope: "go", label: "Go", githubTrendingSlug: "go" },
-  { scope: "rust", label: "Rust", githubTrendingSlug: "rust" },
-  { scope: "java", label: "Java", githubTrendingSlug: "java" },
-  { scope: "cpp", label: "C++", githubTrendingSlug: "c++" },
-  { scope: "c", label: "C", githubTrendingSlug: "c" },
-  { scope: "csharp", label: "C#", githubTrendingSlug: "c#" },
-  { scope: "swift", label: "Swift", githubTrendingSlug: "swift" },
-  { scope: "kotlin", label: "Kotlin", githubTrendingSlug: "kotlin" },
-  { scope: "vue", label: "Vue", githubTrendingSlug: "vue" },
-  { scope: "shell", label: "Shell", githubTrendingSlug: "shell" },
-  { scope: "dart", label: "Dart", githubTrendingSlug: "dart" },
-  { scope: "php", label: "PHP", githubTrendingSlug: "php" },
-  { scope: "ruby", label: "Ruby", githubTrendingSlug: "ruby" },
-  {
-    scope: "jupyter-notebook",
-    label: "Jupyter",
-    githubTrendingSlug: "jupyter-notebook",
-  },
+  { scope: "all", label: "全部" },
+  { scope: "python", label: "Python" },
+  { scope: "typescript", label: "TypeScript" },
+  { scope: "javascript", label: "JavaScript" },
+  { scope: "go", label: "Go" },
+  { scope: "rust", label: "Rust" },
+  { scope: "java", label: "Java" },
+  { scope: "cpp", label: "C++" },
+  { scope: "c", label: "C" },
+  { scope: "csharp", label: "C#" },
+  { scope: "swift", label: "Swift" },
+  { scope: "kotlin", label: "Kotlin" },
+  { scope: "vue", label: "Vue" },
+  { scope: "shell", label: "Shell" },
+  { scope: "dart", label: "Dart" },
+  { scope: "php", label: "PHP" },
+  { scope: "ruby", label: "Ruby" },
+  { scope: "jupyter-notebook", label: "Jupyter" },
 ] as const;
 
 export type LanguageScopeDefinition =
@@ -96,18 +92,29 @@ export const DAILY_ALL_BOARD: Board = {
   languageScope: "all",
 };
 
-export const ALL_TRACKED_BOARDS: readonly Board[] = PERIODS.flatMap((period) =>
-  LANGUAGE_SCOPE_DEFINITIONS.map(({ scope }) => ({
-    period,
-    languageScope: scope,
-  })),
-);
+// Ordered language-outer, period-inner so a broken Language Scope fails all 3 Periods consecutively.
+export const ALL_TRACKED_BOARDS: readonly Board[] =
+  LANGUAGE_SCOPE_DEFINITIONS.flatMap(({ scope }) =>
+    PERIODS.map((period) => ({
+      period,
+      languageScope: scope,
+    })),
+  );
+
+const PERIOD_MAP: Readonly<Record<Period, PeriodDefinition>> =
+  Object.fromEntries(
+    PERIOD_DEFINITIONS.map((definition) => [definition.period, definition]),
+  ) as Record<Period, PeriodDefinition>;
 
 const LANGUAGE_SCOPE_MAP: Readonly<
   Record<LanguageScope, LanguageScopeDefinition>
 > = Object.fromEntries(
   LANGUAGE_SCOPE_DEFINITIONS.map((definition) => [definition.scope, definition]),
 ) as Record<LanguageScope, LanguageScopeDefinition>;
+
+export function getPeriodDefinition(period: Period): PeriodDefinition {
+  return PERIOD_MAP[period];
+}
 
 export function getLanguageScopeDefinition(
   scope: LanguageScope,

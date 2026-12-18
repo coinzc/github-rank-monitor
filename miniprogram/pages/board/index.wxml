@@ -15,7 +15,7 @@
       <text class="board-updated" wx:if="{{updatedLabel}}">更新于 {{updatedLabel}}</text>
     </view>
 
-    <scroll-view class="language-scroll" scroll-x="{{true}}" enable-flex="{{true}}" show-scrollbar="{{false}}">
+    <scroll-view class="language-scroll" scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
       <view class="language-list">
         <view
           wx:for="{{languageOptions}}"

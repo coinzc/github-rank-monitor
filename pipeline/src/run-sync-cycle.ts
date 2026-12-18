@@ -17,7 +17,10 @@ import type {
   GitHubRepositoryMetadata,
   RankingStore,
 } from "./ports.js";
-import { parseTrendingHtml } from "./trending-parser.js";
+import {
+  parseTrendingHtml,
+  type ParsedTrendingEntry,
+} from "./trending-parser.js";
 
 export interface SyncCycleDeps {
   readonly github: GitHubDataSource;
@@ -27,8 +30,6 @@ export interface SyncCycleDeps {
 
 export interface SyncCycleOptions {
   readonly boards?: readonly Board[];
-  readonly maxConsecutiveFailures?: number;
-  readonly maxFailureRatio?: number;
 }
 
 export interface BoardSyncFailure {
@@ -45,8 +46,14 @@ export interface SyncCycleResult {
   readonly exceededFailureThreshold: boolean;
 }
 
-const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
-const DEFAULT_MAX_FAILURE_RATIO = 0.2;
+const MAX_CONSECUTIVE_FAILURES = 3;
+const MAX_FAILURE_RATIO = 0.2;
+
+interface CycleRepositoryContext {
+  readonly capturedAt: string;
+  readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
+  readonly upsertedRepositoryIds: Set<string>;
+}
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof Error) {
@@ -55,113 +62,137 @@ function toErrorMessage(error: unknown): string {
   return String(error);
 }
 
+async function resolveRepositoryMetadata(
+  github: GitHubDataSource,
+  cache: Map<string, GitHubRepositoryMetadata | null>,
+  docId: string,
+  owner: string,
+  name: string,
+): Promise<GitHubRepositoryMetadata | null> {
+  if (cache.has(docId)) {
+    return cache.get(docId) ?? null;
+  }
+
+  let metadata: GitHubRepositoryMetadata | null;
+  try {
+    metadata = await github.fetchRepositoryMetadata(owner, name);
+  } catch {
+    metadata = null;
+  }
+
+  cache.set(docId, metadata);
+  return metadata;
+}
+
+async function enrichAndUpsertRepository(
+  deps: SyncCycleDeps,
+  context: CycleRepositoryContext,
+  parsed: ParsedTrendingEntry,
+): Promise<RankEntry> {
+  const docId = repositoryDocId(parsed.slug);
+  const metadata = await resolveRepositoryMetadata(
+    deps.github,
+    context.metadataCache,
+    docId,
+    parsed.owner,
+    parsed.name,
+  );
+
+  const description = metadata ? metadata.description : parsed.description;
+  const primaryLanguage = metadata?.primaryLanguage ?? parsed.primaryLanguage;
+  const totalStars = metadata?.totalStars ?? parsed.totalStars;
+  const forks = metadata?.forks ?? parsed.forks;
+
+  if (!context.upsertedRepositoryIds.has(docId)) {
+    const existing =
+      metadata === null ? await deps.store.getRepository(parsed.slug) : null;
+
+    const repository: Repository = {
+      slug: parsed.slug,
+      owner: parsed.owner,
+      name: parsed.name,
+      url: repositoryUrlFromSlug(parsed.slug),
+      description,
+      primaryLanguage,
+      totalStars,
+      forks,
+      license: metadata?.license ?? existing?.license ?? null,
+      topics: metadata?.topics ?? existing?.topics ?? [],
+      updatedAt: context.capturedAt,
+    };
+
+    await deps.store.upsertRepository(repository);
+    context.upsertedRepositoryIds.add(docId);
+  }
+
+  return {
+    rank: parsed.rank,
+    slug: parsed.slug,
+    owner: parsed.owner,
+    name: parsed.name,
+    primaryLanguage,
+    totalStars,
+    starsGained: parsed.starsGained,
+    description,
+  };
+}
+
+async function syncSingleBoard(
+  deps: SyncCycleDeps,
+  context: CycleRepositoryContext,
+  board: Board,
+): Promise<BoardLatest> {
+  const boardKey = makeBoardKey(board);
+  const html = await deps.github.fetchTrendingHtml(board);
+  const parsedEntries = parseTrendingHtml(html);
+
+  if (parsedEntries.length === 0) {
+    throw new Error(`Parsed no rank entries for board ${boardKey}`);
+  }
+
+  const rankEntries: RankEntry[] = [];
+  for (const parsed of parsedEntries) {
+    rankEntries.push(await enrichAndUpsertRepository(deps, context, parsed));
+  }
+
+  const boardLatest: BoardLatest = {
+    boardKey,
+    period: board.period,
+    languageScope: board.languageScope,
+    capturedAt: context.capturedAt,
+    entries: rankEntries,
+  };
+
+  await deps.store.saveBoardLatest(boardLatest);
+  return boardLatest;
+}
+
 export async function runSyncCycle(
   deps: SyncCycleDeps,
   options: SyncCycleOptions = {},
 ): Promise<SyncCycleResult> {
   const boards = options.boards ?? ALL_TRACKED_BOARDS;
-  const maxConsecutiveFailures =
-    options.maxConsecutiveFailures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES;
-  const maxFailureRatio =
-    options.maxFailureRatio ?? DEFAULT_MAX_FAILURE_RATIO;
-
   const capturedAt = deps.clock.now().toISOString();
   const syncedBoards: BoardLatest[] = [];
   const failedBoards: BoardSyncFailure[] = [];
 
-  const metadataCache = new Map<string, GitHubRepositoryMetadata | null>();
-  const upsertedRepositoryIds = new Set<string>();
+  const repositoryContext: CycleRepositoryContext = {
+    capturedAt,
+    metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
+    upsertedRepositoryIds: new Set<string>(),
+  };
 
   let currentConsecutiveFailures = 0;
   let peakConsecutiveFailures = 0;
 
   for (const board of boards) {
-    const boardKey = makeBoardKey(board);
-
     try {
-      const html = await deps.github.fetchTrendingHtml(board);
-      const parsedEntries = parseTrendingHtml(html);
-
-      if (parsedEntries.length === 0) {
-        throw new Error(`Parsed no rank entries for board ${boardKey}`);
-      }
-
-      const rankEntries: RankEntry[] = [];
-
-      for (const parsed of parsedEntries) {
-        const docId = repositoryDocId(parsed.slug);
-
-        let metadata: GitHubRepositoryMetadata | null;
-        if (metadataCache.has(docId)) {
-          metadata = metadataCache.get(docId) ?? null;
-        } else {
-          try {
-            metadata = await deps.github.fetchRepositoryMetadata(
-              parsed.owner,
-              parsed.name,
-            );
-          } catch {
-            metadata = null;
-          }
-          metadataCache.set(docId, metadata);
-        }
-
-        const description = metadata ? metadata.description : parsed.description;
-        const primaryLanguage =
-          metadata?.primaryLanguage ?? parsed.primaryLanguage;
-        const totalStars = metadata?.totalStars ?? parsed.totalStars;
-        const forks = metadata?.forks ?? parsed.forks;
-
-        if (!upsertedRepositoryIds.has(docId)) {
-          const existing =
-            metadata === null
-              ? await deps.store.getRepository(parsed.slug)
-              : null;
-
-          const repository: Repository = {
-            slug: parsed.slug,
-            owner: parsed.owner,
-            name: parsed.name,
-            url: repositoryUrlFromSlug(parsed.slug),
-            description,
-            primaryLanguage,
-            totalStars,
-            forks,
-            license: metadata?.license ?? existing?.license ?? null,
-            topics: metadata?.topics ?? existing?.topics ?? [],
-            updatedAt: capturedAt,
-          };
-
-          await deps.store.upsertRepository(repository);
-          upsertedRepositoryIds.add(docId);
-        }
-
-        rankEntries.push({
-          rank: parsed.rank,
-          slug: parsed.slug,
-          owner: parsed.owner,
-          name: parsed.name,
-          primaryLanguage,
-          totalStars,
-          starsGained: parsed.starsGained,
-          description,
-        });
-      }
-
-      const boardLatest: BoardLatest = {
-        boardKey,
-        period: board.period,
-        languageScope: board.languageScope,
-        capturedAt,
-        entries: rankEntries,
-      };
-
-      await deps.store.saveBoardLatest(boardLatest);
+      const boardLatest = await syncSingleBoard(deps, repositoryContext, board);
       syncedBoards.push(boardLatest);
       currentConsecutiveFailures = 0;
     } catch (error) {
       failedBoards.push({
-        boardKey,
+        boardKey: makeBoardKey(board),
         period: board.period,
         languageScope: board.languageScope,
         reason: toErrorMessage(error),
@@ -177,8 +208,8 @@ export async function runSyncCycle(
     boards.length > 0 ? failedBoards.length / boards.length : 0;
   const exceededFailureThreshold =
     failedBoards.length > 0 &&
-    (peakConsecutiveFailures >= maxConsecutiveFailures ||
-      failureRatio > maxFailureRatio);
+    (peakConsecutiveFailures >= MAX_CONSECUTIVE_FAILURES ||
+      failureRatio > MAX_FAILURE_RATIO);
 
   return {
     capturedAt,

@@ -1,7 +1,4 @@
-import {
-  getLanguageScopeDefinition,
-  type Board,
-} from "@github-rank-monitor/shared";
+import type { Board, LanguageScope } from "@github-rank-monitor/shared";
 import type {
   GitHubDataSource,
   GitHubRepositoryMetadata,
@@ -21,10 +18,30 @@ interface GitHubRepositoryApiPayload {
   topics?: string[];
 }
 
+const GITHUB_TRENDING_LANGUAGE_SLUGS: Readonly<Record<LanguageScope, string>> =
+  {
+    all: "",
+    python: "python",
+    typescript: "typescript",
+    javascript: "javascript",
+    go: "go",
+    rust: "rust",
+    java: "java",
+    cpp: "c++",
+    c: "c",
+    csharp: "c#",
+    swift: "swift",
+    kotlin: "kotlin",
+    vue: "vue",
+    shell: "shell",
+    dart: "dart",
+    php: "php",
+    ruby: "ruby",
+    "jupyter-notebook": "jupyter-notebook",
+  };
+
 function buildTrendingUrl(board: Board): string {
-  const slug = getLanguageScopeDefinition(
-    board.languageScope,
-  ).githubTrendingSlug;
+  const slug = GITHUB_TRENDING_LANGUAGE_SLUGS[board.languageScope];
   const basePath =
     slug.length === 0
       ? "https://github.com/trending"

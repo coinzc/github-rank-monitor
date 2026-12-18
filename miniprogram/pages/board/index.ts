@@ -2,6 +2,7 @@ import {
   DAILY_ALL_BOARD,
   LANGUAGE_SCOPE_DEFINITIONS,
   PERIOD_DEFINITIONS,
+  getPeriodDefinition,
   type BoardLatest,
   type LanguageScope,
   type LanguageScopeDefinition,
@@ -42,11 +43,6 @@ interface BoardPageCustom {
   onRetry(): void;
 }
 
-function getGainUnitLabel(period: Period): string {
-  const matched = PERIOD_DEFINITIONS.find((item) => item.period === period);
-  return matched ? matched.gainUnitLabel : "今日";
-}
-
 function formatStarCount(count: number): string {
   if (count >= 1000) {
     return `${(count / 1000).toFixed(1)}k`;
@@ -83,7 +79,7 @@ Page<BoardPageData, BoardPageCustom>({
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
-    gainUnitLabel: getGainUnitLabel(DAILY_ALL_BOARD.period),
+    gainUnitLabel: getPeriodDefinition(DAILY_ALL_BOARD.period).gainUnitLabel,
     periodOptions: PERIOD_DEFINITIONS,
     languageOptions: LANGUAGE_SCOPE_DEFINITIONS,
     entries: [],
@@ -107,7 +103,7 @@ Page<BoardPageData, BoardPageCustom>({
 
     this.setData({
       activePeriod: period,
-      gainUnitLabel: getGainUnitLabel(period),
+      gainUnitLabel: getPeriodDefinition(period).gainUnitLabel,
     });
     void this.loadBoard(false);
   },

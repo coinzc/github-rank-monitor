@@ -493,7 +493,7 @@ describe("runSyncCycle", () => {
     expect(store.inspectBoardLatest("weekly:csharp")?.entries).toHaveLength(3);
   });
 
-  test("isolates an individual Board fetch or parse failure without overwriting its previous board_latest or aborting healthy Boards", async () => {
+  test("isolates individual Board fetch and parse failures without overwriting prior board_latest or aborting healthy Boards", async () => {
     const validHtml = loadFixture("trending-daily-all.html");
     const store = createInMemoryRankingStore();
     const boards: readonly Board[] = [
@@ -503,6 +503,11 @@ describe("runSyncCycle", () => {
       { period: "daily", languageScope: "go" },
       { period: "daily", languageScope: "rust" },
       { period: "weekly", languageScope: "all" },
+      { period: "weekly", languageScope: "python" },
+      { period: "weekly", languageScope: "typescript" },
+      { period: "weekly", languageScope: "go" },
+      { period: "weekly", languageScope: "rust" },
+      { period: "monthly", languageScope: "all" },
     ];
 
     await runSyncCycle(
@@ -516,8 +521,12 @@ describe("runSyncCycle", () => {
 
     const flakyGithub: GitHubDataSource = {
       async fetchTrendingHtml(board) {
-        if (makeBoardKey(board) === "daily:python") {
+        const key = makeBoardKey(board);
+        if (key === "daily:python") {
           throw new Error("HTTP 503 Service Unavailable");
+        }
+        if (key === "weekly:go") {
+          return "<html><body>Broken markup</body></html>";
         }
         return validHtml;
       },
@@ -535,7 +544,7 @@ describe("runSyncCycle", () => {
       { boards },
     );
 
-    expect(result.syncedBoards).toHaveLength(5);
+    expect(result.syncedBoards).toHaveLength(9);
     expect(result.failedBoards).toEqual([
       {
         boardKey: "daily:python",
@@ -543,10 +552,19 @@ describe("runSyncCycle", () => {
         languageScope: "python",
         reason: "HTTP 503 Service Unavailable",
       },
+      {
+        boardKey: "weekly:go",
+        period: "weekly",
+        languageScope: "go",
+        reason: "Parsed no rank entries for board weekly:go",
+      },
     ]);
     expect(result.exceededFailureThreshold).toBe(false);
 
     expect(store.inspectBoardLatest("daily:python")?.capturedAt).toBe(
+      "2026-12-18T10:00:00.000Z",
+    );
+    expect(store.inspectBoardLatest("weekly:go")?.capturedAt).toBe(
       "2026-12-18T10:00:00.000Z",
     );
     expect(store.inspectBoardLatest("daily:all")?.capturedAt).toBe(
@@ -557,20 +575,14 @@ describe("runSyncCycle", () => {
     );
   });
 
-  test("flags threshold breach when consecutive Board failures hit the limit while still syncing remaining healthy Boards", async () => {
+  test("flags threshold breach when an entire Language Scope fails across all three Periods consecutively", async () => {
     const validHtml = loadFixture("trending-daily-all.html");
     const store = createInMemoryRankingStore();
-    const boards = ALL_TRACKED_BOARDS.slice(0, 20);
-    const failingKeys = new Set<BoardKey>([
-      makeBoardKey(boards[2]!),
-      makeBoardKey(boards[3]!),
-      makeBoardKey(boards[4]!),
-    ]);
 
     const github: GitHubDataSource = {
       async fetchTrendingHtml(board) {
-        if (failingKeys.has(makeBoardKey(board))) {
-          throw new Error("Upstream timeout");
+        if (board.languageScope === "csharp") {
+          throw new Error("HTTP 404 Not Found");
         }
         return validHtml;
       },
@@ -579,16 +591,13 @@ describe("runSyncCycle", () => {
       },
     };
 
-    const result = await runSyncCycle(
-      {
-        github,
-        store,
-        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
-      },
-      { boards },
-    );
+    const result = await runSyncCycle({
+      github,
+      store,
+      clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+    });
 
-    expect(result.syncedBoards).toHaveLength(17);
+    expect(result.syncedBoards).toHaveLength(ALL_TRACKED_BOARDS.length - 3);
     expect(result.failedBoards).toHaveLength(3);
     expect(result.exceededFailureThreshold).toBe(true);
   });
