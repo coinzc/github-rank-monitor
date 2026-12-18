@@ -3,7 +3,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
+  ALL_TRACKED_BOARDS,
   DAILY_ALL_BOARD,
+  LANGUAGE_SCOPE_DEFINITIONS,
+  PERIODS,
   makeBoardKey,
   repositoryDocId,
   type Board,
@@ -98,7 +101,10 @@ describe("runSyncCycle", () => {
     });
     const clock = createFixedClock("2026-12-18T12:00:00.000Z");
 
-    await runSyncCycle({ github, store, clock });
+    await runSyncCycle(
+      { github, store, clock },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
     const boardLatest = store.inspectBoardLatest(makeBoardKey(DAILY_ALL_BOARD));
     expect(boardLatest).toEqual({
@@ -175,20 +181,23 @@ describe("runSyncCycle", () => {
     const html = loadFixture("trending-daily-all.html");
     const store = createInMemoryRankingStore();
 
-    await runSyncCycle({
-      github: createStubGitHubDataSource(html, {
-        "vercel/next.js": {
-          description: "The React Framework",
-          primaryLanguage: "TypeScript",
-          totalStars: 128500,
-          forks: 27320,
-          license: "MIT",
-          topics: ["react", "nextjs"],
-        },
-      }),
-      store,
-      clock: createFixedClock("2026-12-18T12:00:00.000Z"),
-    });
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html, {
+          "vercel/next.js": {
+            description: "The React Framework",
+            primaryLanguage: "TypeScript",
+            totalStars: 128500,
+            forks: 27320,
+            license: "MIT",
+            topics: ["react", "nextjs"],
+          },
+        }),
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
     const failingGithub: GitHubDataSource = {
       async fetchTrendingHtml() {
@@ -202,11 +211,14 @@ describe("runSyncCycle", () => {
       },
     };
 
-    await runSyncCycle({
-      github: failingGithub,
-      store,
-      clock: createFixedClock("2026-12-18T14:00:00.000Z"),
-    });
+    await runSyncCycle(
+      {
+        github: failingGithub,
+        store,
+        clock: createFixedClock("2026-12-18T14:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
     const boardLatest = store.inspectBoardLatest("daily:all");
     expect(boardLatest?.entries[0]).toEqual({
@@ -229,21 +241,29 @@ describe("runSyncCycle", () => {
     const validHtml = loadFixture("trending-daily-all.html");
     const store = createInMemoryRankingStore();
 
-    await runSyncCycle({
-      github: createStubGitHubDataSource(validHtml),
-      store,
-      clock: createFixedClock("2026-12-18T12:00:00.000Z"),
-    });
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(validHtml),
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
-    await expect(
-      runSyncCycle({
+    const failedResult = await runSyncCycle(
+      {
         github: createStubGitHubDataSource(
           "<html><body>Unexpected page</body></html>",
         ),
         store,
         clock: createFixedClock("2026-12-18T14:00:00.000Z"),
-      }),
-    ).rejects.toThrow(/no rank entries/i);
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(failedResult.exceededFailureThreshold).toBe(true);
+    expect(failedResult.failedBoards).toHaveLength(1);
+    expect(failedResult.failedBoards[0]?.reason).toMatch(/no rank entries/i);
 
     const preserved = store.inspectBoardLatest("daily:all");
     expect(preserved?.capturedAt).toBe("2026-12-18T12:00:00.000Z");
@@ -273,11 +293,14 @@ describe("runSyncCycle", () => {
     `;
     const store = createInMemoryRankingStore();
 
-    await runSyncCycle({
-      github: createStubGitHubDataSource(htmlWithEdgeCases),
-      store,
-      clock: createFixedClock("2026-12-18T10:00:00.000Z"),
-    });
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(htmlWithEdgeCases),
+        store,
+        clock: createFixedClock("2026-12-18T10:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
     const boardLatest = store.inspectBoardLatest("daily:all");
     expect(boardLatest?.entries).toEqual([
@@ -326,26 +349,32 @@ describe("runSyncCycle", () => {
     `;
     const store = createInMemoryRankingStore();
 
-    await runSyncCycle({
-      github: createStubGitHubDataSource(firstHtml),
-      store,
-      clock: createFixedClock("2026-12-18T10:00:00.000Z"),
-    });
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(firstHtml),
+        store,
+        clock: createFixedClock("2026-12-18T10:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
-    await runSyncCycle({
-      github: createStubGitHubDataSource(secondHtml, {
-        "ownera/tool": {
-          description: "Updated description",
-          primaryLanguage: "Go",
-          totalStars: 1050,
-          forks: 12,
-          license: "Apache-2.0",
-          topics: ["cli"],
-        },
-      }),
-      store,
-      clock: createFixedClock("2026-12-18T12:00:00.000Z"),
-    });
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(secondHtml, {
+          "ownera/tool": {
+            description: "Updated description",
+            primaryLanguage: "Go",
+            totalStars: 1050,
+            forks: 12,
+            license: "Apache-2.0",
+            topics: ["cli"],
+          },
+        }),
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
 
     expect(store.countRepositories()).toBe(1);
     const boardLatest = store.inspectBoardLatest("daily:all");
@@ -360,5 +389,207 @@ describe("runSyncCycle", () => {
       starsGained: 60,
       description: "Updated description",
     });
+  });
+
+  test("collects multiple Periods and Language Scopes independently and deduplicates metadata lookups within a cycle", async () => {
+    const dailyAllHtml = loadFixture("trending-daily-all.html");
+    const weeklyPythonHtml = loadFixture("trending-weekly-python.html");
+    const store = createInMemoryRankingStore();
+    const metadataCallCounts = new Map<string, number>();
+
+    const htmlByBoardKey: Partial<Record<BoardKey, string>> = {
+      "daily:all": dailyAllHtml,
+      "weekly:python": weeklyPythonHtml,
+    };
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        const html = htmlByBoardKey[makeBoardKey(board)];
+        if (!html) {
+          throw new Error(`No fixture for ${makeBoardKey(board)}`);
+        }
+        return html;
+      },
+      async fetchRepositoryMetadata(owner, name) {
+        const key = `${owner}/${name}`;
+        metadataCallCounts.set(key, (metadataCallCounts.get(key) ?? 0) + 1);
+        if (key === "astral-sh/ruff") {
+          return {
+            description: "Fast Python linter in Rust",
+            primaryLanguage: "Rust",
+            totalStars: 34250,
+            forks: 1160,
+            license: "MIT",
+            topics: ["python", "rust"],
+          };
+        }
+        return null;
+      },
+    };
+
+    const boards: readonly Board[] = [
+      { period: "daily", languageScope: "all" },
+      { period: "weekly", languageScope: "python" },
+    ];
+
+    const result = await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards },
+    );
+
+    expect(result.failedBoards).toEqual([]);
+    expect(result.exceededFailureThreshold).toBe(false);
+    expect(result.syncedBoards).toHaveLength(2);
+
+    const dailyAll = store.inspectBoardLatest("daily:all");
+    const weeklyPython = store.inspectBoardLatest("weekly:python");
+    expect(dailyAll?.entries).toHaveLength(3);
+    expect(weeklyPython?.entries).toHaveLength(2);
+    expect(weeklyPython?.entries[0]).toEqual({
+      rank: 1,
+      slug: "astral-sh/ruff",
+      owner: "astral-sh",
+      name: "ruff",
+      primaryLanguage: "Rust",
+      totalStars: 34250,
+      starsGained: 2410,
+      description: "Fast Python linter in Rust",
+    });
+
+    expect(metadataCallCounts.get("astral-sh/ruff")).toBe(1);
+  });
+
+  test("defaults to collecting all tracked Periods and curated Language Scopes", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+    const fetchedBoardKeys: BoardKey[] = [];
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        fetchedBoardKeys.push(makeBoardKey(board));
+        return html;
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+    };
+
+    const result = await runSyncCycle({
+      github,
+      store,
+      clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+    });
+
+    expect(PERIODS).toEqual(["daily", "weekly", "monthly"]);
+    expect(LANGUAGE_SCOPE_DEFINITIONS.length).toBeGreaterThanOrEqual(16);
+    expect(LANGUAGE_SCOPE_DEFINITIONS.length).toBeLessThanOrEqual(21);
+    expect(result.syncedBoards).toHaveLength(ALL_TRACKED_BOARDS.length);
+    expect(fetchedBoardKeys).toHaveLength(ALL_TRACKED_BOARDS.length);
+    expect(store.inspectBoardLatest("monthly:cpp")?.entries).toHaveLength(3);
+    expect(store.inspectBoardLatest("weekly:csharp")?.entries).toHaveLength(3);
+  });
+
+  test("isolates an individual Board fetch or parse failure without overwriting its previous board_latest or aborting healthy Boards", async () => {
+    const validHtml = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+    const boards: readonly Board[] = [
+      { period: "daily", languageScope: "all" },
+      { period: "daily", languageScope: "python" },
+      { period: "daily", languageScope: "typescript" },
+      { period: "daily", languageScope: "go" },
+      { period: "daily", languageScope: "rust" },
+      { period: "weekly", languageScope: "all" },
+    ];
+
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(validHtml),
+        store,
+        clock: createFixedClock("2026-12-18T10:00:00.000Z"),
+      },
+      { boards },
+    );
+
+    const flakyGithub: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        if (makeBoardKey(board) === "daily:python") {
+          throw new Error("HTTP 503 Service Unavailable");
+        }
+        return validHtml;
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github: flakyGithub,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards },
+    );
+
+    expect(result.syncedBoards).toHaveLength(5);
+    expect(result.failedBoards).toEqual([
+      {
+        boardKey: "daily:python",
+        period: "daily",
+        languageScope: "python",
+        reason: "HTTP 503 Service Unavailable",
+      },
+    ]);
+    expect(result.exceededFailureThreshold).toBe(false);
+
+    expect(store.inspectBoardLatest("daily:python")?.capturedAt).toBe(
+      "2026-12-18T10:00:00.000Z",
+    );
+    expect(store.inspectBoardLatest("daily:all")?.capturedAt).toBe(
+      "2026-12-18T12:00:00.000Z",
+    );
+    expect(store.inspectBoardLatest("daily:typescript")?.capturedAt).toBe(
+      "2026-12-18T12:00:00.000Z",
+    );
+  });
+
+  test("flags threshold breach when consecutive Board failures hit the limit while still syncing remaining healthy Boards", async () => {
+    const validHtml = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+    const boards = ALL_TRACKED_BOARDS.slice(0, 20);
+    const failingKeys = new Set<BoardKey>([
+      makeBoardKey(boards[2]!),
+      makeBoardKey(boards[3]!),
+      makeBoardKey(boards[4]!),
+    ]);
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        if (failingKeys.has(makeBoardKey(board))) {
+          throw new Error("Upstream timeout");
+        }
+        return validHtml;
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards },
+    );
+
+    expect(result.syncedBoards).toHaveLength(17);
+    expect(result.failedBoards).toHaveLength(3);
+    expect(result.exceededFailureThreshold).toBe(true);
   });
 });

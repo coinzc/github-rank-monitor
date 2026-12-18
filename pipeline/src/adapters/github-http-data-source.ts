@@ -1,4 +1,7 @@
-import type { Board } from "@github-rank-monitor/shared";
+import {
+  getLanguageScopeDefinition,
+  type Board,
+} from "@github-rank-monitor/shared";
 import type {
   GitHubDataSource,
   GitHubRepositoryMetadata,
@@ -19,10 +22,13 @@ interface GitHubRepositoryApiPayload {
 }
 
 function buildTrendingUrl(board: Board): string {
+  const slug = getLanguageScopeDefinition(
+    board.languageScope,
+  ).githubTrendingSlug;
   const basePath =
-    board.languageScope === "all"
+    slug.length === 0
       ? "https://github.com/trending"
-      : `https://github.com/trending/${encodeURIComponent(board.languageScope)}`;
+      : `https://github.com/trending/${encodeURIComponent(slug)}`;
   return `${basePath}?since=${encodeURIComponent(board.period)}`;
 }
 

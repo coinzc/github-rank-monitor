@@ -2,6 +2,7 @@
   "name": "github-rank-monitor",
   "private": true,
   "version": "0.1.0",
+  "packageManager": "pnpm@10.23.0",
   "scripts": {
     "build:shared": "pnpm --filter @github-rank-monitor/shared build",
     "typecheck": "pnpm build:shared && pnpm -r typecheck",

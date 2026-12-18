@@ -21,15 +21,26 @@ async function main(): Promise<void> {
     token: process.env.GITHUB_TOKEN?.trim() || undefined,
   });
 
-  const boardLatest = await runSyncCycle({
+  const result = await runSyncCycle({
     github,
     store,
     clock: { now: () => new Date() },
   });
 
   console.log(
-    `Synced ${boardLatest.boardKey} (${boardLatest.entries.length} entries) at ${boardLatest.capturedAt}`,
+    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} failed) at ${result.capturedAt}`,
   );
+
+  for (const failure of result.failedBoards) {
+    console.error(`Failed board ${failure.boardKey}: ${failure.reason}`);
+  }
+
+  if (result.exceededFailureThreshold) {
+    console.error(
+      "Failure threshold exceeded; marking workflow run as failed.",
+    );
+    process.exitCode = 1;
+  }
 }
 
 main().catch((error: unknown) => {

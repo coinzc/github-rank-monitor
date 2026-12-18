@@ -1,10 +1,33 @@
 <view class="board-page">
-  <view class="board-header">
-    <view class="board-title-row">
-      <text class="board-title">GitHub 日榜</text>
-      <t-tag size="small" variant="light" theme="primary">全部语言</t-tag>
+  <view class="board-controls">
+    <view class="board-top-bar">
+      <view class="period-tabs">
+        <view
+          wx:for="{{periodOptions}}"
+          wx:key="period"
+          class="period-tab {{activePeriod === item.period ? 'period-tab--active' : ''}}"
+          data-period="{{item.period}}"
+          bind:tap="onSelectPeriod"
+        >
+          {{item.label}}
+        </view>
+      </view>
+      <text class="board-updated" wx:if="{{updatedLabel}}">更新于 {{updatedLabel}}</text>
     </view>
-    <text class="board-updated" wx:if="{{updatedLabel}}">更新于 {{updatedLabel}}</text>
+
+    <scroll-view class="language-scroll" scroll-x="{{true}}" enable-flex="{{true}}" show-scrollbar="{{false}}">
+      <view class="language-list">
+        <view
+          wx:for="{{languageOptions}}"
+          wx:key="scope"
+          class="language-pill {{activeLanguageScope === item.scope ? 'language-pill--active' : ''}}"
+          data-scope="{{item.scope}}"
+          bind:tap="onSelectLanguageScope"
+        >
+          {{item.label}}
+        </view>
+      </view>
+    </scroll-view>
   </view>
 
   <view class="state-container" wx:if="{{status === 'loading'}}">
@@ -19,7 +42,7 @@
   </view>
 
   <view class="state-container" wx:elif="{{status === 'empty'}}">
-    <t-empty icon="info-circle" description="暂无榜单数据，等待首次同步" />
+    <t-empty icon="info-circle" description="该榜单暂无数据，等待同步" />
   </view>
 
   <view class="entry-list" wx:else>
@@ -45,7 +68,7 @@
           <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
         </view>
         <view class="gain-pill">
-          <text>+{{item.starsGainedLabel}} 今日</text>
+          <text>+{{item.starsGainedLabel}} {{gainUnitLabel}}</text>
         </view>
       </view>
     </view>
