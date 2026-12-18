@@ -1,4 +1,5 @@
 import { CLOUDBASE_ENV_ID } from "./config";
+import { hydrateBookmarksSilently } from "./services/bookmark-service";
 
 App({
   onLaunch() {
@@ -11,5 +12,7 @@ App({
       ...(CLOUDBASE_ENV_ID ? { env: CLOUDBASE_ENV_ID } : {}),
       traceUser: true,
     });
+
+    hydrateBookmarksSilently();
   },
 });

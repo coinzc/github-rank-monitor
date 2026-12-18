@@ -9,6 +9,12 @@ import {
   type RepositorySlug,
   type TrajectoryChartSeries,
 } from "@github-rank-monitor/shared";
+import {
+  addBookmark,
+  isBookmarkedInCache,
+  isRepositoryBookmarked,
+  removeBookmark,
+} from "../../services/bookmark-service";
 import { fetchRepositoryBySlug } from "../../services/repository-service";
 import {
   formatCompactNumber,
@@ -32,6 +38,7 @@ interface DetailPageData {
   license: string;
   description: string;
   brief: Brief | null;
+  isBookmarked: boolean;
   totalStarsLabel: string;
   forksLabel: string;
   periodGainValueLabel: string;
@@ -46,12 +53,16 @@ interface DetailPageData {
 interface DetailPageCustom {
   activePeriod: Period;
   targetSlug: RepositorySlug | "";
+  loadedRepository: Repository | null;
+  bookmarkMutationCount: number;
+  bookmarkSyncInFlight: boolean;
   trajectorySeries: TrajectoryChartSeries | null;
   loadRepository(): Promise<void>;
   renderTrajectoryCanvas(): void;
   onSelectChartMetric(
     event: WechatMiniprogram.TouchEvent<{ metric?: TrajectoryChartMetric }>,
   ): void;
+  onToggleBookmark(): Promise<void>;
   onCopyUrl(): void;
   onRetry(): void;
 }
@@ -102,6 +113,9 @@ function resolvePeriodGain(
 Page<DetailPageData, DetailPageCustom>({
   activePeriod: "daily",
   targetSlug: "",
+  loadedRepository: null,
+  bookmarkMutationCount: 0,
+  bookmarkSyncInFlight: false,
   trajectorySeries: null,
 
   data: {
@@ -114,6 +128,7 @@ Page<DetailPageData, DetailPageCustom>({
     license: "",
     description: "",
     brief: null,
+    isBookmarked: false,
     totalStarsLabel: "",
     forksLabel: "",
     periodGainValueLabel: "—",
@@ -135,7 +150,14 @@ Page<DetailPageData, DetailPageCustom>({
     }
 
     this.targetSlug = decodedSlug;
+    this.setData({ isBookmarked: isBookmarkedInCache(decodedSlug) });
     void this.loadRepository();
+  },
+
+  onShow() {
+    if (this.targetSlug && !this.bookmarkSyncInFlight) {
+      this.setData({ isBookmarked: isBookmarkedInCache(this.targetSlug) });
+    }
   },
 
   onRetry() {
@@ -168,6 +190,37 @@ Page<DetailPageData, DetailPageCustom>({
         });
       },
     });
+  },
+
+  async onToggleBookmark() {
+    if (!this.loadedRepository || this.bookmarkSyncInFlight) {
+      return;
+    }
+
+    const previous = this.data.isBookmarked;
+    const next = !previous;
+    this.bookmarkMutationCount += 1;
+    this.bookmarkSyncInFlight = true;
+    this.setData({ isBookmarked: next });
+
+    try {
+      if (next) {
+        await addBookmark(this.loadedRepository);
+        wx.showToast({ title: "已加入收藏", icon: "success" });
+      } else {
+        await removeBookmark(this.loadedRepository.slug);
+        wx.showToast({ title: "已取消收藏", icon: "none" });
+      }
+    } catch (error) {
+      console.error("Failed to toggle bookmark:", error);
+      this.setData({ isBookmarked: previous });
+      wx.showToast({
+        title: next ? "收藏失败，请重试" : "取消收藏失败，请重试",
+        icon: "none",
+      });
+    } finally {
+      this.bookmarkSyncInFlight = false;
+    }
   },
 
   onShareAppMessage() {
@@ -227,13 +280,21 @@ Page<DetailPageData, DetailPageCustom>({
     this.setData({ status: "loading", errorMessage: "" });
 
     try {
-      const repository = await fetchRepositoryBySlug(this.targetSlug);
+      const mutationSnapshot = this.bookmarkMutationCount;
+      const [repository, bookmarked] = await Promise.all([
+        fetchRepositoryBySlug(this.targetSlug),
+        isRepositoryBookmarked(this.targetSlug).catch(() =>
+          isBookmarkedInCache(this.targetSlug as RepositorySlug),
+        ),
+      ]);
       if (!repository) {
+        this.loadedRepository = null;
         this.trajectorySeries = null;
         this.setData({ status: "empty" });
         return;
       }
 
+      this.loadedRepository = repository;
       const today = toUtc8DateKey(new Date());
       const series = projectTrajectorySeries(repository.trajectory, today);
       this.trajectorySeries = series;
@@ -261,6 +322,9 @@ Page<DetailPageData, DetailPageCustom>({
           license: repository.license ?? "",
           description: repository.description ?? "",
           brief: repository.brief ?? null,
+          ...(mutationSnapshot === this.bookmarkMutationCount
+            ? { isBookmarked: bookmarked }
+            : {}),
           totalStarsLabel: formatCompactNumber(repository.totalStars),
           forksLabel: formatCompactNumber(repository.forks),
           periodGainValueLabel: valueLabel,

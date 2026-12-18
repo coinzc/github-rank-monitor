@@ -1,6 +1,7 @@
 {
   "pages": [
     "pages/board/index",
+    "pages/bookmarks/index",
     "pages/repository-detail/index"
   ],
   "window": {
@@ -9,6 +10,22 @@
     "navigationBarTitleText": "GitHub 榜单",
     "navigationBarTextStyle": "black",
     "backgroundColor": "#f6f8fa"
+  },
+  "tabBar": {
+    "color": "#59636e",
+    "selectedColor": "#0969da",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/board/index",
+        "text": "榜单"
+      },
+      {
+        "pagePath": "pages/bookmarks/index",
+        "text": "收藏"
+      }
+    ]
   },
   "sitemapLocation": "sitemap.json"
 }

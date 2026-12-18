@@ -23,6 +23,15 @@ export {
   type TrajectoryPoint,
 } from "./trajectory";
 
+export {
+  createBookmarkFromRepository,
+  filterBookmarks,
+  isRepositoryCurrentlyRanked,
+  mergeBookmarksWithRepositories,
+  type Bookmark,
+  type BookmarkViewItem,
+} from "./bookmarks";
+
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
@@ -76,6 +85,7 @@ export const COLLECTIONS = {
   BOARD_LATEST: "board_latest",
   SNAPSHOTS: "snapshots",
   REPOSITORIES: "repositories",
+  READER_BOOKMARKS: "reader_bookmarks",
 } as const;
 
 export const BRIEF_FRESHNESS_DAYS = 30;

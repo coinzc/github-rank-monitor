@@ -16,9 +16,17 @@
 
   <view class="detail-content" wx:else>
     <view class="card hero-card">
-      <view class="hero-slug">
-        <text class="hero-owner">{{owner}}/</text>
-        <text class="hero-name">{{name}}</text>
+      <view class="hero-top-row">
+        <view class="hero-slug">
+          <text class="hero-owner">{{owner}}/</text>
+          <text class="hero-name">{{name}}</text>
+        </view>
+        <view
+          class="bookmark-btn {{isBookmarked ? 'bookmark-btn--active' : ''}}"
+          bind:tap="onToggleBookmark"
+        >
+          <text>{{isBookmarked ? '已收藏' : '收藏'}}</text>
+        </view>
       </view>
       <view class="hero-tags">
         <t-tag wx:if="{{primaryLanguage}}" size="small" variant="light" theme="primary">

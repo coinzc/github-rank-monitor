@@ -1,0 +1,88 @@
+<view class="bookmarks-page">
+  <view class="search-bar-wrap" wx:if="{{status === 'ready' && totalCount > 0}}">
+    <view class="search-input-box">
+      <input
+        class="search-input"
+        type="text"
+        value="{{keyword}}"
+        placeholder="筛选收藏：仓库名 / 语言 / 标签 / 速览"
+        confirm-type="search"
+        bindinput="onKeywordInput"
+      />
+      <view
+        class="search-clear"
+        wx:if="{{keyword}}"
+        bind:tap="onClearKeyword"
+      >
+        清空
+      </view>
+    </view>
+    <text class="bookmark-count">共 {{totalCount}} 个收藏</text>
+  </view>
+
+  <view class="state-container" wx:if="{{status === 'loading'}}">
+    <t-loading theme="circular" size="48rpx" text="正在加载收藏..." layout="vertical" />
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'error'}}">
+    <t-empty icon="error-circle" description="{{errorMessage}}" />
+    <view class="action-wrap">
+      <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
+    </view>
+  </view>
+
+  <view class="state-container" wx:elif="{{totalCount === 0}}">
+    <t-empty icon="info-circle" description="还没有收藏任何仓库，去榜单页逛逛吧" />
+  </view>
+
+  <view class="state-container" wx:elif="{{bookmarks.length === 0}}">
+    <t-empty icon="search" description="没有匹配的收藏仓库" />
+    <view class="action-wrap">
+      <t-button theme="light" size="small" bind:tap="onClearKeyword">清空筛选词</t-button>
+    </view>
+  </view>
+
+  <view class="bookmark-list" wx:else>
+    <view
+      class="bookmark-entry"
+      wx:for="{{bookmarks}}"
+      wx:key="slug"
+      data-slug="{{item.slug}}"
+      bind:tap="onTapBookmark"
+    >
+      <view class="bookmark-top">
+        <view class="repository-identity">
+          <text class="repository-owner">{{item.owner}}/</text>
+          <text class="repository-name">{{item.name}}</text>
+        </view>
+        <view class="bookmark-top-actions">
+          <text class="ranked-pill" wx:if="{{item.isCurrentlyRanked}}">当前在榜</text>
+          <view
+            class="remove-btn"
+            data-slug="{{item.slug}}"
+            catch:tap="onRemoveBookmark"
+          >
+            移除
+          </view>
+        </view>
+      </view>
+
+      <view class="brief-overview" wx:if="{{item.briefOneLineText}}">
+        <text class="brief-label">项目速览</text>
+        <text class="brief-text">{{item.briefOneLineText}}</text>
+      </view>
+      <text class="repository-desc" wx:elif="{{item.description}}">{{item.description}}</text>
+      <text class="repository-desc repository-desc--muted" wx:else>暂无仓库简介</text>
+
+      <view class="bookmark-meta">
+        <view class="meta-left">
+          <t-tag wx:if="{{item.primaryLanguage}}" size="small" variant="light" theme="default">
+            {{item.primaryLanguage}}
+          </t-tag>
+          <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
+        </view>
+        <text class="saved-time">收藏于 {{item.bookmarkedAtLabel}}</text>
+      </view>
+    </view>
+  </view>
+</view>
