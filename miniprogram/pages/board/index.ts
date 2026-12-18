@@ -2,8 +2,8 @@ import {
   DAILY_ALL_BOARD,
   LANGUAGE_SCOPE_DEFINITIONS,
   PERIOD_DEFINITIONS,
-  filterRankEntries,
   getPeriodDefinition,
+  projectBoardRankEntries,
   toUtc8DateKey,
   type BoardCapture,
   type DateKey,
@@ -11,12 +11,19 @@ import {
   type LanguageScopeDefinition,
   type Period,
   type PeriodDefinition,
+  type ProjectedRankEntry,
   type RankEntry,
+  type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import {
   fetchArchivedSnapshot,
   fetchBoardLatest,
 } from "../../services/board-service";
+import {
+  ensureReadMarkersHydrated,
+  getReadMarkersSnapshot,
+  markRepositoryAsRead,
+} from "../../services/read-marker-service";
 import {
   formatCompactNumber,
   formatGainCount,
@@ -27,6 +34,7 @@ type PageStatus = "loading" | "ready" | "empty" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
 
 interface DisplayRankEntry extends RankEntry {
+  readonly isRead: boolean;
   readonly totalStarsLabel: string;
   readonly starsGainedLabel: string;
   readonly briefOneLineText: string;
@@ -43,6 +51,7 @@ interface BoardPageData {
   periodOptions: readonly PeriodDefinition[];
   languageOptions: readonly LanguageScopeDefinition[];
   newOnly: boolean;
+  hideRead: boolean;
   todayDateKey: DateKey;
   selectedDate: DateKey | "";
   pickerDateValue: DateKey;
@@ -50,6 +59,7 @@ interface BoardPageData {
   entries: DisplayRankEntry[];
   updatedLabel: string;
   emptyMessage: string;
+  filteredEmptyMessage: string;
   errorMessage: string;
 }
 
@@ -65,12 +75,17 @@ interface BoardPageCustom {
   onSelectLanguageScope(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
   ): void;
-  onSelectNewOnly(
-    event: WechatMiniprogram.TouchEvent<{ newOnly?: string }>,
-  ): void;
+  onResetFilters(): void;
+  onToggleNewOnly(): void;
+  onToggleHideRead(): void;
   onSelectDate(event: WechatMiniprogram.CustomEvent<{ value: string }>): void;
   onReturnToToday(): void;
-  onTapRankEntry(event: WechatMiniprogram.TouchEvent<{ slug?: string }>): void;
+  onTapRankEntry(
+    event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
+  ): void;
+  onMarkAsRead(
+    event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
+  ): Promise<void>;
   onRetry(): void;
 }
 
@@ -109,11 +124,28 @@ function describeStreak(entry: RankEntry): string {
   return "";
 }
 
+function describeFilteredEmpty(
+  newOnly: boolean,
+  hideRead: boolean,
+  isColdStart: boolean,
+): string {
+  if (newOnly && isColdStart) {
+    return "首日冷启动暂不展示新上榜标记";
+  }
+  if (newOnly && hideRead) {
+    return "当前榜单暂无未读的新上榜仓库";
+  }
+  if (hideRead) {
+    return "当前榜单的仓库都已阅读";
+  }
+  return "当前榜单暂无新上榜仓库";
+}
+
 function toDisplayEntries(
-  entries: readonly RankEntry[],
+  projectedEntries: readonly ProjectedRankEntry[],
   isColdStart: boolean,
 ): DisplayRankEntry[] {
-  return entries.map((entry) => {
+  return projectedEntries.map(({ entry, isRead }) => {
     const { movementTone, movementLabel } = describeMovement(
       entry,
       isColdStart,
@@ -122,6 +154,7 @@ function toDisplayEntries(
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     return {
       ...entry,
+      isRead,
       totalStarsLabel: formatCompactNumber(entry.totalStars),
       starsGainedLabel: formatGainCount(entry.starsGained),
       briefOneLineText,
@@ -146,6 +179,7 @@ Page<BoardPageData, BoardPageCustom>({
     periodOptions: PERIOD_DEFINITIONS,
     languageOptions: LANGUAGE_SCOPE_DEFINITIONS,
     newOnly: false,
+    hideRead: false,
     todayDateKey: initialToday,
     selectedDate: "",
     pickerDateValue: initialToday,
@@ -153,11 +187,25 @@ Page<BoardPageData, BoardPageCustom>({
     entries: [],
     updatedLabel: "",
     emptyMessage: "该榜单暂无数据，等待同步",
+    filteredEmptyMessage: "",
     errorMessage: "",
   },
 
   onLoad() {
     void this.loadBoard(false);
+    void ensureReadMarkersHydrated(false)
+      .then(() => {
+        if (this.allEntries.length > 0 && this.data.status === "ready") {
+          this.applyFilter();
+        }
+      })
+      .catch(() => undefined);
+  },
+
+  onShow() {
+    if (this.allEntries.length > 0 && this.data.status === "ready") {
+      this.applyFilter();
+    }
   },
 
   onPullDownRefresh() {
@@ -189,13 +237,21 @@ Page<BoardPageData, BoardPageCustom>({
     void this.loadBoard(false);
   },
 
-  onSelectNewOnly(event) {
-    const raw = event.currentTarget.dataset.newOnly;
-    const nextNewOnly = raw === "true";
-    if (nextNewOnly === this.data.newOnly) {
+  onResetFilters() {
+    if (!this.data.newOnly && !this.data.hideRead) {
       return;
     }
-    this.setData({ newOnly: nextNewOnly });
+    this.setData({ newOnly: false, hideRead: false });
+    this.applyFilter();
+  },
+
+  onToggleNewOnly() {
+    this.setData({ newOnly: !this.data.newOnly });
+    this.applyFilter();
+  },
+
+  onToggleHideRead() {
+    this.setData({ hideRead: !this.data.hideRead });
     this.applyFilter();
   },
 
@@ -236,16 +292,45 @@ Page<BoardPageData, BoardPageCustom>({
     });
   },
 
+  async onMarkAsRead(event) {
+    const slug = event.currentTarget.dataset.slug;
+    if (!slug) {
+      return;
+    }
+
+    const syncPromise = markRepositoryAsRead(slug);
+    this.applyFilter();
+
+    try {
+      await syncPromise;
+    } catch (error) {
+      console.error("Failed to persist read marker:", slug, error);
+      this.applyFilter();
+      wx.showToast({
+        title: "已读状态同步失败，请重试",
+        icon: "none",
+      });
+    }
+  },
+
   onRetry() {
     void this.loadBoard(false);
   },
 
   applyFilter() {
-    const filtered = filterRankEntries(this.allEntries, {
+    const projected = projectBoardRankEntries(this.allEntries, {
       newOnly: this.data.newOnly,
+      hideRead: this.data.hideRead,
+      readMarkersByDocId: getReadMarkersSnapshot(),
+      now: new Date(),
     });
     this.setData({
-      entries: toDisplayEntries(filtered, this.data.isColdStart),
+      entries: toDisplayEntries(projected, this.data.isColdStart),
+      filteredEmptyMessage: describeFilteredEmpty(
+        this.data.newOnly,
+        this.data.hideRead,
+        this.data.isColdStart,
+      ),
     });
   },
 
@@ -300,15 +385,23 @@ Page<BoardPageData, BoardPageCustom>({
 
       const isColdStart = Boolean(boardCapture.isColdStart);
       this.allEntries = [...boardCapture.entries];
-      const filtered = filterRankEntries(this.allEntries, {
+      const projected = projectBoardRankEntries(this.allEntries, {
         newOnly: this.data.newOnly,
+        hideRead: this.data.hideRead,
+        readMarkersByDocId: getReadMarkersSnapshot(),
+        now: new Date(),
       });
       this.setData({
         status: "ready",
         todayDateKey: today,
         pickerDateValue,
         isColdStart,
-        entries: toDisplayEntries(filtered, isColdStart),
+        entries: toDisplayEntries(projected, isColdStart),
+        filteredEmptyMessage: describeFilteredEmpty(
+          this.data.newOnly,
+          this.data.hideRead,
+          isColdStart,
+        ),
         updatedLabel: formatUtc8DateTime(boardCapture.capturedAt),
       });
     } catch (error) {

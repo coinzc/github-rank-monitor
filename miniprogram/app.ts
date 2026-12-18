@@ -1,5 +1,6 @@
 import { CLOUDBASE_ENV_ID } from "./config";
 import { hydrateBookmarksSilently } from "./services/bookmark-service";
+import { hydrateReadMarkersSilently } from "./services/read-marker-service";
 
 App({
   onLaunch() {
@@ -14,5 +15,6 @@ App({
     });
 
     hydrateBookmarksSilently();
+    hydrateReadMarkersSilently();
   },
 });

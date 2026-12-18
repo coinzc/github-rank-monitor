@@ -15,6 +15,7 @@ import {
   isRepositoryBookmarked,
   removeBookmark,
 } from "../../services/bookmark-service";
+import { markRepositoryAsRead } from "../../services/read-marker-service";
 import { fetchRepositoryBySlug } from "../../services/repository-service";
 import {
   formatCompactNumber,
@@ -295,6 +296,9 @@ Page<DetailPageData, DetailPageCustom>({
       }
 
       this.loadedRepository = repository;
+      void markRepositoryAsRead(repository.slug).catch((error) => {
+        console.warn("Silent read-marker update failed:", error);
+      });
       const today = toUtc8DateKey(new Date());
       const series = projectTrajectorySeries(repository.trajectory, today);
       this.trajectorySeries = series;

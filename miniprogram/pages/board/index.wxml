@@ -32,18 +32,22 @@
     <view class="filter-bar">
       <view class="filter-pills">
         <view
-          class="filter-pill {{!newOnly ? 'filter-pill--active' : ''}}"
-          data-new-only="false"
-          bind:tap="onSelectNewOnly"
+          class="filter-pill {{!newOnly && !hideRead ? 'filter-pill--active' : ''}}"
+          bind:tap="onResetFilters"
         >
           全部
         </view>
         <view
           class="filter-pill {{newOnly ? 'filter-pill--active' : ''}}"
-          data-new-only="true"
-          bind:tap="onSelectNewOnly"
+          bind:tap="onToggleNewOnly"
         >
           仅新上榜
+        </view>
+        <view
+          class="filter-pill {{hideRead ? 'filter-pill--active' : ''}}"
+          bind:tap="onToggleHideRead"
+        >
+          隐藏已读
         </view>
       </view>
 
@@ -83,16 +87,16 @@
     </view>
   </view>
 
-  <view class="state-container" wx:elif="{{entries.length === 0 && newOnly}}">
-    <t-empty icon="info-circle" description="{{isColdStart ? '首日冷启动暂不展示新上榜标记' : '当前榜单暂无新上榜仓库'}}" />
+  <view class="state-container" wx:elif="{{entries.length === 0 && (newOnly || hideRead)}}">
+    <t-empty icon="info-circle" description="{{filteredEmptyMessage}}" />
     <view class="retry-wrap">
-      <t-button theme="light" size="small" data-new-only="false" bind:tap="onSelectNewOnly">查看全部</t-button>
+      <t-button theme="light" size="small" bind:tap="onResetFilters">重置筛选</t-button>
     </view>
   </view>
 
   <view class="entry-list" wx:else>
     <view
-      class="rank-entry"
+      class="rank-entry {{item.isRead ? 'rank-entry--read' : ''}}"
       wx:for="{{entries}}"
       wx:key="slug"
       data-slug="{{item.slug}}"
@@ -111,6 +115,17 @@
         <view class="repository-identity">
           <text class="repository-owner">{{item.owner}}/</text>
           <text class="repository-name">{{item.name}}</text>
+        </view>
+        <view class="read-action-wrap">
+          <text class="read-status-tag" wx:if="{{item.isRead}}">已读</text>
+          <view
+            class="mark-read-btn"
+            wx:else
+            data-slug="{{item.slug}}"
+            catch:tap="onMarkAsRead"
+          >
+            标为已读
+          </view>
         </view>
       </view>
 

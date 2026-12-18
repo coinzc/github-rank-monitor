@@ -33,6 +33,17 @@ export {
   type EnrichedBookmark,
 } from "./bookmarks";
 
+export {
+  READ_MARKER_RESURFACE_DAYS,
+  buildReadMarkerMap,
+  isRankEntryRead,
+  projectBoardRankEntries,
+  upsertReadMarkerInMap,
+  type BoardViewOptions,
+  type ProjectedRankEntry,
+  type ReadMarker,
+} from "./read-markers";
+
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
@@ -87,6 +98,7 @@ export const COLLECTIONS = {
   SNAPSHOTS: "snapshots",
   REPOSITORIES: "repositories",
   READER_BOOKMARKS: "reader_bookmarks",
+  READER_READ_MARKERS: "reader_read_markers",
 } as const;
 
 export const BRIEF_FRESHNESS_DAYS = 30;

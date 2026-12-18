@@ -168,11 +168,38 @@
   padding: 24rpx;
 }
 
+.rank-entry--read {
+  opacity: 0.62;
+  background-color: #fbfcfd;
+}
+
 .entry-top {
   display: flex;
   align-items: flex-start;
   gap: 16rpx;
   margin-bottom: 12rpx;
+}
+
+.read-action-wrap {
+  flex-shrink: 0;
+}
+
+.mark-read-btn {
+  padding: 6rpx 14rpx;
+  border-radius: 8rpx;
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 20rpx;
+  font-weight: 500;
+}
+
+.read-status-tag {
+  display: inline-block;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 20rpx;
 }
 
 .rank-column {
