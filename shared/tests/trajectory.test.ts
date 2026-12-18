@@ -24,9 +24,60 @@ describe("upsertTrajectoryPoint", () => {
       { dateKey: "2026-12-18", bestRank: 2, totalStars: 12350 },
     ]);
   });
+
+  test("preserves daily rank over non-daily fallback rank across same-day merges and keeps latest totalStars", () => {
+    const afterDaily = upsertTrajectoryPoint(
+      [],
+      { dateKey: "2026-12-18", bestRank: 5, totalStars: 12500 },
+      "2026-12-18",
+    );
+    const afterWeeklyFallback = upsertTrajectoryPoint(
+      afterDaily,
+      {
+        dateKey: "2026-12-18",
+        bestRank: 1,
+        totalStars: 12480,
+        isDailyRank: false,
+      },
+      "2026-12-18",
+    );
+
+    expect(afterWeeklyFallback).toEqual([
+      { dateKey: "2026-12-18", bestRank: 5, totalStars: 12480 },
+    ]);
+
+    const afterFallbackFirst = upsertTrajectoryPoint(
+      [],
+      {
+        dateKey: "2026-12-18",
+        bestRank: 1,
+        totalStars: 12400,
+        isDailyRank: false,
+      },
+      "2026-12-18",
+    );
+    const replacedByDaily = upsertTrajectoryPoint(
+      afterFallbackFirst,
+      { dateKey: "2026-12-18", bestRank: 5, totalStars: 12450 },
+      "2026-12-18",
+    );
+
+    expect(replacedByDaily).toEqual([
+      { dateKey: "2026-12-18", bestRank: 5, totalStars: 12450 },
+    ]);
+  });
 });
 
 describe("projectTrajectorySeries", () => {
+  test("keeps the newest recorded point when client clock lags slightly across UTC+8 midnight", () => {
+    const series = projectTrajectorySeries(
+      [{ dateKey: "2026-12-19", bestRank: 2, totalStars: 5000 }],
+      "2026-12-18",
+    );
+
+    expect(series.points).toHaveLength(1);
+    expect(series.points[0]?.dateKey).toBe("2026-12-19");
+  });
   test("omits unranked dates without synthetic interpolation and projects sparse points cleanly", () => {
     const trajectory: TrajectoryPoint[] = [
       { dateKey: "2026-11-10", bestRank: 15, totalStars: 5000 }, // older than 30 days -> excluded

@@ -1370,11 +1370,32 @@ describe("runSyncCycle", () => {
     expect(nextRepository?.latestRankedAt).toBe("2026-12-15T15:55:00.000Z");
     expect(nextRepository?.latestPeriodGains).toEqual({
       daily: 520,
-      weekly: 2400,
     });
     expect(nextRepository?.trajectory).toEqual([
       { dateKey: "2026-12-10", bestRank: 1, totalStars: 125000 },
       { dateKey: "2026-12-15", bestRank: 3, totalStars: 128000 },
     ]);
+  });
+
+  test("does not mutate Repository trajectory when Board persistence fails", async () => {
+    const baseStore = createInMemoryRankingStore();
+    const failingStore: RankingStore = {
+      ...baseStore,
+      async saveBoardLatest() {
+        throw new Error("CloudBase write timeout");
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(loadFixture("trending-daily-all.html")),
+        store: failingStore,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(result.failedBoards).toHaveLength(1);
+    expect(await baseStore.getRepository("vercel/next.js")).toBeNull();
   });
 });

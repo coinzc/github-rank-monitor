@@ -227,9 +227,8 @@ async function resolveRepositoryRecord(
       license,
       topics,
       brief,
-      latestRankedAt: context.capturedAt,
-      ...(existing?.latestPeriodGains
-        ? { latestPeriodGains: existing.latestPeriodGains }
+      ...(existing?.latestRankedAt
+        ? { latestRankedAt: existing.latestRankedAt }
         : {}),
       ...(existing?.trajectory ? { trajectory: existing.trajectory } : {}),
       ...(existing?.periodAppearances
@@ -239,7 +238,6 @@ async function resolveRepositoryRecord(
     };
 
     context.repositoryCache.set(docId, cached);
-    context.dirtyRepositoryIds.add(docId);
   }
 
   return {
@@ -270,31 +268,7 @@ async function syncSingleBoard(
 
   const baseEntries: BaseRankEntry[] = [];
   for (const parsed of parsedEntries) {
-    const entry = await resolveRepositoryRecord(deps, context, parsed);
-    baseEntries.push(entry);
-
-    const docId = repositoryDocId(entry.slug);
-    const rankMap =
-      board.period === "daily"
-        ? context.bestDailyRankByDocId
-        : context.bestFallbackRankByDocId;
-    const prevRank = rankMap.get(docId);
-    if (prevRank === undefined || entry.rank < prevRank) {
-      rankMap.set(docId, entry.rank);
-    }
-
-    const cached = context.repositoryCache.get(docId);
-    if (cached) {
-      context.repositoryCache.set(docId, {
-        ...cached,
-        latestRankedAt: context.capturedAt,
-        latestPeriodGains: {
-          ...(cached.latestPeriodGains ?? {}),
-          [board.period]: entry.starsGained,
-        },
-      });
-      context.dirtyRepositoryIds.add(docId);
-    }
+    baseEntries.push(await resolveRepositoryRecord(deps, context, parsed));
   }
 
   const baselineRange = getBaselineDateRange(board.period, context.dateKey);
@@ -323,21 +297,6 @@ async function syncSingleBoard(
     priorAppearancesByDocId,
   });
 
-  for (const [docId, counter] of updatedAppearancesByDocId.entries()) {
-    const cached = context.repositoryCache.get(docId);
-    if (!cached) {
-      continue;
-    }
-    context.repositoryCache.set(docId, {
-      ...cached,
-      periodAppearances: {
-        ...(cached.periodAppearances ?? {}),
-        [boardKey]: counter,
-      },
-    });
-    context.dirtyRepositoryIds.add(docId);
-  }
-
   const boardLatest: BoardLatest = {
     boardKey,
     period: board.period,
@@ -362,6 +321,45 @@ async function syncSingleBoard(
     context.fineSnapshotCutoffDateKey,
   );
   await deps.store.saveBoardLatest(boardLatest);
+
+  // Commit per-Repository trajectory, gains, and appearance mutations only after Board persistence succeeds.
+  const rankMap =
+    board.period === "daily"
+      ? context.bestDailyRankByDocId
+      : context.bestFallbackRankByDocId;
+
+  for (const entry of baseEntries) {
+    const docId = repositoryDocId(entry.slug);
+    const prevRank = rankMap.get(docId);
+    if (prevRank === undefined || entry.rank < prevRank) {
+      rankMap.set(docId, entry.rank);
+    }
+
+    const cached = context.repositoryCache.get(docId);
+    if (!cached) {
+      continue;
+    }
+
+    const updatedCounter = updatedAppearancesByDocId.get(docId);
+    context.repositoryCache.set(docId, {
+      ...cached,
+      latestRankedAt: context.capturedAt,
+      latestPeriodGains: {
+        ...(cached.latestPeriodGains ?? {}),
+        [board.period]: entry.starsGained,
+      },
+      ...(updatedCounter
+        ? {
+            periodAppearances: {
+              ...(cached.periodAppearances ?? {}),
+              [boardKey]: updatedCounter,
+            },
+          }
+        : {}),
+    });
+    context.dirtyRepositoryIds.add(docId);
+  }
+
   return boardLatest;
 }
 
@@ -423,9 +421,11 @@ export async function runSyncCycle(
       continue;
     }
 
-    const bestRank =
-      repositoryContext.bestDailyRankByDocId.get(docId) ??
-      repositoryContext.bestFallbackRankByDocId.get(docId);
+    const dailyRank = repositoryContext.bestDailyRankByDocId.get(docId);
+    const fallbackRank = repositoryContext.bestFallbackRankByDocId.get(docId);
+    const bestRank = dailyRank ?? fallbackRank;
+    const isDailyRank = dailyRank !== undefined;
+
     const finalized: Repository =
       bestRank !== undefined
         ? {
@@ -436,6 +436,7 @@ export async function runSyncCycle(
                 dateKey: repositoryContext.dateKey,
                 bestRank,
                 totalStars: repository.totalStars,
+                ...(isDailyRank ? {} : { isDailyRank: false }),
               },
               repositoryContext.dateKey,
             ),

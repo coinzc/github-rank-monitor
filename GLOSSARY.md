@@ -38,6 +38,10 @@ _Avoid_: Row, card, ranking item, record
 A concise Chinese overview of a **Repository** covering its one-line positioning, core highlights, typical use cases, and technology tags, refreshed on a 30-day freshness window.
 _Avoid_: Summary, translation, AI text, intro
 
+**Trajectory**:
+A bounded 30-day history of UTC+8 dates on which a **Repository** appeared in a **Snapshot**, recording its best rank and total stars for each recorded date without polling unranked days.
+_Avoid_: Sparkline, timeseries, star log
+
 ### Reader State
 
 **Reader**:

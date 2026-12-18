@@ -1,7 +1,50 @@
-import type { TrajectoryChartSeries } from "@github-rank-monitor/shared";
-import { formatCompactNumber } from "./format";
+import type {
+  ProjectedTrajectoryPoint,
+  TrajectoryChartSeries,
+} from "@github-rank-monitor/shared";
+import { formatCompactNumber, formatGainCount } from "./format";
 
 export type TrajectoryChartMetric = "stars" | "rank";
+
+interface MetricDescriptor {
+  readonly color: string;
+  isFlat(series: TrajectoryChartSeries): boolean;
+  axisLabels(series: TrajectoryChartSeries): { top: string; bottom: string };
+  yRatio(point: ProjectedTrajectoryPoint): number;
+  pointLabel(point: ProjectedTrajectoryPoint): string;
+}
+
+const METRIC_DESCRIPTORS: Readonly<
+  Record<TrajectoryChartMetric, MetricDescriptor>
+> = {
+  stars: {
+    color: "#0969da",
+    isFlat: (series) => series.maxStars === series.minStars,
+    axisLabels(series) {
+      const compactTop = formatCompactNumber(series.maxStars);
+      const compactBottom = formatCompactNumber(series.minStars);
+      if (series.maxStars !== series.minStars && compactTop === compactBottom) {
+        return {
+          top: formatGainCount(series.maxStars),
+          bottom: formatGainCount(series.minStars),
+        };
+      }
+      return { top: compactTop, bottom: compactBottom };
+    },
+    yRatio: (point) => point.starsYRatio,
+    pointLabel: (point) => formatCompactNumber(point.totalStars),
+  },
+  rank: {
+    color: "#1a7f37",
+    isFlat: (series) => series.bestRank === series.worstRank,
+    axisLabels: (series) => ({
+      top: `#${series.bestRank}`,
+      bottom: `#${series.worstRank}`,
+    }),
+    yRatio: (point) => point.rankYRatio,
+    pointLabel: (point) => `#${point.bestRank}`,
+  },
+};
 
 interface Canvas2DNode {
   width: number;
@@ -50,14 +93,14 @@ export function drawTrajectoryChart(
     return;
   }
 
-  const paddingLeft = 48;
+  const descriptor = METRIC_DESCRIPTORS[metric];
+  const paddingLeft = 52;
   const paddingRight = 18;
   const paddingTop = 20;
   const paddingBottom = 28;
   const plotWidth = Math.max(width - paddingLeft - paddingRight, 1);
   const plotHeight = Math.max(height - paddingTop - paddingBottom, 1);
 
-  // Subtle horizontal guide lines
   ctx.strokeStyle = "#e6ebf1";
   ctx.lineWidth = 1;
   for (const ratio of [0, 0.5, 1]) {
@@ -68,43 +111,28 @@ export function drawTrajectoryChart(
     ctx.stroke();
   }
 
-  // Y-axis top & bottom labels
   ctx.fillStyle = "#818b98";
   ctx.font = "11px sans-serif";
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
 
-  const topLabel =
-    metric === "stars"
-      ? formatCompactNumber(series.maxStars)
-      : `#${series.bestRank}`;
-  const bottomLabel =
-    metric === "stars"
-      ? formatCompactNumber(series.minStars)
-      : `#${series.worstRank}`;
-
-  ctx.fillText(topLabel, paddingLeft - 8, paddingTop);
-  if (bottomLabel !== topLabel) {
-    ctx.fillText(bottomLabel, paddingLeft - 8, paddingTop + plotHeight);
+  const labels = descriptor.axisLabels(series);
+  if (descriptor.isFlat(series)) {
+    ctx.fillText(labels.top, paddingLeft - 8, paddingTop + plotHeight * 0.5);
+  } else {
+    ctx.fillText(labels.top, paddingLeft - 8, paddingTop);
+    ctx.fillText(labels.bottom, paddingLeft - 8, paddingTop + plotHeight);
   }
 
-  const coords = series.points.map((point) => {
-    const yRatio = metric === "stars" ? point.starsYRatio : point.rankYRatio;
-    return {
-      x: paddingLeft + point.xRatio * plotWidth,
-      y: paddingTop + yRatio * plotHeight,
-      dateLabel: point.dateLabel,
-      valueLabel:
-        metric === "stars"
-          ? formatCompactNumber(point.totalStars)
-          : `#${point.bestRank}`,
-    };
-  });
-
-  const strokeColor = metric === "stars" ? "#0969da" : "#1a7f37";
+  const coords = series.points.map((point) => ({
+    x: paddingLeft + point.xRatio * plotWidth,
+    y: paddingTop + descriptor.yRatio(point) * plotHeight,
+    dateLabel: point.dateLabel,
+    valueLabel: descriptor.pointLabel(point),
+  }));
 
   if (coords.length > 1) {
-    ctx.strokeStyle = strokeColor;
+    ctx.strokeStyle = descriptor.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
     coords.forEach((coord, index) => {
@@ -117,30 +145,27 @@ export function drawTrajectoryChart(
     ctx.stroke();
   }
 
-  // Data point markers
   for (const coord of coords) {
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
     ctx.arc(coord.x, coord.y, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = strokeColor;
+    ctx.strokeStyle = descriptor.color;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(coord.x, coord.y, 3.5, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Single-point value callout so 1-day histories read clearly
   if (coords.length === 1 && coords[0]) {
-    ctx.fillStyle = strokeColor;
+    ctx.fillStyle = descriptor.color;
     ctx.font = "12px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.fillText(coords[0].valueLabel, coords[0].x, coords[0].y - 10);
   }
 
-  // X-axis date labels (first, middle if >= 3, last)
   ctx.fillStyle = "#818b98";
   ctx.font = "11px sans-serif";
   ctx.textAlign = "center";

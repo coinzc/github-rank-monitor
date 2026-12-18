@@ -172,12 +172,19 @@ Page<DetailPageData, DetailPageCustom>({
 
   onShareAppMessage() {
     const slug = this.data.slug || this.targetSlug;
-    const summary =
+    if (!slug) {
+      return {
+        title: "GitHub 榜单 · 发现热门开源仓库",
+        path: "/pages/board/index",
+      };
+    }
+
+    const shareTagline =
       this.data.brief?.oneLinePositioning ||
       this.data.description ||
       "GitHub 热门开源仓库";
     return {
-      title: `${slug} · ${summary}`,
+      title: `${slug} · ${shareTagline}`,
       path: `/pages/repository-detail/index?slug=${encodeURIComponent(slug)}&period=${this.activePeriod}`,
     };
   },

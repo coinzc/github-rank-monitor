@@ -6,6 +6,7 @@ export interface TrajectoryPoint {
   readonly dateKey: DateKey;
   readonly bestRank: number;
   readonly totalStars: number;
+  readonly isDailyRank?: boolean;
 }
 
 export interface ProjectedTrajectoryPoint {
@@ -30,35 +31,63 @@ function getWindowCutoffDateKey(referenceDateKey: DateKey): DateKey {
   return shiftUtc8DateKey(referenceDateKey, -(TRAJECTORY_WINDOW_DAYS - 1));
 }
 
-export function upsertTrajectoryPoint(
-  existing: readonly TrajectoryPoint[] | undefined,
-  nextPoint: TrajectoryPoint,
-  referenceDateKey: DateKey,
-): TrajectoryPoint[] {
-  const cutoffDateKey = getWindowCutoffDateKey(referenceDateKey);
-  const byDate = new Map<DateKey, TrajectoryPoint>();
+function mergeSameDayPoint(
+  previous: TrajectoryPoint,
+  incoming: TrajectoryPoint,
+): TrajectoryPoint {
+  const prevIsDaily = previous.isDailyRank !== false;
+  const nextIsDaily = incoming.isDailyRank !== false;
 
-  for (const point of existing ?? []) {
-    if (point.dateKey < cutoffDateKey || point.dateKey > referenceDateKey) {
-      continue;
-    }
-    byDate.set(point.dateKey, point);
+  let bestRank: number;
+  let isDailyRank: boolean;
+  if (prevIsDaily && !nextIsDaily) {
+    bestRank = previous.bestRank;
+    isDailyRank = true;
+  } else if (!prevIsDaily && nextIsDaily) {
+    bestRank = incoming.bestRank;
+    isDailyRank = true;
+  } else {
+    bestRank = Math.min(previous.bestRank, incoming.bestRank);
+    isDailyRank = prevIsDaily;
   }
 
-  if (
-    nextPoint.dateKey >= cutoffDateKey &&
-    nextPoint.dateKey <= referenceDateKey
-  ) {
-    const previous = byDate.get(nextPoint.dateKey);
+  return {
+    dateKey: incoming.dateKey,
+    bestRank,
+    totalStars: incoming.totalStars,
+    ...(isDailyRank ? {} : { isDailyRank: false }),
+  };
+}
+
+function normalizeTrajectoryWindow(
+  points: readonly TrajectoryPoint[],
+  referenceDateKey: DateKey,
+  allowFutureDates: boolean,
+): TrajectoryPoint[] {
+  let effectiveReference = referenceDateKey;
+  if (allowFutureDates) {
+    for (const point of points) {
+      if (point.dateKey > effectiveReference) {
+        effectiveReference = point.dateKey;
+      }
+    }
+  }
+
+  const cutoffDateKey = getWindowCutoffDateKey(effectiveReference);
+  const byDate = new Map<DateKey, TrajectoryPoint>();
+
+  for (const point of points) {
+    if (point.dateKey < cutoffDateKey) {
+      continue;
+    }
+    if (!allowFutureDates && point.dateKey > effectiveReference) {
+      continue;
+    }
+
+    const previous = byDate.get(point.dateKey);
     byDate.set(
-      nextPoint.dateKey,
-      previous
-        ? {
-            dateKey: nextPoint.dateKey,
-            bestRank: Math.min(previous.bestRank, nextPoint.bestRank),
-            totalStars: Math.max(previous.totalStars, nextPoint.totalStars),
-          }
-        : nextPoint,
+      point.dateKey,
+      previous ? mergeSameDayPoint(previous, point) : point,
     );
   }
 
@@ -67,32 +96,26 @@ export function upsertTrajectoryPoint(
   );
 }
 
+export function upsertTrajectoryPoint(
+  existing: readonly TrajectoryPoint[] | undefined,
+  nextPoint: TrajectoryPoint,
+  referenceDateKey: DateKey,
+): TrajectoryPoint[] {
+  return normalizeTrajectoryWindow(
+    [...(existing ?? []), nextPoint],
+    referenceDateKey,
+    false,
+  );
+}
+
 export function projectTrajectorySeries(
   trajectory: readonly TrajectoryPoint[] | undefined,
   referenceDateKey: DateKey,
 ): TrajectoryChartSeries {
-  const cutoffDateKey = getWindowCutoffDateKey(referenceDateKey);
-  const byDate = new Map<DateKey, TrajectoryPoint>();
-
-  for (const point of trajectory ?? []) {
-    if (point.dateKey < cutoffDateKey || point.dateKey > referenceDateKey) {
-      continue;
-    }
-    const existing = byDate.get(point.dateKey);
-    byDate.set(
-      point.dateKey,
-      existing
-        ? {
-            dateKey: point.dateKey,
-            bestRank: Math.min(existing.bestRank, point.bestRank),
-            totalStars: Math.max(existing.totalStars, point.totalStars),
-          }
-        : point,
-    );
-  }
-
-  const ordered = [...byDate.values()].sort((a, b) =>
-    a.dateKey.localeCompare(b.dateKey),
+  const ordered = normalizeTrajectoryWindow(
+    trajectory ?? [],
+    referenceDateKey,
+    true,
   );
 
   if (ordered.length === 0) {
