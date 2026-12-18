@@ -17,7 +17,7 @@ export interface BoardViewOptions {
   readonly newOnly: boolean;
   readonly hideRead: boolean;
   readonly readMarkersByDocId: ReadonlyMap<string, ReadMarker>;
-  readonly now: Date;
+  readonly referenceTime: Date;
 }
 
 export interface ProjectedRankEntry {
@@ -37,16 +37,6 @@ export function buildReadMarkerMap(
     }
   }
   return byDocId;
-}
-
-export function upsertReadMarkerInMap(
-  existing: ReadonlyMap<string, ReadMarker>,
-  slug: RepositorySlug,
-  lastReadAt: string,
-): Map<string, ReadMarker> {
-  const next = new Map(existing);
-  next.set(repositoryDocId(slug), { slug, lastReadAt });
-  return next;
 }
 
 export function isRankEntryRead(
@@ -86,7 +76,7 @@ export function projectBoardRankEntries(
     const isRead = isRankEntryRead(
       entry,
       options.readMarkersByDocId,
-      options.now,
+      options.referenceTime,
     );
     if (options.hideRead && isRead) {
       continue;

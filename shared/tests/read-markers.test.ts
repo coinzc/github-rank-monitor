@@ -3,7 +3,6 @@ import {
   buildReadMarkerMap,
   isRankEntryRead,
   projectBoardRankEntries,
-  upsertReadMarkerInMap,
   type RankEntry,
 } from "../src/index";
 
@@ -26,22 +25,18 @@ function makeRankEntry(overrides: Partial<RankEntry> = {}): RankEntry {
   };
 }
 
-describe("ReadMarker creation, update, and 7-day re-surface wake-up", () => {
-  test("creates and updates Read Markers case-insensitively by Repository slug", () => {
-    const initial = buildReadMarkerMap([
+describe("ReadMarker deduplication and 7-day re-surface wake-up", () => {
+  test("deduplicates Read Markers case-insensitively keeping the newest lastReadAt", () => {
+    const markers = buildReadMarkerMap([
       { slug: "Vercel/Next.js", lastReadAt: "2026-12-10T08:00:00.000Z" },
+      { slug: "vercel/next.js", lastReadAt: "2026-12-18T10:00:00.000Z" },
     ]);
-    const updated = upsertReadMarkerInMap(
-      initial,
-      "vercel/next.js",
-      "2026-12-18T10:00:00.000Z",
-    );
 
-    expect(updated.size).toBe(1);
+    expect(markers.size).toBe(1);
     expect(
       isRankEntryRead(
         makeRankEntry({ slug: "vercel/next.js", isNewEntry: true }),
-        updated,
+        markers,
         new Date("2026-12-18T12:00:00.000Z"),
       ),
     ).toBe(true);
@@ -91,7 +86,7 @@ describe("ReadMarker creation, update, and 7-day re-surface wake-up", () => {
 
 describe("projectBoardRankEntries", () => {
   test("supports All, New only, Hide read, and combined filters with muted read state", () => {
-    const now = new Date("2026-12-18T12:00:00.000Z");
+    const referenceTime = new Date("2026-12-18T12:00:00.000Z");
     const markers = buildReadMarkerMap([
       { slug: "a/read-continuing", lastReadAt: "2026-12-17T12:00:00.000Z" },
       { slug: "b/read-new-recent", lastReadAt: "2026-12-14T12:00:00.000Z" },
@@ -114,7 +109,7 @@ describe("projectBoardRankEntries", () => {
       newOnly: false,
       hideRead: false,
       readMarkersByDocId: markers,
-      now,
+      referenceTime,
     });
     expect(
       allView.map((projected) => ({
@@ -133,7 +128,7 @@ describe("projectBoardRankEntries", () => {
       newOnly: true,
       hideRead: false,
       readMarkersByDocId: markers,
-      now,
+      referenceTime,
     });
     expect(newOnlyView.map((p) => p.entry.slug)).toEqual([
       "b/read-new-recent",
@@ -145,7 +140,7 @@ describe("projectBoardRankEntries", () => {
       newOnly: false,
       hideRead: true,
       readMarkersByDocId: markers,
-      now,
+      referenceTime,
     });
     expect(hideReadView.map((p) => p.entry.slug)).toEqual([
       "c/read-new-resurfaced",
@@ -157,7 +152,7 @@ describe("projectBoardRankEntries", () => {
       newOnly: true,
       hideRead: true,
       readMarkersByDocId: markers,
-      now,
+      referenceTime,
     });
     expect(combinedView.map((p) => p.entry.slug)).toEqual([
       "c/read-new-resurfaced",

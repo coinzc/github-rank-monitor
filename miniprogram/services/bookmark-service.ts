@@ -12,12 +12,14 @@ import {
 } from "@github-rank-monitor/shared";
 import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
 import { fetchBoardLatest } from "./board-service";
+import {
+  fetchOrderedReaderDocs,
+  upsertReaderDocBySlugKey,
+  type StoredSlugDoc,
+} from "./reader-store-utils";
 import { fetchRepositoriesBySlugs } from "./repository-service";
 
-interface StoredBookmarkDoc extends Bookmark {
-  readonly _id?: string;
-  readonly slugKey?: string;
-}
+interface StoredBookmarkDoc extends Bookmark, StoredSlugDoc {}
 
 let cachedBookmarks: Bookmark[] = [];
 let hasHydrated = false;
@@ -55,31 +57,16 @@ function applyOverlays(baseBookmarks: readonly Bookmark[]): Bookmark[] {
 }
 
 async function fetchAllReaderBookmarks(): Promise<Bookmark[]> {
-  const db = wx.cloud.database();
+  const docs = await fetchOrderedReaderDocs<StoredBookmarkDoc>(
+    COLLECTIONS.READER_BOOKMARKS,
+    "bookmarkedAt",
+  );
   const results: Bookmark[] = [];
-  let offset = 0;
-
-  while (true) {
-    const response = await db
-      .collection(COLLECTIONS.READER_BOOKMARKS)
-      .orderBy("bookmarkedAt", "desc")
-      .skip(offset)
-      .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
-      .get();
-
-    const batch = response.data as unknown as StoredBookmarkDoc[];
-    for (const doc of batch) {
-      if (doc?.slug && doc?.bookmarkedAt) {
-        results.push(toPlainBookmark(doc));
-      }
+  for (const doc of docs) {
+    if (doc?.slug && doc?.bookmarkedAt) {
+      results.push(toPlainBookmark(doc));
     }
-
-    if (batch.length < CLOUDBASE_CLIENT_PAGE_LIMIT) {
-      break;
-    }
-    offset += CLOUDBASE_CLIENT_PAGE_LIMIT;
   }
-
   return results;
 }
 
@@ -139,31 +126,15 @@ export async function isRepositoryBookmarked(
 }
 
 export async function addBookmark(repository: Repository): Promise<Bookmark> {
-  const db = wx.cloud.database();
   const slugKey = repositoryDocId(repository.slug);
   const bookmark = createBookmarkFromRepository(
     repository,
     new Date().toISOString(),
   );
-  const record = { slugKey, ...bookmark };
-
-  const existing = await db
-    .collection(COLLECTIONS.READER_BOOKMARKS)
-    .where({ slugKey })
-    .limit(1)
-    .get();
-  const existingDoc = (existing.data as unknown as StoredBookmarkDoc[])[0];
-
-  if (existingDoc?._id) {
-    await db
-      .collection(COLLECTIONS.READER_BOOKMARKS)
-      .doc(existingDoc._id)
-      .update({ data: record });
-  } else {
-    await db
-      .collection(COLLECTIONS.READER_BOOKMARKS)
-      .add({ data: record });
-  }
+  await upsertReaderDocBySlugKey(COLLECTIONS.READER_BOOKMARKS, slugKey, {
+    slugKey,
+    ...bookmark,
+  });
 
   pendingOverlays.set(slugKey, bookmark);
   cachedBookmarks = applyOverlays(cachedBookmarks);

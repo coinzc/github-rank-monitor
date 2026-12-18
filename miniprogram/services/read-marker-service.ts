@@ -5,89 +5,87 @@ import {
   type ReadMarker,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
-import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
+import {
+  fetchOrderedReaderDocs,
+  upsertReaderDocBySlugKey,
+  type StoredSlugDoc,
+} from "./reader-store-utils";
 
-interface StoredReadMarkerDoc extends ReadMarker {
-  readonly _id?: string;
-  readonly slugKey?: string;
-}
+const MAX_HYDRATED_READ_MARKERS = 400;
 
-let cachedMarkersByDocId = new Map<string, ReadMarker>();
+interface StoredReadMarkerDoc extends ReadMarker, StoredSlugDoc {}
+
+let hydratedMarkersByDocId = new Map<string, ReadMarker>();
+const confirmedLocalMarkers = new Map<string, ReadMarker>();
+const pendingOverlays = new Map<string, ReadMarker>();
+const inFlightWriteBySlugKey = new Map<string, Promise<unknown>>();
 let hasHydrated = false;
 let inFlightHydration: Promise<Map<string, ReadMarker>> | null = null;
 let hydrationSequence = 0;
-const pendingOverlays = new Map<string, ReadMarker>();
 
-function applyOverlays(
-  base: ReadonlyMap<string, ReadMarker>,
-): Map<string, ReadMarker> {
-  const merged = new Map(base);
+function mergeNewestMarker(
+  target: Map<string, ReadMarker>,
+  docId: string,
+  marker: ReadMarker,
+): void {
+  const existing = target.get(docId);
+  if (!existing || marker.lastReadAt >= existing.lastReadAt) {
+    target.set(docId, marker);
+  }
+}
+
+function composeReadMarkers(): Map<string, ReadMarker> {
+  const merged = new Map(hydratedMarkersByDocId);
+  for (const [docId, marker] of confirmedLocalMarkers.entries()) {
+    mergeNewestMarker(merged, docId, marker);
+  }
   for (const [docId, marker] of pendingOverlays.entries()) {
-    const existing = merged.get(docId);
-    if (!existing || marker.lastReadAt >= existing.lastReadAt) {
-      merged.set(docId, marker);
-    }
+    mergeNewestMarker(merged, docId, marker);
   }
   return merged;
 }
 
-async function fetchAllReaderReadMarkers(): Promise<Map<string, ReadMarker>> {
-  const db = wx.cloud.database();
+async function fetchReaderReadMarkers(): Promise<Map<string, ReadMarker>> {
+  const docs = await fetchOrderedReaderDocs<StoredReadMarkerDoc>(
+    COLLECTIONS.READER_READ_MARKERS,
+    "lastReadAt",
+    MAX_HYDRATED_READ_MARKERS,
+  );
   const markers: ReadMarker[] = [];
-  let offset = 0;
-
-  while (true) {
-    const response = await db
-      .collection(COLLECTIONS.READER_READ_MARKERS)
-      .orderBy("lastReadAt", "desc")
-      .skip(offset)
-      .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
-      .get();
-
-    const batch = response.data as unknown as StoredReadMarkerDoc[];
-    for (const doc of batch) {
-      if (doc?.slug && doc?.lastReadAt) {
-        markers.push({
-          slug: doc.slug,
-          lastReadAt: doc.lastReadAt,
-        });
-      }
+  for (const doc of docs) {
+    if (doc?.slug && doc?.lastReadAt) {
+      markers.push({
+        slug: doc.slug,
+        lastReadAt: doc.lastReadAt,
+      });
     }
-
-    if (batch.length < CLOUDBASE_CLIENT_PAGE_LIMIT) {
-      break;
-    }
-    offset += CLOUDBASE_CLIENT_PAGE_LIMIT;
   }
-
   return buildReadMarkerMap(markers);
 }
 
-export async function ensureReadMarkersHydrated(
-  force = false,
-): Promise<Map<string, ReadMarker>> {
-  if (hasHydrated && !force) {
-    return applyOverlays(cachedMarkersByDocId);
+export function isReadMarkersHydrated(): boolean {
+  return hasHydrated;
+}
+
+export async function ensureReadMarkersHydrated(): Promise<
+  Map<string, ReadMarker>
+> {
+  if (hasHydrated) {
+    return composeReadMarkers();
   }
 
-  if (inFlightHydration && !force) {
+  if (inFlightHydration) {
     return inFlightHydration;
   }
 
   const requestId = ++hydrationSequence;
-  const request = fetchAllReaderReadMarkers()
+  const request = fetchReaderReadMarkers()
     .then((remoteMap) => {
       if (requestId === hydrationSequence) {
-        cachedMarkersByDocId = applyOverlays(remoteMap);
-        for (const [docId, overlay] of pendingOverlays.entries()) {
-          const synced = remoteMap.get(docId);
-          if (synced && synced.lastReadAt >= overlay.lastReadAt) {
-            pendingOverlays.delete(docId);
-          }
-        }
+        hydratedMarkersByDocId = remoteMap;
         hasHydrated = true;
       }
-      return applyOverlays(cachedMarkersByDocId);
+      return composeReadMarkers();
     })
     .finally(() => {
       if (inFlightHydration === request) {
@@ -100,13 +98,13 @@ export async function ensureReadMarkersHydrated(
 }
 
 export function hydrateReadMarkersSilently(): void {
-  void ensureReadMarkersHydrated(false).catch((error) => {
+  void ensureReadMarkersHydrated().catch((error) => {
     console.warn("Silent read-marker hydration failed:", error);
   });
 }
 
-export function getReadMarkersSnapshot(): Map<string, ReadMarker> {
-  return applyOverlays(cachedMarkersByDocId);
+export function getCachedReadMarkers(): Map<string, ReadMarker> {
+  return composeReadMarkers();
 }
 
 export async function markRepositoryAsRead(
@@ -119,40 +117,41 @@ export async function markRepositoryAsRead(
   const previousOverlay = pendingOverlays.get(slugKey);
   pendingOverlays.set(slugKey, marker);
 
-  try {
-    const db = wx.cloud.database();
-    const record = { slugKey, slug, lastReadAt };
-    const existing = await db
-      .collection(COLLECTIONS.READER_READ_MARKERS)
-      .where({ slugKey })
-      .limit(1)
-      .get();
-    const existingDoc = (existing.data as unknown as StoredReadMarkerDoc[])[0];
+  const priorWrite = inFlightWriteBySlugKey.get(slugKey) ?? Promise.resolve();
+  const writePromise = priorWrite
+    .catch(() => undefined)
+    .then(async () => {
+      await upsertReaderDocBySlugKey(
+        COLLECTIONS.READER_READ_MARKERS,
+        slugKey,
+        { slugKey, slug, lastReadAt },
+      );
 
-    if (existingDoc?._id) {
-      await db
-        .collection(COLLECTIONS.READER_READ_MARKERS)
-        .doc(existingDoc._id)
-        .update({ data: record });
-    } else {
-      await db
-        .collection(COLLECTIONS.READER_READ_MARKERS)
-        .add({ data: record });
-    }
-
-    cachedMarkersByDocId.set(slugKey, marker);
-    if (pendingOverlays.get(slugKey)?.lastReadAt === lastReadAt) {
-      pendingOverlays.delete(slugKey);
-    }
-    return marker;
-  } catch (error) {
-    if (pendingOverlays.get(slugKey)?.lastReadAt === lastReadAt) {
-      if (previousOverlay) {
-        pendingOverlays.set(slugKey, previousOverlay);
-      } else {
+      mergeNewestMarker(confirmedLocalMarkers, slugKey, marker);
+      if (pendingOverlays.get(slugKey)?.lastReadAt === lastReadAt) {
         pendingOverlays.delete(slugKey);
       }
-    }
-    throw error;
-  }
+      return marker;
+    })
+    .catch((error) => {
+      if (pendingOverlays.get(slugKey)?.lastReadAt === lastReadAt) {
+        if (previousOverlay) {
+          pendingOverlays.set(slugKey, previousOverlay);
+        } else {
+          pendingOverlays.delete(slugKey);
+        }
+      }
+      throw error;
+    });
+
+  inFlightWriteBySlugKey.set(slugKey, writePromise);
+  writePromise
+    .catch(() => undefined)
+    .finally(() => {
+      if (inFlightWriteBySlugKey.get(slugKey) === writePromise) {
+        inFlightWriteBySlugKey.delete(slugKey);
+      }
+    });
+
+  return writePromise;
 }

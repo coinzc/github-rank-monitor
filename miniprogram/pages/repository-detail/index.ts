@@ -40,6 +40,7 @@ interface DetailPageData {
   description: string;
   brief: Brief | null;
   isBookmarked: boolean;
+  markedAsRead: boolean;
   totalStarsLabel: string;
   forksLabel: string;
   periodGainValueLabel: string;
@@ -130,6 +131,7 @@ Page<DetailPageData, DetailPageCustom>({
     description: "",
     brief: null,
     isBookmarked: false,
+    markedAsRead: false,
     totalStarsLabel: "",
     forksLabel: "",
     periodGainValueLabel: "—",
@@ -282,12 +284,10 @@ Page<DetailPageData, DetailPageCustom>({
 
     try {
       const mutationSnapshot = this.bookmarkMutationCount;
-      const [repository, bookmarked] = await Promise.all([
-        fetchRepositoryBySlug(this.targetSlug),
-        isRepositoryBookmarked(this.targetSlug).catch(() =>
-          isBookmarkedInCache(this.targetSlug as RepositorySlug),
-        ),
-      ]);
+      const bookmarkPromise = isRepositoryBookmarked(this.targetSlug).catch(
+        () => isBookmarkedInCache(this.targetSlug as RepositorySlug),
+      );
+      const repository = await fetchRepositoryBySlug(this.targetSlug);
       if (!repository) {
         this.loadedRepository = null;
         this.trajectorySeries = null;
@@ -326,9 +326,7 @@ Page<DetailPageData, DetailPageCustom>({
           license: repository.license ?? "",
           description: repository.description ?? "",
           brief: repository.brief ?? null,
-          ...(mutationSnapshot === this.bookmarkMutationCount
-            ? { isBookmarked: bookmarked }
-            : {}),
+          markedAsRead: true,
           totalStarsLabel: formatCompactNumber(repository.totalStars),
           forksLabel: formatCompactNumber(repository.forks),
           periodGainValueLabel: valueLabel,
@@ -341,6 +339,12 @@ Page<DetailPageData, DetailPageCustom>({
           this.renderTrajectoryCanvas();
         },
       );
+
+      void bookmarkPromise.then((bookmarked) => {
+        if (mutationSnapshot === this.bookmarkMutationCount) {
+          this.setData({ isBookmarked: bookmarked });
+        }
+      });
     } catch (error) {
       console.error("Failed to load repository detail:", this.targetSlug, error);
       this.setData({

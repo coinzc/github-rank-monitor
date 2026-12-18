@@ -35,6 +35,9 @@
         <t-tag wx:if="{{license}}" size="small" variant="light" theme="default">
           {{license}}
         </t-tag>
+        <t-tag wx:if="{{markedAsRead}}" size="small" variant="light" theme="success">
+          已记为已读
+        </t-tag>
         <text class="hero-ranked-time" wx:if="{{latestRankedLabel}}">
           最近上榜 {{latestRankedLabel}}
         </text>

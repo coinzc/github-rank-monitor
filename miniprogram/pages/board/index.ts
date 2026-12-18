@@ -21,7 +21,8 @@ import {
 } from "../../services/board-service";
 import {
   ensureReadMarkersHydrated,
-  getReadMarkersSnapshot,
+  getCachedReadMarkers,
+  isReadMarkersHydrated,
   markRepositoryAsRead,
 } from "../../services/read-marker-service";
 import {
@@ -66,7 +67,13 @@ interface BoardPageData {
 interface BoardPageCustom {
   requestSequence: number;
   allEntries: RankEntry[];
+  loadedCapturedAt: string;
   loadBoard(isRefresh?: boolean): Promise<void>;
+  ensureReadMarkersSynced(): void;
+  buildFilteredView(isColdStart?: boolean): {
+    entries: DisplayRankEntry[];
+    filteredEmptyMessage: string;
+  };
   applyDateSelection(selectedDate: DateKey | ""): void;
   applyFilter(): void;
   onSelectPeriod(
@@ -170,6 +177,7 @@ const initialToday = toUtc8DateKey(new Date());
 Page<BoardPageData, BoardPageCustom>({
   requestSequence: 0,
   allEntries: [],
+  loadedCapturedAt: "",
 
   data: {
     status: "loading",
@@ -193,23 +201,23 @@ Page<BoardPageData, BoardPageCustom>({
 
   onLoad() {
     void this.loadBoard(false);
-    void ensureReadMarkersHydrated(false)
-      .then(() => {
-        if (this.allEntries.length > 0 && this.data.status === "ready") {
-          this.applyFilter();
-        }
-      })
-      .catch(() => undefined);
+    this.ensureReadMarkersSynced();
   },
 
   onShow() {
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();
     }
+    if (!isReadMarkersHydrated()) {
+      this.ensureReadMarkersSynced();
+    }
   },
 
   onPullDownRefresh() {
     void this.loadBoard(true);
+    if (!isReadMarkersHydrated()) {
+      this.ensureReadMarkersSynced();
+    }
   },
 
   onSelectPeriod(event) {
@@ -315,23 +323,49 @@ Page<BoardPageData, BoardPageCustom>({
 
   onRetry() {
     void this.loadBoard(false);
+    if (!isReadMarkersHydrated()) {
+      this.ensureReadMarkersSynced();
+    }
   },
 
-  applyFilter() {
+  ensureReadMarkersSynced() {
+    void ensureReadMarkersHydrated()
+      .then(() => {
+        if (this.allEntries.length > 0 && this.data.status === "ready") {
+          this.applyFilter();
+        }
+      })
+      .catch(() => undefined);
+  },
+
+  buildFilteredView(isColdStartOverride?: boolean) {
+    const isColdStart = isColdStartOverride ?? this.data.isColdStart;
+    const parsedCaptureMs = this.loadedCapturedAt
+      ? Date.parse(this.loadedCapturedAt)
+      : Number.NaN;
+    const referenceTime =
+      this.data.selectedDate && !Number.isNaN(parsedCaptureMs)
+        ? new Date(parsedCaptureMs)
+        : new Date();
+
     const projected = projectBoardRankEntries(this.allEntries, {
       newOnly: this.data.newOnly,
       hideRead: this.data.hideRead,
-      readMarkersByDocId: getReadMarkersSnapshot(),
-      now: new Date(),
+      readMarkersByDocId: getCachedReadMarkers(),
+      referenceTime,
     });
-    this.setData({
-      entries: toDisplayEntries(projected, this.data.isColdStart),
+    return {
+      entries: toDisplayEntries(projected, isColdStart),
       filteredEmptyMessage: describeFilteredEmpty(
         this.data.newOnly,
         this.data.hideRead,
-        this.data.isColdStart,
+        isColdStart,
       ),
-    });
+    };
+  },
+
+  applyFilter() {
+    this.setData(this.buildFilteredView());
   },
 
   async loadBoard(isRefresh = false) {
@@ -367,6 +401,7 @@ Page<BoardPageData, BoardPageCustom>({
 
       if (!boardCapture || boardCapture.entries.length === 0) {
         this.allEntries = [];
+        this.loadedCapturedAt = boardCapture?.capturedAt ?? "";
         this.setData({
           status: "empty",
           todayDateKey: today,
@@ -385,23 +420,14 @@ Page<BoardPageData, BoardPageCustom>({
 
       const isColdStart = Boolean(boardCapture.isColdStart);
       this.allEntries = [...boardCapture.entries];
-      const projected = projectBoardRankEntries(this.allEntries, {
-        newOnly: this.data.newOnly,
-        hideRead: this.data.hideRead,
-        readMarkersByDocId: getReadMarkersSnapshot(),
-        now: new Date(),
-      });
+      this.loadedCapturedAt = boardCapture.capturedAt;
+      const filteredView = this.buildFilteredView(isColdStart);
       this.setData({
         status: "ready",
         todayDateKey: today,
         pickerDateValue,
         isColdStart,
-        entries: toDisplayEntries(projected, isColdStart),
-        filteredEmptyMessage: describeFilteredEmpty(
-          this.data.newOnly,
-          this.data.hideRead,
-          isColdStart,
-        ),
+        ...filteredView,
         updatedLabel: formatUtc8DateTime(boardCapture.capturedAt),
       });
     } catch (error) {

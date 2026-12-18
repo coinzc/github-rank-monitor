@@ -38,7 +38,6 @@ export {
   buildReadMarkerMap,
   isRankEntryRead,
   projectBoardRankEntries,
-  upsertReadMarkerInMap,
   type BoardViewOptions,
   type ProjectedRankEntry,
   type ReadMarker,
