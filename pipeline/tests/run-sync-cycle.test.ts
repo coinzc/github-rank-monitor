@@ -271,6 +271,15 @@ describe("runSyncCycle", () => {
       license: "MIT",
       topics: ["react", "nextjs"],
       brief: null,
+      searchText: "vercel/next.js typescript react nextjs the react framework",
+      searchTokens: [
+        "vercel/next.js",
+        "vercel",
+        "next.js",
+        "typescript",
+        "react",
+        "nextjs",
+      ],
       latestRankedAt: "2026-12-18T12:00:00.000Z",
       latestPeriodGains: { daily: 1280 },
       trajectory: [
@@ -292,6 +301,9 @@ describe("runSyncCycle", () => {
       license: null,
       topics: [],
       brief: null,
+      searchText:
+        "sindresorhus/awesome awesome lists about all kinds of interesting topics",
+      searchTokens: ["sindresorhus/awesome", "sindresorhus", "awesome"],
       latestRankedAt: "2026-12-18T12:00:00.000Z",
       latestPeriodGains: { daily: 1200 },
       trajectory: [
@@ -1082,6 +1094,8 @@ describe("runSyncCycle", () => {
       technologyTags: ["TypeScript", "开源工具"],
       generatedAt: "2026-11-01T12:00:00.000Z",
     });
+    expect(ruffRepository?.searchText).toContain("astral-sh/ruff 中文定位 v1");
+    expect(ruffRepository?.searchTokens).toContain("开源工具");
     expect(
       store.inspectBoardLatest("daily:all")?.entries[1]?.briefOneLine,
     ).toBe("astral-sh/ruff 中文定位 v1");

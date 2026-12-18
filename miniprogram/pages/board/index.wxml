@@ -1,5 +1,9 @@
 <view class="board-page">
   <view class="board-controls">
+    <view class="search-entry" bind:tap="onOpenSearch">
+      <text class="search-entry-text">搜索已收录仓库：名称 / 语言 / 标签 / 速览</text>
+    </view>
+
     <view class="board-top-bar">
       <view class="period-tabs">
         <view

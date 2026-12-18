@@ -1,0 +1,103 @@
+<view class="search-page">
+  <view class="search-header">
+    <view class="search-input-box">
+      <input
+        class="search-input"
+        type="text"
+        focus="{{true}}"
+        value="{{query}}"
+        placeholder="搜索仓库名、语言、标签或中文速览"
+        confirm-type="search"
+        bindinput="onQueryInput"
+        bindconfirm="onConfirmSearch"
+      />
+      <view class="search-clear" wx:if="{{query}}" bind:tap="onClearQuery">
+        清空
+      </view>
+    </view>
+  </view>
+
+  <view class="idle-panel" wx:if="{{status === 'idle'}}">
+    <text class="idle-title">检索已收录的热门开源仓库</text>
+    <text class="idle-subtitle">支持按 owner/name、编程语言、技术标签或中文速览关键词组合搜索</text>
+    <view class="suggestion-list">
+      <view
+        class="suggestion-chip"
+        wx:for="{{suggestions}}"
+        wx:key="*this"
+        data-keyword="{{item}}"
+        bind:tap="onTapSuggestion"
+      >
+        {{item}}
+      </view>
+    </view>
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'loading'}}">
+    <t-loading theme="circular" size="48rpx" text="正在搜索已收录仓库..." layout="vertical" />
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'error'}}">
+    <t-empty icon="error-circle" description="{{errorMessage}}" />
+    <view class="action-wrap">
+      <t-button theme="primary" size="small" bind:tap="onRetry">重新搜索</t-button>
+    </view>
+  </view>
+
+  <view class="state-container" wx:elif="{{status === 'empty'}}">
+    <t-empty icon="search" description="未找到匹配的已收录仓库" />
+  </view>
+
+  <view class="results-section" wx:else>
+    <view class="result-list">
+      <view
+        class="result-entry"
+        wx:for="{{results}}"
+        wx:key="slug"
+        data-slug="{{item.slug}}"
+        bind:tap="onTapResult"
+      >
+        <view class="result-top">
+          <view class="repository-identity">
+            <text class="repository-owner">{{item.owner}}/</text>
+            <text class="repository-name">{{item.name}}</text>
+          </view>
+        </view>
+
+        <view class="brief-overview" wx:if="{{item.briefOneLineText}}">
+          <text class="brief-label">项目速览</text>
+          <text class="brief-text">{{item.briefOneLineText}}</text>
+        </view>
+        <text class="repository-desc" wx:elif="{{item.description}}">{{item.description}}</text>
+        <text class="repository-desc repository-desc--muted" wx:else>暂无仓库简介</text>
+
+        <view class="result-meta">
+          <view class="meta-left">
+            <t-tag wx:if="{{item.primaryLanguage}}" size="small" variant="light" theme="default">
+              {{item.primaryLanguage}}
+            </t-tag>
+            <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
+          </view>
+          <view class="result-tags" wx:if="{{item.displayTags.length > 0}}">
+            <text class="mini-tag" wx:for="{{item.displayTags}}" wx:for-item="tag" wx:key="*this">
+              {{tag}}
+            </text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="footer-loader">
+      <t-loading wx:if="{{loadingMore}}" theme="circular" size="36rpx" text="正在加载更多..." />
+      <t-button
+        wx:elif="{{hasMore}}"
+        theme="light"
+        size="small"
+        bind:tap="onLoadMore"
+      >
+        加载更多
+      </t-button>
+      <text class="footer-end" wx:else>已显示全部匹配结果</text>
+    </view>
+  </view>
+</view>

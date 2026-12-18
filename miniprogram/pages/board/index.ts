@@ -87,6 +87,7 @@ interface BoardPageCustom {
   onToggleHideRead(): void;
   onSelectDate(event: WechatMiniprogram.CustomEvent<{ value: string }>): void;
   onReturnToToday(): void;
+  onOpenSearch(): void;
   onTapRankEntry(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
@@ -288,6 +289,12 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
     this.applyDateSelection("");
+  },
+
+  onOpenSearch() {
+    wx.navigateTo({
+      url: "/pages/search/index",
+    });
   },
 
   onTapRankEntry(event) {

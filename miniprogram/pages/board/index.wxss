@@ -7,6 +7,21 @@
   margin-bottom: 20rpx;
 }
 
+.search-entry {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 22rpx;
+  margin-bottom: 18rpx;
+  border-radius: 14rpx;
+  border: 1rpx solid var(--border-subtle);
+  background-color: var(--bg-card);
+}
+
+.search-entry-text {
+  font-size: 24rpx;
+  color: var(--text-muted);
+}
+
 .board-top-bar {
   display: flex;
   align-items: center;

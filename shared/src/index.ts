@@ -43,6 +43,18 @@ export {
   type ReadMarker,
 } from "./read-markers";
 
+export {
+  SEARCH_PAGE_SIZE,
+  buildRepositorySearchIndex,
+  computeSearchPagination,
+  hasMoreSearchResults,
+  normalizeSearchQuery,
+  type NormalizedSearchQuery,
+  type RepositorySearchIndex,
+  type RepositorySearchIndexInput,
+  type SearchPagination,
+} from "./search";
+
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
@@ -148,6 +160,8 @@ export interface Repository {
   readonly license: string | null;
   readonly topics: readonly string[];
   readonly brief: Brief | null;
+  readonly searchText?: string;
+  readonly searchTokens?: readonly string[];
   readonly latestRankedAt?: string;
   readonly latestPeriodGains?: Readonly<Partial<Record<Period, number>>>;
   readonly trajectory?: readonly TrajectoryPoint[];

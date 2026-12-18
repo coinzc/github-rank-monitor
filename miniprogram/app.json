@@ -2,7 +2,8 @@
   "pages": [
     "pages/board/index",
     "pages/bookmarks/index",
-    "pages/repository-detail/index"
+    "pages/repository-detail/index",
+    "pages/search/index"
   ],
   "window": {
     "backgroundTextStyle": "dark",

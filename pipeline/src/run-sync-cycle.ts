@@ -1,5 +1,6 @@
 import {
   ALL_TRACKED_BOARDS,
+  buildRepositorySearchIndex,
   computeRankMetrics,
   getBaselineDateRange,
   isBriefFresh,
@@ -435,10 +436,19 @@ export async function runSyncCycle(
     const bestRank = dailyRank ?? fallbackRank;
     const isDailyRank = dailyRank !== undefined;
 
-    const finalized: Repository =
-      bestRank !== undefined
+    const searchIndex = buildRepositorySearchIndex({
+      slug: repository.slug,
+      primaryLanguage: repository.primaryLanguage,
+      description: repository.description,
+      topics: repository.topics,
+      brief: repository.brief,
+    });
+
+    const finalized: Repository = {
+      ...repository,
+      ...searchIndex,
+      ...(bestRank !== undefined
         ? {
-            ...repository,
             trajectory: upsertTrajectoryPoint(
               repository.trajectory,
               {
@@ -450,7 +460,8 @@ export async function runSyncCycle(
               repositoryContext.dateKey,
             ),
           }
-        : repository;
+        : {}),
+    };
 
     await deps.store.upsertRepository(finalized);
   }
