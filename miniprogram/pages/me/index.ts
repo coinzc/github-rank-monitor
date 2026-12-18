@@ -15,6 +15,7 @@ import {
   savePinnedLanguageScopes,
 } from "../../services/preferences-service";
 import {
+  MAX_HYDRATED_READ_MARKERS,
   clearAllReadMarkers,
   ensureReadMarkersHydrated,
   isReadMarkersHydrated,
@@ -32,6 +33,9 @@ interface DisplayReadMarker {
 }
 
 interface MePageData {
+  preferencesReady: boolean;
+  isLoadingPreferences: boolean;
+  preferencesLoadError: string;
   pinnedScopes: readonly LanguageScopeDefinition[];
   unpinnedScopes: readonly LanguageScopeDefinition[];
   isDefaultPinned: boolean;
@@ -39,17 +43,20 @@ interface MePageData {
   readMarkerLoadError: string;
   isClearingReadMarkers: boolean;
   totalReadCount: number;
+  readCountLabel: string;
   visibleReadMarkers: readonly DisplayReadMarker[];
   hasMoreReadMarkers: boolean;
 }
 
 interface MePageCustom {
   visibleReadLimit: number;
+  preferenceSaveSequence: number;
   refreshLanguageView(): void;
   refreshReadMarkerView(): void;
-  hydratePreferences(): Promise<void>;
-  hydrateReadMarkers(): Promise<void>;
+  hydratePreferences(forceRefresh?: boolean): Promise<void>;
+  hydrateReadMarkers(forceRefresh?: boolean): Promise<void>;
   persistPinnedScopes(nextScopes: readonly LanguageScope[]): Promise<void>;
+  onRetryPreferences(): void;
   onToggleLanguageScope(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
   ): void;
@@ -81,6 +88,13 @@ function isMatchingDefaultPinned(
   );
 }
 
+function formatReadCountLabel(totalReadCount: number): string {
+  if (totalReadCount >= MAX_HYDRATED_READ_MARKERS) {
+    return `最近 ${totalReadCount}+ 条已读记录`;
+  }
+  return `共 ${totalReadCount} 条已读记录`;
+}
+
 function toDisplayReadMarker(marker: ReadMarker): DisplayReadMarker {
   const slashIndex = marker.slug.indexOf("/");
   const owner = slashIndex > 0 ? marker.slug.slice(0, slashIndex) : "";
@@ -100,8 +114,12 @@ const initialPartition = partitionLanguageScopes(
 
 Page<MePageData, MePageCustom>({
   visibleReadLimit: READ_MARKER_PAGE_STEP,
+  preferenceSaveSequence: 0,
 
   data: {
+    preferencesReady: isPreferencesHydrated(),
+    isLoadingPreferences: false,
+    preferencesLoadError: "",
     pinnedScopes: initialPartition.pinned,
     unpinnedScopes: initialPartition.unpinned,
     isDefaultPinned: isMatchingDefaultPinned(initialPartition.pinned),
@@ -109,33 +127,35 @@ Page<MePageData, MePageCustom>({
     readMarkerLoadError: "",
     isClearingReadMarkers: false,
     totalReadCount: 0,
+    readCountLabel: formatReadCountLabel(0),
     visibleReadMarkers: [],
     hasMoreReadMarkers: false,
   },
 
   onLoad() {
     this.visibleReadLimit = READ_MARKER_PAGE_STEP;
+    this.preferenceSaveSequence = 0;
     this.refreshLanguageView();
     this.refreshReadMarkerView();
-    void this.hydratePreferences();
-    void this.hydrateReadMarkers();
+    void this.hydratePreferences(false);
+    void this.hydrateReadMarkers(false);
   },
 
   onShow() {
     this.refreshLanguageView();
     this.refreshReadMarkerView();
     if (!isPreferencesHydrated()) {
-      void this.hydratePreferences();
+      void this.hydratePreferences(false);
     }
     if (!isReadMarkersHydrated()) {
-      void this.hydrateReadMarkers();
+      void this.hydrateReadMarkers(false);
     }
   },
 
   async onPullDownRefresh() {
     await Promise.allSettled([
-      this.hydratePreferences(),
-      this.hydrateReadMarkers(),
+      this.hydratePreferences(true),
+      this.hydrateReadMarkers(true),
     ]);
     this.refreshLanguageView();
     this.refreshReadMarkerView();
@@ -160,23 +180,50 @@ Page<MePageData, MePageCustom>({
       .map(toDisplayReadMarker);
     this.setData({
       totalReadCount: allMarkers.length,
+      readCountLabel: formatReadCountLabel(allMarkers.length),
       visibleReadMarkers: visible,
       hasMoreReadMarkers: allMarkers.length > visible.length,
     });
   },
 
-  async hydratePreferences() {
+  async hydratePreferences(forceRefresh = false) {
+    if (!forceRefresh && !this.data.preferencesReady) {
+      this.setData({
+        isLoadingPreferences: true,
+        preferencesLoadError: "",
+      });
+    }
+
     try {
-      await ensurePreferencesHydrated();
+      await ensurePreferencesHydrated(forceRefresh);
+      this.setData({
+        preferencesReady: true,
+        isLoadingPreferences: false,
+        preferencesLoadError: "",
+      });
       this.refreshLanguageView();
     } catch (error) {
-      console.warn("Failed to hydrate reader preferences:", error);
+      console.error("Failed to hydrate reader preferences:", error);
+      if (this.data.preferencesReady) {
+        wx.showToast({
+          title: "置顶语言刷新失败，请稍后重试",
+          icon: "none",
+        });
+        return;
+      }
+      this.setData({
+        isLoadingPreferences: false,
+        preferencesLoadError: "置顶语言加载失败，请重试后再编辑",
+      });
     }
   },
 
-  async hydrateReadMarkers() {
-    const alreadyHydrated = isReadMarkersHydrated();
-    if (!alreadyHydrated && listRecentReadMarkers().length === 0) {
+  async hydrateReadMarkers(forceRefresh = false) {
+    if (
+      !forceRefresh &&
+      !isReadMarkersHydrated() &&
+      listRecentReadMarkers().length === 0
+    ) {
       this.setData({
         isLoadingReadMarkers: true,
         readMarkerLoadError: "",
@@ -184,7 +231,7 @@ Page<MePageData, MePageCustom>({
     }
 
     try {
-      await ensureReadMarkersHydrated();
+      await ensureReadMarkersHydrated(forceRefresh);
       this.setData({
         isLoadingReadMarkers: false,
         readMarkerLoadError: "",
@@ -204,6 +251,7 @@ Page<MePageData, MePageCustom>({
   },
 
   async persistPinnedScopes(nextScopes) {
+    const mySaveSequence = ++this.preferenceSaveSequence;
     const savePromise = savePinnedLanguageScopes(nextScopes);
     this.refreshLanguageView();
 
@@ -213,14 +261,23 @@ Page<MePageData, MePageCustom>({
     } catch (error) {
       console.error("Failed to save pinned language scopes:", error);
       this.refreshLanguageView();
-      wx.showToast({
-        title: "置顶语言保存失败，请重试",
-        icon: "none",
-      });
+      if (mySaveSequence === this.preferenceSaveSequence) {
+        wx.showToast({
+          title: "置顶语言保存失败，请重试",
+          icon: "none",
+        });
+      }
     }
   },
 
+  onRetryPreferences() {
+    void this.hydratePreferences(false);
+  },
+
   onToggleLanguageScope(event) {
+    if (!this.data.preferencesReady) {
+      return;
+    }
     const scope = event.currentTarget.dataset.scope;
     if (!scope) {
       return;
@@ -233,6 +290,9 @@ Page<MePageData, MePageCustom>({
   },
 
   onMovePinnedScope(event) {
+    if (!this.data.preferencesReady) {
+      return;
+    }
     const scope = event.currentTarget.dataset.scope;
     const direction = event.currentTarget.dataset.direction;
     if (!scope || (direction !== "up" && direction !== "down")) {
@@ -252,7 +312,7 @@ Page<MePageData, MePageCustom>({
   },
 
   onResetDefaultLanguages() {
-    if (this.data.isDefaultPinned) {
+    if (!this.data.preferencesReady || this.data.isDefaultPinned) {
       return;
     }
     void this.persistPinnedScopes(DEFAULT_PINNED_LANGUAGE_SCOPES);
@@ -274,7 +334,7 @@ Page<MePageData, MePageCustom>({
   },
 
   onRetryReadMarkers() {
-    void this.hydrateReadMarkers();
+    void this.hydrateReadMarkers(false);
   },
 
   onClearAllReadMarkers() {
@@ -315,7 +375,7 @@ Page<MePageData, MePageCustom>({
     } catch (error) {
       console.error("Failed to clear all read markers:", error);
       this.setData({ isClearingReadMarkers: false });
-      await this.hydrateReadMarkers();
+      await this.hydrateReadMarkers(true);
       wx.showToast({
         title: "清空失败，请稍后重试",
         icon: "none",

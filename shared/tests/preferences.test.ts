@@ -35,18 +35,24 @@ describe("Pinned Language Scope preferences", () => {
     );
   });
 
-  test("deduplicates pinned Language Scopes, strips 'all' and unknown scopes, and orders pinned first", () => {
-    const normalized = normalizePinnedLanguageScopes([
+  test("deduplicates pinned Language Scopes, strips 'all' and unknown scopes, normalizes casing/whitespace, and handles malformed values", () => {
+    const input = [
       "all",
-      "rust",
+      " Rust ",
       "unknown-lang",
-      "go",
+      42,
+      null,
+      "GO",
       "rust",
       "jupyter-notebook",
       "go",
-    ]);
+    ];
+    const normalized = normalizePinnedLanguageScopes(input);
 
     expect(normalized).toEqual(["rust", "go", "jupyter-notebook"]);
+    expect(
+      normalizePinnedLanguageScopes("invalid" as unknown as readonly unknown[]),
+    ).toEqual([...DEFAULT_PINNED_LANGUAGE_SCOPES]);
 
     const ordered = orderLanguageScopes(normalized);
     expect(ordered.map((definition) => definition.scope).slice(0, 4)).toEqual([
@@ -60,6 +66,24 @@ describe("Pinned Language Scope preferences", () => {
     expect(new Set(ordered.map((definition) => definition.scope)).size).toBe(
       LANGUAGE_SCOPE_DEFINITIONS.length,
     );
+  });
+
+  test("does not mutate input arrays during toggle or reorder", () => {
+    const original = ["rust", "go", "swift"] as const;
+    const mutableCopy = [...original];
+
+    expect(togglePinnedLanguageScope(mutableCopy, "python")).toEqual([
+      "rust",
+      "go",
+      "swift",
+      "python",
+    ]);
+    expect(movePinnedLanguageScope(mutableCopy, "swift", "up")).toEqual([
+      "rust",
+      "swift",
+      "go",
+    ]);
+    expect(mutableCopy).toEqual([...original]);
   });
 
   test("partitions curated mainstream languages into ordered pinned and canonical unpinned lists without 'all'", () => {

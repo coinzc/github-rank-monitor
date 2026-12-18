@@ -8,69 +8,82 @@
       </view>
       <view
         class="text-action"
-        wx:if="{{!isDefaultPinned}}"
+        wx:if="{{preferencesReady && !isDefaultPinned}}"
         bind:tap="onResetDefaultLanguages"
       >
         恢复默认
       </view>
     </view>
 
-    <view class="pinned-list" wx:if="{{pinnedScopes.length > 0}}">
-      <view
-        class="pinned-row"
-        wx:for="{{pinnedScopes}}"
-        wx:key="scope"
-      >
-        <view class="pinned-info">
-          <text class="pinned-order">{{index + 1}}</text>
-          <text class="pinned-label">{{item.label}}</text>
+    <view class="inline-loading" wx:if="{{isLoadingPreferences}}">
+      <t-loading theme="circular" size="36rpx" text="正在同步置顶语言..." />
+    </view>
+
+    <view class="empty-inline" wx:elif="{{preferencesLoadError}}">
+      <text class="empty-inline-text">{{preferencesLoadError}}</text>
+      <view class="inline-retry">
+        <t-button theme="light" size="small" bind:tap="onRetryPreferences">重新加载</t-button>
+      </view>
+    </view>
+
+    <block wx:else>
+      <view class="pinned-list" wx:if="{{pinnedScopes.length > 0}}">
+        <view
+          class="pinned-row"
+          wx:for="{{pinnedScopes}}"
+          wx:key="scope"
+        >
+          <view class="pinned-info">
+            <text class="pinned-order">{{index + 1}}</text>
+            <text class="pinned-label">{{item.label}}</text>
+          </view>
+          <view class="pinned-actions">
+            <view
+              class="row-action {{index === 0 ? 'row-action--disabled' : ''}}"
+              data-scope="{{item.scope}}"
+              data-direction="up"
+              bind:tap="onMovePinnedScope"
+            >
+              上移
+            </view>
+            <view
+              class="row-action {{index === pinnedScopes.length - 1 ? 'row-action--disabled' : ''}}"
+              data-scope="{{item.scope}}"
+              data-direction="down"
+              bind:tap="onMovePinnedScope"
+            >
+              下移
+            </view>
+            <view
+              class="row-action row-action--danger"
+              data-scope="{{item.scope}}"
+              bind:tap="onToggleLanguageScope"
+            >
+              取消置顶
+            </view>
+          </view>
         </view>
-        <view class="pinned-actions">
+      </view>
+
+      <view class="empty-inline" wx:else>
+        <text class="empty-inline-text">当前未置顶特定语言，榜单页将按默认语言顺序展示</text>
+      </view>
+
+      <view class="unpinned-block" wx:if="{{unpinnedScopes.length > 0}}">
+        <text class="sub-label">点击添加置顶语言</text>
+        <view class="scope-pool">
           <view
-            class="row-action {{index === 0 ? 'row-action--disabled' : ''}}"
-            data-scope="{{item.scope}}"
-            data-direction="up"
-            bind:tap="onMovePinnedScope"
-          >
-            上移
-          </view>
-          <view
-            class="row-action {{index === pinnedScopes.length - 1 ? 'row-action--disabled' : ''}}"
-            data-scope="{{item.scope}}"
-            data-direction="down"
-            bind:tap="onMovePinnedScope"
-          >
-            下移
-          </view>
-          <view
-            class="row-action row-action--danger"
+            class="scope-chip"
+            wx:for="{{unpinnedScopes}}"
+            wx:key="scope"
             data-scope="{{item.scope}}"
             bind:tap="onToggleLanguageScope"
           >
-            取消置顶
+            + {{item.label}}
           </view>
         </view>
       </view>
-    </view>
-
-    <view class="empty-inline" wx:else>
-      <text class="empty-inline-text">当前未置顶特定语言，榜单页将按默认语言顺序展示</text>
-    </view>
-
-    <view class="unpinned-block" wx:if="{{unpinnedScopes.length > 0}}">
-      <text class="sub-label">点击添加置顶语言</text>
-      <view class="scope-pool">
-        <view
-          class="scope-chip"
-          wx:for="{{unpinnedScopes}}"
-          wx:key="scope"
-          data-scope="{{item.scope}}"
-          bind:tap="onToggleLanguageScope"
-        >
-          + {{item.label}}
-        </view>
-      </view>
-    </view>
+    </block>
   </view>
 
   <!-- Section 2: Read Marker History & Clear All -->
@@ -78,7 +91,7 @@
     <view class="section-header">
       <view>
         <text class="section-title">已读记录管理</text>
-        <text class="section-subtitle">共 {{totalReadCount}} 条已读记录 · 7 天后新上榜将自动恢复未读</text>
+        <text class="section-subtitle">{{readCountLabel}} · 7 天后新上榜将自动恢复未读</text>
       </view>
       <view
         class="clear-action {{totalReadCount === 0 || isClearingReadMarkers ? 'clear-action--disabled' : ''}}"
@@ -112,7 +125,7 @@
         bind:tap="onTapReadMarker"
       >
         <view class="history-identity">
-          <text class="history-owner">{{item.owner}}/</text>
+          <text class="history-owner" wx:if="{{item.owner}}">{{item.owner}}/</text>
           <text class="history-name">{{item.name}}</text>
         </view>
         <text class="history-time">{{item.lastReadAtLabel}}</text>

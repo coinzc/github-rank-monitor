@@ -162,17 +162,20 @@ describe("projectBoardRankEntries", () => {
 });
 
 describe("sortReadMarkersNewestFirst", () => {
-  test("sorts Read Markers newest lastReadAt first with deterministic slug tie-breaking", () => {
-    const sorted = sortReadMarkersNewestFirst([
+  test("sorts Read Markers newest lastReadAt first with deterministic slug tie-breaking without mutating input", () => {
+    const input = [
       { slug: "org/older", lastReadAt: "2026-12-16T08:00:00.000Z" },
       { slug: "org/zebra", lastReadAt: "2026-12-18T10:00:00.000Z" },
       { slug: "org/alpha", lastReadAt: "2026-12-18T10:00:00.000Z" },
-    ]);
+    ] as const;
+    const snapshot = [...input];
+    const sorted = sortReadMarkersNewestFirst(input);
 
     expect(sorted.map((marker) => marker.slug)).toEqual([
       "org/alpha",
       "org/zebra",
       "org/older",
     ]);
+    expect(input).toEqual(snapshot);
   });
 });

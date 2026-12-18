@@ -16,6 +16,7 @@ let pendingPinnedScopes: LanguageScope[] | null = null;
 let hasHydrated = false;
 let inFlightHydration: Promise<LanguageScope[]> | null = null;
 let inFlightSave: Promise<unknown> = Promise.resolve();
+let activeSaveCount = 0;
 let hydrationSequence = 0;
 let saveSequence = 0;
 
@@ -44,32 +45,44 @@ async function fetchStoredPreferencesDoc(): Promise<StoredPreferencesDoc | null>
 }
 
 export function isPreferencesHydrated(): boolean {
-  return hasHydrated;
+  return hasHydrated && activeSaveCount === 0;
 }
 
 export function getCachedPinnedLanguageScopes(): LanguageScope[] {
   return resolveEffectivePinnedScopes();
 }
 
-export async function ensurePreferencesHydrated(): Promise<LanguageScope[]> {
-  if (hasHydrated) {
+export async function ensurePreferencesHydrated(
+  forceRefresh = false,
+): Promise<LanguageScope[]> {
+  if (activeSaveCount > 0) {
+    await inFlightSave.catch(() => undefined);
+  }
+
+  if (!forceRefresh && hasHydrated) {
     return resolveEffectivePinnedScopes();
   }
 
-  if (inFlightHydration) {
+  if (!forceRefresh && inFlightHydration) {
     return inFlightHydration;
   }
 
   const requestId = ++hydrationSequence;
+  const startSaveSequence = saveSequence;
   const request = fetchStoredPreferencesDoc()
     .then((doc) => {
       if (requestId === hydrationSequence) {
-        if (doc?._id && !cachedDocId) {
+        if (forceRefresh) {
+          cachedDocId = doc?._id ?? null;
+        } else if (doc?._id && !cachedDocId) {
           cachedDocId = doc._id;
         }
         hydratedPinnedScopes = doc
           ? normalizePinnedLanguageScopes(doc.pinnedLanguageScopes)
           : normalizePinnedLanguageScopes(undefined);
+        if (forceRefresh && saveSequence === startSaveSequence) {
+          confirmedLocalPinnedScopes = null;
+        }
         hasHydrated = true;
       }
       return resolveEffectivePinnedScopes();
@@ -96,6 +109,7 @@ export async function savePinnedLanguageScopes(
   const normalized = normalizePinnedLanguageScopes(pinnedScopes);
   const mySaveSequence = ++saveSequence;
   pendingPinnedScopes = normalized;
+  activeSaveCount++;
 
   const writePromise = inFlightSave
     .catch(() => undefined)
@@ -129,6 +143,7 @@ export async function savePinnedLanguageScopes(
       }
 
       confirmedLocalPinnedScopes = normalized;
+      hasHydrated = true;
       if (mySaveSequence === saveSequence) {
         pendingPinnedScopes = null;
       }
@@ -139,6 +154,9 @@ export async function savePinnedLanguageScopes(
         pendingPinnedScopes = null;
       }
       throw error;
+    })
+    .finally(() => {
+      activeSaveCount = Math.max(0, activeSaveCount - 1);
     });
 
   inFlightSave = writePromise;

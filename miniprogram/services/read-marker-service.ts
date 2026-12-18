@@ -13,7 +13,8 @@ import {
   type StoredSlugDoc,
 } from "./reader-store-utils";
 
-const MAX_HYDRATED_READ_MARKERS = 400;
+export const MAX_HYDRATED_READ_MARKERS = 400;
+const DELETE_BATCH_CONCURRENCY = 5;
 
 interface StoredReadMarkerDoc extends ReadMarker, StoredSlugDoc {}
 
@@ -30,6 +31,7 @@ let hasHydrated = false;
 let inFlightHydration: Promise<Map<string, ReadMarker>> | null = null;
 let inFlightClear: Promise<void> | null = null;
 let hydrationSequence = 0;
+let writeSequence = 0;
 let clearGeneration = 0;
 
 function mergeNewestMarker(
@@ -73,29 +75,37 @@ async function fetchReaderReadMarkers(): Promise<Map<string, ReadMarker>> {
 }
 
 export function isReadMarkersHydrated(): boolean {
-  return hasHydrated;
+  return hasHydrated && inFlightClear === null;
 }
 
-export async function ensureReadMarkersHydrated(): Promise<
-  Map<string, ReadMarker>
-> {
+export async function ensureReadMarkersHydrated(
+  forceRefresh = false,
+): Promise<Map<string, ReadMarker>> {
   if (inFlightClear) {
     await inFlightClear.catch(() => undefined);
   }
 
-  if (hasHydrated) {
+  if (!forceRefresh && hasHydrated) {
     return composeReadMarkers();
   }
 
-  if (inFlightHydration) {
+  if (!forceRefresh && inFlightHydration) {
     return inFlightHydration;
   }
 
+  if (forceRefresh && inFlightWriteBySlugKey.size > 0) {
+    await Promise.allSettled(Array.from(inFlightWriteBySlugKey.values()));
+  }
+
   const requestId = ++hydrationSequence;
+  const startWriteSequence = writeSequence;
   const request = fetchReaderReadMarkers()
     .then((remoteMap) => {
       if (requestId === hydrationSequence) {
         hydratedMarkersByDocId = remoteMap;
+        if (forceRefresh && writeSequence === startWriteSequence) {
+          confirmedLocalMarkers.clear();
+        }
         hasHydrated = true;
       }
       return composeReadMarkers();
@@ -137,8 +147,8 @@ export async function markRepositoryAsRead(
   const lastReadAt = new Date().toISOString();
   const marker: ReadMarker = { slug, lastReadAt };
   const writeGeneration = clearGeneration;
+  writeSequence++;
 
-  const previousOverlay = pendingOverlays.get(slugKey);
   pendingOverlays.set(slugKey, { marker, generation: writeGeneration });
 
   const activeClear = inFlightClear ?? Promise.resolve();
@@ -173,11 +183,7 @@ export async function markRepositoryAsRead(
         currentOverlay?.marker.lastReadAt === lastReadAt &&
         currentOverlay.generation === writeGeneration
       ) {
-        if (previousOverlay && previousOverlay.generation === clearGeneration) {
-          pendingOverlays.set(slugKey, previousOverlay);
-        } else {
-          pendingOverlays.delete(slugKey);
-        }
+        pendingOverlays.delete(slugKey);
       }
       throw error;
     });
@@ -203,10 +209,13 @@ export async function clearAllReadMarkers(): Promise<void> {
   hydrationSequence++;
   inFlightHydration = null;
 
+  let removedAny = false;
   const clearPromise = (async () => {
     await Promise.allSettled(Array.from(inFlightWriteBySlugKey.values()));
 
     const db = wx.cloud.database();
+    const attemptedDocIds = new Set<string>();
+
     while (true) {
       const response = await db
         .collection(COLLECTIONS.READER_READ_MARKERS)
@@ -224,11 +233,33 @@ export async function clearAllReadMarkers(): Promise<void> {
         throw new Error("Read marker documents are missing _id");
       }
 
-      await Promise.all(
-        docIds.map((docId) =>
-          db.collection(COLLECTIONS.READER_READ_MARKERS).doc(docId).remove(),
-        ),
-      );
+      for (const docId of docIds) {
+        if (attemptedDocIds.has(docId)) {
+          throw new Error("Failed to make progress while clearing read markers");
+        }
+        attemptedDocIds.add(docId);
+      }
+
+      removedAny = true;
+      for (
+        let offset = 0;
+        offset < docIds.length;
+        offset += DELETE_BATCH_CONCURRENCY
+      ) {
+        const chunk = docIds.slice(offset, offset + DELETE_BATCH_CONCURRENCY);
+        const results = await Promise.allSettled(
+          chunk.map((docId) =>
+            db.collection(COLLECTIONS.READER_READ_MARKERS).doc(docId).remove(),
+          ),
+        );
+        const rejected = results.find(
+          (result): result is PromiseRejectedResult =>
+            result.status === "rejected",
+        );
+        if (rejected) {
+          throw rejected.reason;
+        }
+      }
     }
 
     hydratedMarkersByDocId = new Map();
@@ -242,15 +273,17 @@ export async function clearAllReadMarkers(): Promise<void> {
     hydrationSequence++;
   })()
     .catch((error) => {
-      hasHydrated = false;
-      hydratedMarkersByDocId = new Map();
-      confirmedLocalMarkers.clear();
-      for (const [slugKey, overlay] of pendingOverlays.entries()) {
-        if (overlay.generation < myClearGeneration) {
-          pendingOverlays.delete(slugKey);
+      if (removedAny) {
+        hasHydrated = false;
+        hydratedMarkersByDocId = new Map();
+        confirmedLocalMarkers.clear();
+        for (const [slugKey, overlay] of pendingOverlays.entries()) {
+          if (overlay.generation < myClearGeneration) {
+            pendingOverlays.delete(slugKey);
+          }
         }
+        hydrationSequence++;
       }
-      hydrationSequence++;
       throw error;
     })
     .finally(() => {

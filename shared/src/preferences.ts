@@ -16,18 +16,26 @@ export const DEFAULT_PINNED_LANGUAGE_SCOPES: readonly LanguageScope[] = [
   "rust",
 ];
 
+let cachedScopeDefinitionMap: ReadonlyMap<
+  string,
+  LanguageScopeDefinition
+> | null = null;
+
 function getScopeDefinitionMap(): ReadonlyMap<string, LanguageScopeDefinition> {
-  const map = new Map<string, LanguageScopeDefinition>();
-  for (const definition of LANGUAGE_SCOPE_DEFINITIONS) {
-    map.set(definition.scope, definition);
+  if (!cachedScopeDefinitionMap) {
+    const map = new Map<string, LanguageScopeDefinition>();
+    for (const definition of LANGUAGE_SCOPE_DEFINITIONS) {
+      map.set(definition.scope, definition);
+    }
+    cachedScopeDefinitionMap = map;
   }
-  return map;
+  return cachedScopeDefinitionMap;
 }
 
 export function normalizePinnedLanguageScopes(
-  pinnedScopes?: readonly string[] | null,
+  pinnedScopes?: readonly unknown[] | null,
 ): LanguageScope[] {
-  if (pinnedScopes == null) {
+  if (!Array.isArray(pinnedScopes)) {
     return [...DEFAULT_PINNED_LANGUAGE_SCOPES];
   }
 
@@ -36,6 +44,9 @@ export function normalizePinnedLanguageScopes(
   const normalized: LanguageScope[] = [];
 
   for (const rawScope of pinnedScopes) {
+    if (typeof rawScope !== "string") {
+      continue;
+    }
     const scope = rawScope.trim().toLowerCase() as LanguageScope;
     if (scope === "all" || !validScopes.has(scope) || seen.has(scope)) {
       continue;
@@ -48,7 +59,7 @@ export function normalizePinnedLanguageScopes(
 }
 
 export function orderLanguageScopes(
-  pinnedScopes?: readonly string[] | null,
+  pinnedScopes?: readonly unknown[] | null,
 ): LanguageScopeDefinition[] {
   const normalizedPinned = normalizePinnedLanguageScopes(pinnedScopes);
   const definitionMap = getScopeDefinitionMap();
@@ -80,7 +91,7 @@ export function orderLanguageScopes(
 }
 
 export function partitionLanguageScopes(
-  pinnedScopes?: readonly string[] | null,
+  pinnedScopes?: readonly unknown[] | null,
 ): {
   pinned: LanguageScopeDefinition[];
   unpinned: LanguageScopeDefinition[];
