@@ -35,7 +35,7 @@ function loadFixture(name: string): string {
 }
 
 function buildTrendingHtml(
-  items: readonly {
+  entries: readonly {
     owner: string;
     name: string;
     stars: number;
@@ -44,23 +44,23 @@ function buildTrendingHtml(
     language?: string;
   }[],
 ): string {
-  const rows = items
+  const articles = entries
     .map(
-      (item) => `
+      (entry) => `
         <article class="Box-row">
-          <h2><a href="/${item.owner}/${item.name}">${item.owner} / ${item.name}</a></h2>
-          ${item.description ? `<p>${item.description}</p>` : ""}
+          <h2><a href="/${entry.owner}/${entry.name}">${entry.owner} / ${entry.name}</a></h2>
+          ${entry.description ? `<p>${entry.description}</p>` : ""}
           <div class="f6 color-fg-muted mt-2">
-            ${item.language ? `<span itemprop="programmingLanguage">${item.language}</span>` : ""}
-            <a href="/${item.owner}/${item.name}/stargazers">${item.stars}</a>
-            <a href="/${item.owner}/${item.name}/forks">10</a>
-            <span class="float-sm-right">${item.gain} stars today</span>
+            ${entry.language ? `<span itemprop="programmingLanguage">${entry.language}</span>` : ""}
+            <a href="/${entry.owner}/${entry.name}/stargazers">${entry.stars}</a>
+            <a href="/${entry.owner}/${entry.name}/forks">10</a>
+            <span class="float-sm-right">${entry.gain} stars today</span>
           </div>
         </article>
       `,
     )
     .join("\n");
-  return `<html><body>${rows}</body></html>`;
+  return `<html><body>${articles}</body></html>`;
 }
 
 interface InMemoryRankingStore extends RankingStore {
@@ -106,11 +106,6 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
         )
         .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
       return matches[0] ?? null;
-    },
-    async listDailyArchives(boardKey: BoardKey) {
-      return [...dailyArchives.values()]
-        .filter((snapshot) => snapshot.boardKey === boardKey)
-        .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
     },
     async deleteFineSnapshotsBefore(
       boardKey: BoardKey,
@@ -668,6 +663,9 @@ describe("runSyncCycle", () => {
     expect(store.inspectBoardLatest("daily:all")?.capturedAt).toBe(
       "2026-12-18T12:00:00.000Z",
     );
+    expect(store.inspectBoardLatest("daily:typescript")?.capturedAt).toBe(
+      "2026-12-18T12:00:00.000Z",
+    );
   });
 
   test("flags threshold breach when an entire Language Scope fails across all three Periods consecutively", async () => {
@@ -828,13 +826,12 @@ describe("runSyncCycle", () => {
       { boards: [weeklyBoard] },
     );
 
-    // Week 50 (Sun 2026-12-13 23:55 UTC+8)
+    // Week 50 (Sun 2026-12-13 23:55 UTC+8): ruff drops off, fastapi enters
     await runSyncCycle(
       {
         github: createStubGitHubDataSource(
           buildTrendingHtml([
             { owner: "fastapi", name: "fastapi", stars: 78000, gain: 1900 },
-            { owner: "astral-sh", name: "ruff", stars: 32000, gain: 1800 },
           ]),
         ),
         store,
@@ -843,9 +840,10 @@ describe("runSyncCycle", () => {
       { boards: [weeklyBoard] },
     );
 
-    // Week 51: two runs in the same week should NOT double-count cumulative appearances
+    // Week 51: ruff returns after a gap week; two runs in W51 must NOT double-count (cumulative = 2)
     const week51Html = buildTrendingHtml([
       { owner: "astral-sh", name: "ruff", stars: 34000, gain: 2100 },
+      { owner: "fastapi", name: "fastapi", stars: 79000, gain: 1700 },
     ]);
     await runSyncCycle(
       {
@@ -867,14 +865,24 @@ describe("runSyncCycle", () => {
     const week51Latest = store.inspectBoardLatest("weekly:all");
     expect(week51Latest?.isColdStart).toBe(false);
     expect(week51Latest?.baselineDate).toBe("2026-12-13");
-    expect(week51Latest?.entries[0]).toMatchObject({
-      rank: 1,
-      slug: "astral-sh/ruff",
-      rankDelta: 1,
-      isNewEntry: false,
-      consecutiveDays: null,
-      cumulativeAppearances: 3,
-    });
+    expect(week51Latest?.entries).toMatchObject([
+      {
+        rank: 1,
+        slug: "astral-sh/ruff",
+        rankDelta: null,
+        isNewEntry: true,
+        consecutiveDays: null,
+        cumulativeAppearances: 2,
+      },
+      {
+        rank: 2,
+        slug: "fastapi/fastapi",
+        rankDelta: -1,
+        isNewEntry: false,
+        consecutiveDays: null,
+        cumulativeAppearances: 2,
+      },
+    ]);
 
     // Monthly: Nov 30 -> Dec 18
     await runSyncCycle(

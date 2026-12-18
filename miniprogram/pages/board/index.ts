@@ -5,7 +5,7 @@ import {
   filterRankEntries,
   getPeriodDefinition,
   toUtc8DateKey,
-  type BoardLatest,
+  type BoardCapture,
   type DateKey,
   type LanguageScope,
   type LanguageScopeDefinition,
@@ -19,13 +19,13 @@ import {
 } from "../../services/board-service";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
-type DeltaDirection = "up" | "down" | "flat" | "none";
+type MovementTone = "new" | "up" | "down" | "flat" | "";
 
 interface DisplayRankEntry extends RankEntry {
   readonly totalStarsLabel: string;
   readonly starsGainedLabel: string;
-  readonly deltaDirection: DeltaDirection;
-  readonly deltaLabel: string;
+  readonly movementTone: MovementTone;
+  readonly movementLabel: string;
   readonly streakLabel: string;
 }
 
@@ -51,6 +51,7 @@ interface BoardPageCustom {
   requestSequence: number;
   allEntries: RankEntry[];
   loadBoard(isRefresh?: boolean): Promise<void>;
+  applyDateSelection(selectedDate: DateKey | ""): void;
   applyFilter(): void;
   onSelectPeriod(
     event: WechatMiniprogram.TouchEvent<{ period?: Period }>,
@@ -87,44 +88,56 @@ function formatCapturedAtUtc8(isoTimestamp: string): string {
   return `${pad(utc8.getUTCMonth() + 1)}-${pad(utc8.getUTCDate())} ${pad(utc8.getUTCHours())}:${pad(utc8.getUTCMinutes())}`;
 }
 
-function describeDelta(entry: RankEntry): {
-  deltaDirection: DeltaDirection;
-  deltaLabel: string;
-} {
-  if (entry.rankDelta === null) {
-    return { deltaDirection: "none", deltaLabel: "" };
+function describeMovement(
+  entry: RankEntry,
+  isColdStart: boolean,
+): { movementTone: MovementTone; movementLabel: string } {
+  if (isColdStart) {
+    return { movementTone: "", movementLabel: "" };
+  }
+  if (entry.isNewEntry === true) {
+    return { movementTone: "new", movementLabel: "NEW" };
+  }
+  if (typeof entry.rankDelta !== "number") {
+    return { movementTone: "", movementLabel: "" };
   }
   if (entry.rankDelta > 0) {
-    return { deltaDirection: "up", deltaLabel: `↑${entry.rankDelta}` };
+    return { movementTone: "up", movementLabel: `↑${entry.rankDelta}` };
   }
   if (entry.rankDelta < 0) {
     return {
-      deltaDirection: "down",
-      deltaLabel: `↓${Math.abs(entry.rankDelta)}`,
+      movementTone: "down",
+      movementLabel: `↓${Math.abs(entry.rankDelta)}`,
     };
   }
-  return { deltaDirection: "flat", deltaLabel: "—" };
+  return { movementTone: "flat", movementLabel: "—" };
 }
 
 function describeStreak(entry: RankEntry): string {
-  if (entry.consecutiveDays !== null) {
+  if (typeof entry.consecutiveDays === "number") {
     return `连榜 ${entry.consecutiveDays} 天`;
   }
-  if (entry.cumulativeAppearances !== null) {
+  if (typeof entry.cumulativeAppearances === "number") {
     return `累计上榜 ${entry.cumulativeAppearances} 次`;
   }
   return "";
 }
 
-function toDisplayEntries(entries: readonly RankEntry[]): DisplayRankEntry[] {
+function toDisplayEntries(
+  entries: readonly RankEntry[],
+  isColdStart: boolean,
+): DisplayRankEntry[] {
   return entries.map((entry) => {
-    const { deltaDirection, deltaLabel } = describeDelta(entry);
+    const { movementTone, movementLabel } = describeMovement(
+      entry,
+      isColdStart,
+    );
     return {
       ...entry,
       totalStarsLabel: formatStarCount(entry.totalStars),
       starsGainedLabel: formatGainCount(entry.starsGained),
-      deltaDirection,
-      deltaLabel,
+      movementTone,
+      movementLabel,
       streakLabel: describeStreak(entry),
     };
   });
@@ -197,41 +210,31 @@ Page<BoardPageData, BoardPageCustom>({
     this.applyFilter();
   },
 
+  applyDateSelection(nextSelectedDate) {
+    const today = toUtc8DateKey(new Date());
+    const normalized: DateKey | "" =
+      nextSelectedDate && nextSelectedDate < today ? nextSelectedDate : "";
+    this.setData({
+      todayDateKey: today,
+      selectedDate: normalized,
+      pickerDateValue: normalized || today,
+    });
+    void this.loadBoard(false);
+  },
+
   onSelectDate(event) {
     const picked = event.detail.value as DateKey;
-    const today = toUtc8DateKey(new Date());
     if (!picked) {
       return;
     }
-
-    if (picked >= today) {
-      this.setData({
-        todayDateKey: today,
-        selectedDate: "",
-        pickerDateValue: today,
-      });
-    } else {
-      this.setData({
-        todayDateKey: today,
-        selectedDate: picked,
-        pickerDateValue: picked,
-      });
-    }
-
-    void this.loadBoard(false);
+    this.applyDateSelection(picked);
   },
 
   onReturnToToday() {
     if (!this.data.selectedDate) {
       return;
     }
-    const today = toUtc8DateKey(new Date());
-    this.setData({
-      todayDateKey: today,
-      selectedDate: "",
-      pickerDateValue: today,
-    });
-    void this.loadBoard(false);
+    this.applyDateSelection("");
   },
 
   onRetry() {
@@ -243,7 +246,7 @@ Page<BoardPageData, BoardPageCustom>({
       newOnly: this.data.newOnly,
     });
     this.setData({
-      entries: toDisplayEntries(filtered),
+      entries: toDisplayEntries(filtered, this.data.isColdStart),
     });
   },
 
@@ -255,12 +258,14 @@ Page<BoardPageData, BoardPageCustom>({
       languageScope: this.data.activeLanguageScope,
     };
     const historicalDate = this.data.selectedDate;
+    const pickerDateValue = historicalDate || today;
 
     if (!isRefresh) {
       this.allEntries = [];
       this.setData({
         status: "loading",
         todayDateKey: today,
+        pickerDateValue,
         entries: [],
         updatedLabel: "",
         errorMessage: "",
@@ -268,7 +273,7 @@ Page<BoardPageData, BoardPageCustom>({
     }
 
     try {
-      const boardData: BoardLatest | null = historicalDate
+      const boardCapture: BoardCapture | null = historicalDate
         ? await fetchArchivedSnapshot(board, historicalDate)
         : await fetchBoardLatest(board);
 
@@ -276,15 +281,16 @@ Page<BoardPageData, BoardPageCustom>({
         return;
       }
 
-      if (!boardData || boardData.entries.length === 0) {
+      if (!boardCapture || boardCapture.entries.length === 0) {
         this.allEntries = [];
         this.setData({
           status: "empty",
           todayDateKey: today,
+          pickerDateValue,
           isColdStart: false,
           entries: [],
-          updatedLabel: boardData
-            ? formatCapturedAtUtc8(boardData.capturedAt)
+          updatedLabel: boardCapture
+            ? formatCapturedAtUtc8(boardCapture.capturedAt)
             : "",
           emptyMessage: historicalDate
             ? `${historicalDate} 暂无该榜单的历史归档`
@@ -293,16 +299,18 @@ Page<BoardPageData, BoardPageCustom>({
         return;
       }
 
-      this.allEntries = [...boardData.entries];
+      const isColdStart = Boolean(boardCapture.isColdStart);
+      this.allEntries = [...boardCapture.entries];
       const filtered = filterRankEntries(this.allEntries, {
         newOnly: this.data.newOnly,
       });
       this.setData({
         status: "ready",
         todayDateKey: today,
-        isColdStart: boardData.isColdStart,
-        entries: toDisplayEntries(filtered),
-        updatedLabel: formatCapturedAtUtc8(boardData.capturedAt),
+        pickerDateValue,
+        isColdStart,
+        entries: toDisplayEntries(filtered, isColdStart),
+        updatedLabel: formatCapturedAtUtc8(boardCapture.capturedAt),
       });
     } catch (error) {
       if (requestId !== this.requestSequence) {
@@ -321,6 +329,8 @@ Page<BoardPageData, BoardPageCustom>({
       this.allEntries = [];
       this.setData({
         status: "error",
+        todayDateKey: today,
+        pickerDateValue,
         updatedLabel: "",
         errorMessage: "榜单加载失败，请下拉或点击重试",
       });

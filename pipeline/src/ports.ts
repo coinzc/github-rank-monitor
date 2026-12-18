@@ -33,7 +33,6 @@ export interface RankingStore {
     boardKey: BoardKey,
     range: DateKeyRange,
   ): Promise<Snapshot | null>;
-  listDailyArchives(boardKey: BoardKey): Promise<readonly Snapshot[]>;
   deleteFineSnapshotsBefore(
     boardKey: BoardKey,
     cutoffDateKey: DateKey,

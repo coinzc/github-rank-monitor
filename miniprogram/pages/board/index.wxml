@@ -98,21 +98,9 @@
             {{item.rank}}
           </view>
           <text
-            wx:if="{{!isColdStart && item.isNewEntry}}"
-            class="movement-badge movement-badge--new"
-          >NEW</text>
-          <text
-            wx:elif="{{!isColdStart && item.deltaDirection === 'up'}}"
-            class="movement-badge movement-badge--up"
-          >{{item.deltaLabel}}</text>
-          <text
-            wx:elif="{{!isColdStart && item.deltaDirection === 'down'}}"
-            class="movement-badge movement-badge--down"
-          >{{item.deltaLabel}}</text>
-          <text
-            wx:elif="{{!isColdStart && item.deltaDirection === 'flat'}}"
-            class="movement-badge movement-badge--flat"
-          >—</text>
+            wx:if="{{item.movementTone}}"
+            class="movement-badge movement-badge--{{item.movementTone}}"
+          >{{item.movementLabel}}</text>
         </view>
         <view class="repository-identity">
           <text class="repository-owner">{{item.owner}}/</text>

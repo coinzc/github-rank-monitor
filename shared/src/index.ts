@@ -1,13 +1,18 @@
 export {
   getBaselineDateRange,
   getPeriodBucketKey,
-  getUtc8IsoWeekKey,
-  getUtc8MonthKey,
   shiftUtc8DateKey,
   toUtc8DateKey,
   type DateKey,
   type DateKeyRange,
 } from "./utc8-calendar";
+
+export {
+  computeRankMetrics,
+  type BaseRankEntry,
+  type ComputeRankMetricsInput,
+  type ComputeRankMetricsResult,
+} from "./rank-metrics";
 
 import type { DateKey } from "./utc8-calendar";
 
@@ -68,6 +73,11 @@ export interface Board {
   readonly languageScope: LanguageScope;
 }
 
+export interface PeriodAppearanceCounter {
+  readonly count: number;
+  readonly lastPeriodBucket: string;
+}
+
 export interface Repository {
   readonly slug: RepositorySlug;
   readonly owner: string;
@@ -79,6 +89,9 @@ export interface Repository {
   readonly forks: number;
   readonly license: string | null;
   readonly topics: readonly string[];
+  readonly periodAppearances?: Readonly<
+    Record<string, PeriodAppearanceCounter>
+  >;
   readonly updatedAt: string;
 }
 
@@ -97,7 +110,7 @@ export interface RankEntry {
   readonly cumulativeAppearances: number | null;
 }
 
-export interface BoardLatest {
+export interface BoardCapture {
   readonly boardKey: BoardKey;
   readonly period: Period;
   readonly languageScope: LanguageScope;
@@ -108,9 +121,13 @@ export interface BoardLatest {
   readonly entries: readonly RankEntry[];
 }
 
-export interface Snapshot extends BoardLatest {
+export interface BoardLatest extends BoardCapture {}
+
+export interface Snapshot extends BoardCapture {
   readonly isDailyArchive: boolean;
 }
+
+export type BaselineSnapshot = Snapshot;
 
 export const DAILY_ALL_BOARD: Board = {
   period: "daily",

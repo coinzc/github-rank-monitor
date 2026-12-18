@@ -14,11 +14,29 @@ function formatUtcDateKey(date: Date): DateKey {
 }
 
 function parseDateKeyToUtcMidnight(dateKey: DateKey): Date {
-  const parts = dateKey.split("-").map((segment) => Number.parseInt(segment, 10));
+  const parts = dateKey
+    .split("-")
+    .map((segment) => Number.parseInt(segment, 10));
   const year = parts[0] ?? 1970;
   const month = parts[1] ?? 1;
   const day = parts[2] ?? 1;
   return new Date(Date.UTC(year, month - 1, day));
+}
+
+function getUtc8IsoWeekKey(dateKey: DateKey): string {
+  const date = parseDateKeyToUtcMidnight(dateKey);
+  const dayOfWeek = date.getUTCDay() || 7;
+  const thursday = new Date(date.getTime() + (4 - dayOfWeek) * DAY_MS);
+  const isoYear = thursday.getUTCFullYear();
+  const jan1 = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNumber = Math.ceil(
+    ((thursday.getTime() - jan1.getTime()) / DAY_MS + 1) / 7,
+  );
+  return `${isoYear}-W${pad2(weekNumber)}`;
+}
+
+function getUtc8MonthKey(dateKey: DateKey): string {
+  return dateKey.slice(0, 7);
 }
 
 export function toUtc8DateKey(date: Date): DateKey {
@@ -30,31 +48,15 @@ export function shiftUtc8DateKey(dateKey: DateKey, deltaDays: number): DateKey {
   return formatUtcDateKey(new Date(midnight.getTime() + deltaDays * DAY_MS));
 }
 
-export function getUtc8IsoWeekKey(dateKey: DateKey): string {
-  const date = parseDateKeyToUtcMidnight(dateKey);
-  const dayOfWeek = date.getUTCDay() || 7;
-  // Move to Thursday of the same ISO week to determine the ISO week-year
-  const thursday = new Date(date.getTime() + (4 - dayOfWeek) * DAY_MS);
-  const isoYear = thursday.getUTCFullYear();
-  const jan1 = new Date(Date.UTC(isoYear, 0, 1));
-  const weekNumber = Math.ceil(
-    ((thursday.getTime() - jan1.getTime()) / DAY_MS + 1) / 7,
-  );
-  return `${isoYear}-W${pad2(weekNumber)}`;
-}
-
-export function getUtc8MonthKey(dateKey: DateKey): string {
-  return dateKey.slice(0, 7);
-}
-
 export function getPeriodBucketKey(period: Period, dateKey: DateKey): string {
-  if (period === "daily") {
-    return dateKey;
+  switch (period) {
+    case "daily":
+      return dateKey;
+    case "weekly":
+      return getUtc8IsoWeekKey(dateKey);
+    case "monthly":
+      return getUtc8MonthKey(dateKey);
   }
-  if (period === "weekly") {
-    return getUtc8IsoWeekKey(dateKey);
-  }
-  return getUtc8MonthKey(dateKey);
 }
 
 export interface DateKeyRange {
@@ -66,33 +68,35 @@ export function getBaselineDateRange(
   period: Period,
   dateKey: DateKey,
 ): DateKeyRange {
-  if (period === "daily") {
-    const previousDay = shiftUtc8DateKey(dateKey, -1);
-    return { startDateKey: previousDay, endDateKey: previousDay };
+  switch (period) {
+    case "daily": {
+      const previousDay = shiftUtc8DateKey(dateKey, -1);
+      return { startDateKey: previousDay, endDateKey: previousDay };
+    }
+    case "weekly": {
+      const date = parseDateKeyToUtcMidnight(dateKey);
+      const dayOfWeek = date.getUTCDay() || 7;
+      const thisWeekMonday = shiftUtc8DateKey(dateKey, -(dayOfWeek - 1));
+      const prevWeekEnd = shiftUtc8DateKey(thisWeekMonday, -1);
+      const prevWeekStart = shiftUtc8DateKey(prevWeekEnd, -6);
+      return { startDateKey: prevWeekStart, endDateKey: prevWeekEnd };
+    }
+    case "monthly": {
+      const date = parseDateKeyToUtcMidnight(dateKey);
+      const year = date.getUTCFullYear();
+      const month = date.getUTCMonth();
+      const prevMonthEndDate = new Date(Date.UTC(year, month, 0));
+      const prevMonthStartDate = new Date(
+        Date.UTC(
+          prevMonthEndDate.getUTCFullYear(),
+          prevMonthEndDate.getUTCMonth(),
+          1,
+        ),
+      );
+      return {
+        startDateKey: formatUtcDateKey(prevMonthStartDate),
+        endDateKey: formatUtcDateKey(prevMonthEndDate),
+      };
+    }
   }
-
-  if (period === "weekly") {
-    const date = parseDateKeyToUtcMidnight(dateKey);
-    const dayOfWeek = date.getUTCDay() || 7;
-    const thisWeekMonday = shiftUtc8DateKey(dateKey, -(dayOfWeek - 1));
-    const prevWeekEnd = shiftUtc8DateKey(thisWeekMonday, -1);
-    const prevWeekStart = shiftUtc8DateKey(prevWeekEnd, -6);
-    return { startDateKey: prevWeekStart, endDateKey: prevWeekEnd };
-  }
-
-  const date = parseDateKeyToUtcMidnight(dateKey);
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth(); // 0-based
-  const prevMonthEndDate = new Date(Date.UTC(year, month, 0));
-  const prevMonthStartDate = new Date(
-    Date.UTC(
-      prevMonthEndDate.getUTCFullYear(),
-      prevMonthEndDate.getUTCMonth(),
-      1,
-    ),
-  );
-  return {
-    startDateKey: formatUtcDateKey(prevMonthStartDate),
-    endDateKey: formatUtcDateKey(prevMonthEndDate),
-  };
 }

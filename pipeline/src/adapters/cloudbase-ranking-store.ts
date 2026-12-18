@@ -20,8 +20,6 @@ export interface CloudBaseStoreConfig {
   readonly secretKey: string;
 }
 
-const PAGE_SIZE = 100;
-
 function stripDocId<T extends object>(doc: T & { _id?: unknown }): T {
   const { _id: _ignored, ...rest } = doc;
   return rest as T;
@@ -71,33 +69,6 @@ export function createCloudBaseRankingStore(
         | (Snapshot & { _id?: unknown })
         | undefined;
       return doc ? stripDocId(doc) : null;
-    },
-
-    async listDailyArchives(boardKey: BoardKey): Promise<readonly Snapshot[]> {
-      const archives: Snapshot[] = [];
-      let offset = 0;
-
-      while (true) {
-        const result = await db
-          .collection(COLLECTIONS.SNAPSHOTS)
-          .where({ boardKey, isDailyArchive: true })
-          .orderBy("dateKey", "asc")
-          .skip(offset)
-          .limit(PAGE_SIZE)
-          .get();
-
-        const batch = (result.data as (Snapshot & { _id?: unknown })[]).map(
-          stripDocId,
-        );
-        archives.push(...batch);
-
-        if (batch.length < PAGE_SIZE) {
-          break;
-        }
-        offset += PAGE_SIZE;
-      }
-
-      return archives;
     },
 
     async deleteFineSnapshotsBefore(

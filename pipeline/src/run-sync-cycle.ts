@@ -1,17 +1,20 @@
 import {
   ALL_TRACKED_BOARDS,
+  computeRankMetrics,
   getBaselineDateRange,
   makeBoardKey,
   repositoryDocId,
   repositoryUrlFromSlug,
   shiftUtc8DateKey,
   toUtc8DateKey,
+  type BaseRankEntry,
   type Board,
   type BoardKey,
   type BoardLatest,
   type DateKey,
   type LanguageScope,
   type Period,
+  type PeriodAppearanceCounter,
   type Repository,
 } from "@github-rank-monitor/shared";
 import type {
@@ -20,7 +23,6 @@ import type {
   GitHubRepositoryMetadata,
   RankingStore,
 } from "./ports.js";
-import { computeRankMetrics, type BaseRankEntry } from "./rank-metrics.js";
 import {
   parseTrendingHtml,
   type ParsedTrendingEntry,
@@ -59,7 +61,8 @@ interface CycleRepositoryContext {
   readonly dateKey: DateKey;
   readonly fineSnapshotCutoffDateKey: DateKey;
   readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
-  readonly upsertedRepositoryIds: Set<string>;
+  readonly repositoryCache: Map<string, Repository>;
+  readonly dirtyRepositoryIds: Set<string>;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -91,7 +94,7 @@ async function resolveRepositoryMetadata(
   return metadata;
 }
 
-async function enrichAndUpsertRepository(
+async function resolveRepositoryRecord(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
   parsed: ParsedTrendingEntry,
@@ -110,10 +113,8 @@ async function enrichAndUpsertRepository(
   const totalStars = metadata?.totalStars ?? parsed.totalStars;
   const forks = metadata?.forks ?? parsed.forks;
 
-  if (!context.upsertedRepositoryIds.has(docId)) {
-    const existing =
-      metadata === null ? await deps.store.getRepository(parsed.slug) : null;
-
+  if (!context.repositoryCache.has(docId)) {
+    const existing = await deps.store.getRepository(parsed.slug);
     const repository: Repository = {
       slug: parsed.slug,
       owner: parsed.owner,
@@ -125,11 +126,14 @@ async function enrichAndUpsertRepository(
       forks,
       license: metadata?.license ?? existing?.license ?? null,
       topics: metadata?.topics ?? existing?.topics ?? [],
+      ...(existing?.periodAppearances
+        ? { periodAppearances: existing.periodAppearances }
+        : {}),
       updatedAt: context.capturedAt,
     };
 
-    await deps.store.upsertRepository(repository);
-    context.upsertedRepositoryIds.add(docId);
+    context.repositoryCache.set(docId, repository);
+    context.dirtyRepositoryIds.add(docId);
   }
 
   return {
@@ -159,7 +163,7 @@ async function syncSingleBoard(
 
   const baseEntries: BaseRankEntry[] = [];
   for (const parsed of parsedEntries) {
-    baseEntries.push(await enrichAndUpsertRepository(deps, context, parsed));
+    baseEntries.push(await resolveRepositoryRecord(deps, context, parsed));
   }
 
   const baselineRange = getBaselineDateRange(board.period, context.dateKey);
@@ -167,18 +171,41 @@ async function syncSingleBoard(
     boardKey,
     baselineRange,
   );
-  const dailyArchives =
-    board.period === "daily"
-      ? []
-      : await deps.store.listDailyArchives(boardKey);
 
-  const entries = computeRankMetrics({
+  const priorAppearancesByDocId = new Map<string, PeriodAppearanceCounter>();
+  if (board.period !== "daily") {
+    for (const entry of baseEntries) {
+      const docId = repositoryDocId(entry.slug);
+      const cached = context.repositoryCache.get(docId);
+      const prior = cached?.periodAppearances?.[boardKey];
+      if (prior) {
+        priorAppearancesByDocId.set(docId, prior);
+      }
+    }
+  }
+
+  const { entries, updatedAppearancesByDocId } = computeRankMetrics({
     period: board.period,
     dateKey: context.dateKey,
     entries: baseEntries,
     baselineSnapshot,
-    dailyArchives,
+    priorAppearancesByDocId,
   });
+
+  for (const [docId, counter] of updatedAppearancesByDocId.entries()) {
+    const cached = context.repositoryCache.get(docId);
+    if (!cached) {
+      continue;
+    }
+    context.repositoryCache.set(docId, {
+      ...cached,
+      periodAppearances: {
+        ...(cached.periodAppearances ?? {}),
+        [boardKey]: counter,
+      },
+    });
+    context.dirtyRepositoryIds.add(docId);
+  }
 
   const boardLatest: BoardLatest = {
     boardKey,
@@ -228,7 +255,8 @@ export async function runSyncCycle(
     dateKey,
     fineSnapshotCutoffDateKey,
     metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
-    upsertedRepositoryIds: new Set<string>(),
+    repositoryCache: new Map<string, Repository>(),
+    dirtyRepositoryIds: new Set<string>(),
   };
 
   let currentConsecutiveFailures = 0;
@@ -250,6 +278,13 @@ export async function runSyncCycle(
       if (currentConsecutiveFailures > peakConsecutiveFailures) {
         peakConsecutiveFailures = currentConsecutiveFailures;
       }
+    }
+  }
+
+  for (const docId of repositoryContext.dirtyRepositoryIds) {
+    const repository = repositoryContext.repositoryCache.get(docId);
+    if (repository) {
+      await deps.store.upsertRepository(repository);
     }
   }
 
