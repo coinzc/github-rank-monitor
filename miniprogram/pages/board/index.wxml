@@ -28,10 +28,45 @@
         </view>
       </view>
     </scroll-view>
+
+    <view class="filter-bar">
+      <view class="filter-pills">
+        <view
+          class="filter-pill {{!newOnly ? 'filter-pill--active' : ''}}"
+          data-new-only="false"
+          bind:tap="onSelectNewOnly"
+        >
+          全部
+        </view>
+        <view
+          class="filter-pill {{newOnly ? 'filter-pill--active' : ''}}"
+          data-new-only="true"
+          bind:tap="onSelectNewOnly"
+        >
+          仅新上榜
+        </view>
+      </view>
+
+      <picker
+        mode="date"
+        value="{{pickerDateValue}}"
+        end="{{todayDateKey}}"
+        bindchange="onSelectDate"
+      >
+        <view class="date-trigger {{selectedDate ? 'date-trigger--active' : ''}}">
+          <text>{{selectedDate ? selectedDate : '历史日期'}}</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="history-banner" wx:if="{{selectedDate}}">
+      <text class="history-banner-text">正在查看历史归档 · {{selectedDate}}</text>
+      <view class="history-return-btn" bind:tap="onReturnToToday">返回今日</view>
+    </view>
   </view>
 
   <view class="state-container" wx:if="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在加载最新榜单..." layout="vertical" />
+    <t-loading theme="circular" size="48rpx" text="正在加载榜单..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
@@ -42,14 +77,42 @@
   </view>
 
   <view class="state-container" wx:elif="{{status === 'empty'}}">
-    <t-empty icon="info-circle" description="该榜单暂无数据，等待同步" />
+    <t-empty icon="info-circle" description="{{emptyMessage}}" />
+    <view class="retry-wrap" wx:if="{{selectedDate}}">
+      <t-button theme="primary" size="small" bind:tap="onReturnToToday">返回今日榜单</t-button>
+    </view>
+  </view>
+
+  <view class="state-container" wx:elif="{{entries.length === 0 && newOnly}}">
+    <t-empty icon="info-circle" description="{{isColdStart ? '首日冷启动暂不展示新上榜标记' : '当前榜单暂无新上榜仓库'}}" />
+    <view class="retry-wrap">
+      <t-button theme="light" size="small" data-new-only="false" bind:tap="onSelectNewOnly">查看全部</t-button>
+    </view>
   </view>
 
   <view class="entry-list" wx:else>
     <view class="rank-entry" wx:for="{{entries}}" wx:key="slug">
       <view class="entry-top">
-        <view class="rank-badge {{item.rank <= 3 ? 'rank-badge--top' : ''}}">
-          {{item.rank}}
+        <view class="rank-column">
+          <view class="rank-badge {{item.rank <= 3 ? 'rank-badge--top' : ''}}">
+            {{item.rank}}
+          </view>
+          <text
+            wx:if="{{!isColdStart && item.isNewEntry}}"
+            class="movement-badge movement-badge--new"
+          >NEW</text>
+          <text
+            wx:elif="{{!isColdStart && item.deltaDirection === 'up'}}"
+            class="movement-badge movement-badge--up"
+          >{{item.deltaLabel}}</text>
+          <text
+            wx:elif="{{!isColdStart && item.deltaDirection === 'down'}}"
+            class="movement-badge movement-badge--down"
+          >{{item.deltaLabel}}</text>
+          <text
+            wx:elif="{{!isColdStart && item.deltaDirection === 'flat'}}"
+            class="movement-badge movement-badge--flat"
+          >—</text>
         </view>
         <view class="repository-identity">
           <text class="repository-owner">{{item.owner}}/</text>
@@ -66,6 +129,7 @@
             {{item.primaryLanguage}}
           </t-tag>
           <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
+          <text class="meta-streak" wx:if="{{item.streakLabel}}">{{item.streakLabel}}</text>
         </view>
         <view class="gain-pill">
           <text>+{{item.starsGainedLabel}} {{gainUnitLabel}}</text>

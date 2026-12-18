@@ -1,8 +1,12 @@
 import type {
   Board,
+  BoardKey,
   BoardLatest,
+  DateKey,
+  DateKeyRange,
   Repository,
   RepositorySlug,
+  Snapshot,
 } from "@github-rank-monitor/shared";
 
 export interface GitHubRepositoryMetadata {
@@ -24,6 +28,16 @@ export interface GitHubDataSource {
 
 export interface RankingStore {
   saveBoardLatest(boardLatest: BoardLatest): Promise<void>;
+  saveSnapshot(snapshot: Snapshot): Promise<void>;
+  getLatestDailyArchiveInRange(
+    boardKey: BoardKey,
+    range: DateKeyRange,
+  ): Promise<Snapshot | null>;
+  listDailyArchives(boardKey: BoardKey): Promise<readonly Snapshot[]>;
+  deleteFineSnapshotsBefore(
+    boardKey: BoardKey,
+    cutoffDateKey: DateKey,
+  ): Promise<void>;
   upsertRepository(repository: Repository): Promise<void>;
   getRepository(slug: RepositorySlug): Promise<Repository | null>;
 }

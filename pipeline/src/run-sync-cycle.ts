@@ -1,14 +1,17 @@
 import {
   ALL_TRACKED_BOARDS,
+  getBaselineDateRange,
   makeBoardKey,
   repositoryDocId,
   repositoryUrlFromSlug,
+  shiftUtc8DateKey,
+  toUtc8DateKey,
   type Board,
   type BoardKey,
   type BoardLatest,
+  type DateKey,
   type LanguageScope,
   type Period,
-  type RankEntry,
   type Repository,
 } from "@github-rank-monitor/shared";
 import type {
@@ -17,6 +20,7 @@ import type {
   GitHubRepositoryMetadata,
   RankingStore,
 } from "./ports.js";
+import { computeRankMetrics, type BaseRankEntry } from "./rank-metrics.js";
 import {
   parseTrendingHtml,
   type ParsedTrendingEntry,
@@ -48,9 +52,12 @@ export interface SyncCycleResult {
 
 const MAX_CONSECUTIVE_FAILURES = 3;
 const MAX_FAILURE_RATIO = 0.2;
+const FINE_SNAPSHOT_RETENTION_DAYS = 7;
 
 interface CycleRepositoryContext {
   readonly capturedAt: string;
+  readonly dateKey: DateKey;
+  readonly fineSnapshotCutoffDateKey: DateKey;
   readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
   readonly upsertedRepositoryIds: Set<string>;
 }
@@ -88,7 +95,7 @@ async function enrichAndUpsertRepository(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
   parsed: ParsedTrendingEntry,
-): Promise<RankEntry> {
+): Promise<BaseRankEntry> {
   const docId = repositoryDocId(parsed.slug);
   const metadata = await resolveRepositoryMetadata(
     deps.github,
@@ -150,19 +157,52 @@ async function syncSingleBoard(
     throw new Error(`Parsed no rank entries for board ${boardKey}`);
   }
 
-  const rankEntries: RankEntry[] = [];
+  const baseEntries: BaseRankEntry[] = [];
   for (const parsed of parsedEntries) {
-    rankEntries.push(await enrichAndUpsertRepository(deps, context, parsed));
+    baseEntries.push(await enrichAndUpsertRepository(deps, context, parsed));
   }
+
+  const baselineRange = getBaselineDateRange(board.period, context.dateKey);
+  const baselineSnapshot = await deps.store.getLatestDailyArchiveInRange(
+    boardKey,
+    baselineRange,
+  );
+  const dailyArchives =
+    board.period === "daily"
+      ? []
+      : await deps.store.listDailyArchives(boardKey);
+
+  const entries = computeRankMetrics({
+    period: board.period,
+    dateKey: context.dateKey,
+    entries: baseEntries,
+    baselineSnapshot,
+    dailyArchives,
+  });
 
   const boardLatest: BoardLatest = {
     boardKey,
     period: board.period,
     languageScope: board.languageScope,
+    dateKey: context.dateKey,
     capturedAt: context.capturedAt,
-    entries: rankEntries,
+    baselineDate: baselineSnapshot?.dateKey ?? null,
+    isColdStart: baselineSnapshot === null,
+    entries,
   };
 
+  await deps.store.saveSnapshot({
+    ...boardLatest,
+    isDailyArchive: false,
+  });
+  await deps.store.saveSnapshot({
+    ...boardLatest,
+    isDailyArchive: true,
+  });
+  await deps.store.deleteFineSnapshotsBefore(
+    boardKey,
+    context.fineSnapshotCutoffDateKey,
+  );
   await deps.store.saveBoardLatest(boardLatest);
   return boardLatest;
 }
@@ -172,12 +212,21 @@ export async function runSyncCycle(
   options: SyncCycleOptions = {},
 ): Promise<SyncCycleResult> {
   const boards = options.boards ?? ALL_TRACKED_BOARDS;
-  const capturedAt = deps.clock.now().toISOString();
+  const now = deps.clock.now();
+  const capturedAt = now.toISOString();
+  const dateKey = toUtc8DateKey(now);
+  const fineSnapshotCutoffDateKey = shiftUtc8DateKey(
+    dateKey,
+    -FINE_SNAPSHOT_RETENTION_DAYS,
+  );
+
   const syncedBoards: BoardLatest[] = [];
   const failedBoards: BoardSyncFailure[] = [];
 
   const repositoryContext: CycleRepositoryContext = {
     capturedAt,
+    dateKey,
+    fineSnapshotCutoffDateKey,
     metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
     upsertedRepositoryIds: new Set<string>(),
   };

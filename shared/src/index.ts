@@ -1,3 +1,16 @@
+export {
+  getBaselineDateRange,
+  getPeriodBucketKey,
+  getUtc8IsoWeekKey,
+  getUtc8MonthKey,
+  shiftUtc8DateKey,
+  toUtc8DateKey,
+  type DateKey,
+  type DateKeyRange,
+} from "./utc8-calendar";
+
+import type { DateKey } from "./utc8-calendar";
+
 export const PERIODS = ["daily", "weekly", "monthly"] as const;
 
 export type Period = (typeof PERIODS)[number];
@@ -46,6 +59,7 @@ export type RepositorySlug = `${string}/${string}`;
 
 export const COLLECTIONS = {
   BOARD_LATEST: "board_latest",
+  SNAPSHOTS: "snapshots",
   REPOSITORIES: "repositories",
 } as const;
 
@@ -77,14 +91,25 @@ export interface RankEntry {
   readonly totalStars: number;
   readonly starsGained: number;
   readonly description: string | null;
+  readonly rankDelta: number | null;
+  readonly isNewEntry: boolean;
+  readonly consecutiveDays: number | null;
+  readonly cumulativeAppearances: number | null;
 }
 
 export interface BoardLatest {
   readonly boardKey: BoardKey;
   readonly period: Period;
   readonly languageScope: LanguageScope;
+  readonly dateKey: DateKey;
   readonly capturedAt: string;
+  readonly baselineDate: DateKey | null;
+  readonly isColdStart: boolean;
   readonly entries: readonly RankEntry[];
+}
+
+export interface Snapshot extends BoardLatest {
+  readonly isDailyArchive: boolean;
 }
 
 export const DAILY_ALL_BOARD: Board = {
@@ -139,4 +164,32 @@ export function repositoryDocId(slug: RepositorySlug): string {
 
 export function repositoryUrlFromSlug(slug: RepositorySlug): string {
   return `https://github.com/${slug}`;
+}
+
+export function snapshotDailyArchiveDocId(
+  boardKey: BoardKey,
+  dateKey: DateKey,
+): string {
+  return `${boardKey}#${dateKey}`;
+}
+
+export function snapshotFineDocId(
+  boardKey: BoardKey,
+  capturedAt: string,
+): string {
+  return `${boardKey}@${capturedAt}`;
+}
+
+export interface BoardFilterOptions {
+  readonly newOnly: boolean;
+}
+
+export function filterRankEntries(
+  entries: readonly RankEntry[],
+  options: BoardFilterOptions,
+): RankEntry[] {
+  if (!options.newOnly) {
+    return [...entries];
+  }
+  return entries.filter((entry) => entry.isNewEntry);
 }

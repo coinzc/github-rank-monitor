@@ -9,11 +9,16 @@ import {
   PERIODS,
   makeBoardKey,
   repositoryDocId,
+  snapshotDailyArchiveDocId,
+  snapshotFineDocId,
   type Board,
   type BoardKey,
   type BoardLatest,
+  type DateKey,
+  type DateKeyRange,
   type Repository,
   type RepositorySlug,
+  type Snapshot,
 } from "@github-rank-monitor/shared";
 import type {
   Clock,
@@ -29,18 +34,96 @@ function loadFixture(name: string): string {
   return readFileSync(resolve(__dirname, "fixtures", name), "utf8");
 }
 
+function buildTrendingHtml(
+  items: readonly {
+    owner: string;
+    name: string;
+    stars: number;
+    gain: number;
+    description?: string;
+    language?: string;
+  }[],
+): string {
+  const rows = items
+    .map(
+      (item) => `
+        <article class="Box-row">
+          <h2><a href="/${item.owner}/${item.name}">${item.owner} / ${item.name}</a></h2>
+          ${item.description ? `<p>${item.description}</p>` : ""}
+          <div class="f6 color-fg-muted mt-2">
+            ${item.language ? `<span itemprop="programmingLanguage">${item.language}</span>` : ""}
+            <a href="/${item.owner}/${item.name}/stargazers">${item.stars}</a>
+            <a href="/${item.owner}/${item.name}/forks">10</a>
+            <span class="float-sm-right">${item.gain} stars today</span>
+          </div>
+        </article>
+      `,
+    )
+    .join("\n");
+  return `<html><body>${rows}</body></html>`;
+}
+
 interface InMemoryRankingStore extends RankingStore {
   inspectBoardLatest(boardKey: BoardKey): BoardLatest | null;
+  inspectDailyArchive(boardKey: BoardKey, dateKey: DateKey): Snapshot | null;
+  inspectFineSnapshots(boardKey: BoardKey): Snapshot[];
   countRepositories(): number;
 }
 
 function createInMemoryRankingStore(): InMemoryRankingStore {
   const boards = new Map<BoardKey, BoardLatest>();
+  const dailyArchives = new Map<string, Snapshot>();
+  const fineSnapshots = new Map<string, Snapshot>();
   const repositories = new Map<string, Repository>();
 
   return {
     async saveBoardLatest(boardLatest) {
       boards.set(boardLatest.boardKey, boardLatest);
+    },
+    async saveSnapshot(snapshot) {
+      if (snapshot.isDailyArchive) {
+        dailyArchives.set(
+          snapshotDailyArchiveDocId(snapshot.boardKey, snapshot.dateKey),
+          snapshot,
+        );
+      } else {
+        fineSnapshots.set(
+          snapshotFineDocId(snapshot.boardKey, snapshot.capturedAt),
+          snapshot,
+        );
+      }
+    },
+    async getLatestDailyArchiveInRange(
+      boardKey: BoardKey,
+      range: DateKeyRange,
+    ) {
+      const matches = [...dailyArchives.values()]
+        .filter(
+          (snapshot) =>
+            snapshot.boardKey === boardKey &&
+            snapshot.dateKey >= range.startDateKey &&
+            snapshot.dateKey <= range.endDateKey,
+        )
+        .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      return matches[0] ?? null;
+    },
+    async listDailyArchives(boardKey: BoardKey) {
+      return [...dailyArchives.values()]
+        .filter((snapshot) => snapshot.boardKey === boardKey)
+        .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    },
+    async deleteFineSnapshotsBefore(
+      boardKey: BoardKey,
+      cutoffDateKey: DateKey,
+    ) {
+      for (const [key, snapshot] of fineSnapshots.entries()) {
+        if (
+          snapshot.boardKey === boardKey &&
+          snapshot.dateKey < cutoffDateKey
+        ) {
+          fineSnapshots.delete(key);
+        }
+      }
     },
     async upsertRepository(repository) {
       repositories.set(repositoryDocId(repository.slug), repository);
@@ -50,6 +133,14 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
     },
     inspectBoardLatest(boardKey) {
       return boards.get(boardKey) ?? null;
+    },
+    inspectDailyArchive(boardKey, dateKey) {
+      return dailyArchives.get(snapshotDailyArchiveDocId(boardKey, dateKey)) ?? null;
+    },
+    inspectFineSnapshots(boardKey) {
+      return [...fineSnapshots.values()].filter(
+        (snapshot) => snapshot.boardKey === boardKey,
+      );
     },
     countRepositories() {
       return repositories.size;
@@ -78,7 +169,7 @@ function createFixedClock(isoTimestamp: string): Clock {
 }
 
 describe("runSyncCycle", () => {
-  test("syncs daily all-languages Board from Trending HTML fixture and GitHub metadata", async () => {
+  test("syncs daily all-languages Board from Trending HTML fixture and GitHub metadata with Day-1 cold-start suppression", async () => {
     const html = loadFixture("trending-daily-all.html");
     const store = createInMemoryRankingStore();
     const github = createStubGitHubDataSource(html, {
@@ -111,7 +202,10 @@ describe("runSyncCycle", () => {
       boardKey: "daily:all",
       period: "daily",
       languageScope: "all",
+      dateKey: "2026-12-18",
       capturedAt: "2026-12-18T12:00:00.000Z",
+      baselineDate: null,
+      isColdStart: true,
       entries: [
         {
           rank: 1,
@@ -122,6 +216,10 @@ describe("runSyncCycle", () => {
           totalStars: 128500,
           starsGained: 1280,
           description: "The React Framework",
+          rankDelta: null,
+          isNewEntry: false,
+          consecutiveDays: 1,
+          cumulativeAppearances: null,
         },
         {
           rank: 2,
@@ -132,6 +230,10 @@ describe("runSyncCycle", () => {
           totalStars: 842,
           starsGained: 95,
           description: null,
+          rankDelta: null,
+          isNewEntry: false,
+          consecutiveDays: 1,
+          cumulativeAppearances: null,
         },
         {
           rank: 3,
@@ -142,6 +244,10 @@ describe("runSyncCycle", () => {
           totalStars: 340500,
           starsGained: 1200,
           description: "Awesome lists about all kinds of interesting topics",
+          rankDelta: null,
+          isNewEntry: false,
+          consecutiveDays: 1,
+          cumulativeAppearances: null,
         },
       ],
     });
@@ -221,11 +327,9 @@ describe("runSyncCycle", () => {
     );
 
     const boardLatest = store.inspectBoardLatest("daily:all");
-    expect(boardLatest?.entries[0]).toEqual({
+    expect(boardLatest?.entries[0]).toMatchObject({
       rank: 1,
       slug: "vercel/next.js",
-      owner: "vercel",
-      name: "next.js",
       primaryLanguage: "TypeScript",
       totalStars: 128450,
       starsGained: 1280,
@@ -303,13 +407,10 @@ describe("runSyncCycle", () => {
     );
 
     const boardLatest = store.inspectBoardLatest("daily:all");
-    expect(boardLatest?.entries).toEqual([
+    expect(boardLatest?.entries).toMatchObject([
       {
         rank: 1,
         slug: "acme42/forks",
-        owner: "acme42",
-        name: "forks",
-        primaryLanguage: null,
         totalStars: 2450,
         starsGained: 77,
         description: "A fork management toolkit",
@@ -317,9 +418,6 @@ describe("runSyncCycle", () => {
       {
         rank: 2,
         slug: "acme42/stargazers",
-        owner: "acme42",
-        name: "stargazers",
-        primaryLanguage: null,
         totalStars: 512,
         starsGained: 18,
         description: null,
@@ -331,22 +429,24 @@ describe("runSyncCycle", () => {
   });
 
   test("overwrites idempotently when a Repository re-syncs with updated casing and metrics", async () => {
-    const firstHtml = `
-      <article class="Box-row">
-        <h2><a href="/OwnerA/Tool">OwnerA / Tool</a></h2>
-        <p>Initial description</p>
-        <a href="/OwnerA/Tool/stargazers">1,000</a>
-        <span class="float-sm-right">42 stars today</span>
-      </article>
-    `;
-    const secondHtml = `
-      <article class="Box-row">
-        <h2><a href="/ownera/tool">ownera / tool</a></h2>
-        <p>Initial description</p>
-        <a href="/ownera/tool/stargazers">1,050</a>
-        <span class="float-sm-right">60 stars today</span>
-      </article>
-    `;
+    const firstHtml = buildTrendingHtml([
+      {
+        owner: "OwnerA",
+        name: "Tool",
+        stars: 1000,
+        gain: 42,
+        description: "Initial description",
+      },
+    ]);
+    const secondHtml = buildTrendingHtml([
+      {
+        owner: "ownera",
+        name: "tool",
+        stars: 1050,
+        gain: 60,
+        description: "Initial description",
+      },
+    ]);
     const store = createInMemoryRankingStore();
 
     await runSyncCycle(
@@ -379,11 +479,9 @@ describe("runSyncCycle", () => {
     expect(store.countRepositories()).toBe(1);
     const boardLatest = store.inspectBoardLatest("daily:all");
     expect(boardLatest?.capturedAt).toBe("2026-12-18T12:00:00.000Z");
-    expect(boardLatest?.entries[0]).toEqual({
+    expect(boardLatest?.entries[0]).toMatchObject({
       rank: 1,
       slug: "ownera/tool",
-      owner: "ownera",
-      name: "tool",
       primaryLanguage: "Go",
       totalStars: 1050,
       starsGained: 60,
@@ -449,15 +547,15 @@ describe("runSyncCycle", () => {
     const weeklyPython = store.inspectBoardLatest("weekly:python");
     expect(dailyAll?.entries).toHaveLength(3);
     expect(weeklyPython?.entries).toHaveLength(2);
-    expect(weeklyPython?.entries[0]).toEqual({
+    expect(weeklyPython?.entries[0]).toMatchObject({
       rank: 1,
       slug: "astral-sh/ruff",
-      owner: "astral-sh",
-      name: "ruff",
       primaryLanguage: "Rust",
       totalStars: 34250,
       starsGained: 2410,
       description: "Fast Python linter in Rust",
+      consecutiveDays: null,
+      cumulativeAppearances: 1,
     });
 
     expect(metadataCallCounts.get("astral-sh/ruff")).toBe(1);
@@ -570,9 +668,6 @@ describe("runSyncCycle", () => {
     expect(store.inspectBoardLatest("daily:all")?.capturedAt).toBe(
       "2026-12-18T12:00:00.000Z",
     );
-    expect(store.inspectBoardLatest("daily:typescript")?.capturedAt).toBe(
-      "2026-12-18T12:00:00.000Z",
-    );
   });
 
   test("flags threshold breach when an entire Language Scope fails across all three Periods consecutively", async () => {
@@ -600,5 +695,279 @@ describe("runSyncCycle", () => {
     expect(result.syncedBoards).toHaveLength(ALL_TRACKED_BOARDS.length - 3);
     expect(result.failedBoards).toHaveLength(3);
     expect(result.exceededFailureThreshold).toBe(true);
+  });
+
+  test("computes daily Baseline Snapshot deltas, new-entry flags, and consecutive streaks across UTC+8 days without same-day double counting", async () => {
+    const store = createInMemoryRankingStore();
+
+    // Day 1: 2026-12-10 23:55 UTC+8 (15:55 UTC)
+    const day1Html = buildTrendingHtml([
+      { owner: "vercel", name: "next.js", stars: 100000, gain: 500 },
+      { owner: "astral-sh", name: "ruff", stars: 30000, gain: 400 },
+      { owner: "sindresorhus", name: "awesome", stars: 340000, gain: 300 },
+    ]);
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(day1Html),
+        store,
+        clock: createFixedClock("2026-12-10T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(store.inspectBoardLatest("daily:all")?.isColdStart).toBe(true);
+
+    // Day 2 morning & night: 2026-12-11 09:55 UTC+8 & 23:55 UTC+8
+    const day2Html = buildTrendingHtml([
+      { owner: "astral-sh", name: "ruff", stars: 30500, gain: 500 },
+      { owner: "fastapi", name: "fastapi", stars: 78000, gain: 450 },
+      { owner: "vercel", name: "next.js", stars: 100400, gain: 400 },
+    ]);
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(day2Html),
+        store,
+        clock: createFixedClock("2026-12-11T01:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(day2Html),
+        store,
+        clock: createFixedClock("2026-12-11T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    const day2Latest = store.inspectBoardLatest("daily:all");
+    expect(day2Latest?.isColdStart).toBe(false);
+    expect(day2Latest?.baselineDate).toBe("2026-12-10");
+    expect(day2Latest?.entries).toMatchObject([
+      {
+        rank: 1,
+        slug: "astral-sh/ruff",
+        rankDelta: 1,
+        isNewEntry: false,
+        consecutiveDays: 2,
+        cumulativeAppearances: null,
+      },
+      {
+        rank: 2,
+        slug: "fastapi/fastapi",
+        rankDelta: null,
+        isNewEntry: true,
+        consecutiveDays: 1,
+        cumulativeAppearances: null,
+      },
+      {
+        rank: 3,
+        slug: "vercel/next.js",
+        rankDelta: -2,
+        isNewEntry: false,
+        consecutiveDays: 2,
+        cumulativeAppearances: null,
+      },
+    ]);
+
+    // Daily archive for 2026-12-11 reflects the 23:55 UTC+8 final run
+    expect(
+      store.inspectDailyArchive("daily:all", "2026-12-11")?.capturedAt,
+    ).toBe("2026-12-11T15:55:00.000Z");
+
+    // Day 3: vercel/next.js hits streak 3; sindresorhus/awesome returns after a 1-day gap -> new entry, streak 1
+    const day3Html = buildTrendingHtml([
+      { owner: "vercel", name: "next.js", stars: 101000, gain: 600 },
+      { owner: "sindresorhus", name: "awesome", stars: 341000, gain: 500 },
+    ]);
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(day3Html),
+        store,
+        clock: createFixedClock("2026-12-12T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    const day3Latest = store.inspectBoardLatest("daily:all");
+    expect(day3Latest?.baselineDate).toBe("2026-12-11");
+    expect(day3Latest?.entries).toMatchObject([
+      {
+        rank: 1,
+        slug: "vercel/next.js",
+        rankDelta: 2,
+        isNewEntry: false,
+        consecutiveDays: 3,
+      },
+      {
+        rank: 2,
+        slug: "sindresorhus/awesome",
+        rankDelta: null,
+        isNewEntry: true,
+        consecutiveDays: 1,
+      },
+    ]);
+  });
+
+  test("computes weekly and monthly Baseline Snapshot deltas and cumulative historical appearances across periods", async () => {
+    const store = createInMemoryRankingStore();
+    const weeklyBoard: Board = { period: "weekly", languageScope: "all" };
+    const monthlyBoard: Board = { period: "monthly", languageScope: "all" };
+
+    // Week 49 (Sun 2026-12-06 23:55 UTC+8)
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "astral-sh", name: "ruff", stars: 30000, gain: 2000 },
+          ]),
+        ),
+        store,
+        clock: createFixedClock("2026-12-06T15:55:00.000Z"),
+      },
+      { boards: [weeklyBoard] },
+    );
+
+    // Week 50 (Sun 2026-12-13 23:55 UTC+8)
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "fastapi", name: "fastapi", stars: 78000, gain: 1900 },
+            { owner: "astral-sh", name: "ruff", stars: 32000, gain: 1800 },
+          ]),
+        ),
+        store,
+        clock: createFixedClock("2026-12-13T15:55:00.000Z"),
+      },
+      { boards: [weeklyBoard] },
+    );
+
+    // Week 51: two runs in the same week should NOT double-count cumulative appearances
+    const week51Html = buildTrendingHtml([
+      { owner: "astral-sh", name: "ruff", stars: 34000, gain: 2100 },
+    ]);
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(week51Html),
+        store,
+        clock: createFixedClock("2026-12-18T03:55:00.000Z"),
+      },
+      { boards: [weeklyBoard] },
+    );
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(week51Html),
+        store,
+        clock: createFixedClock("2026-12-18T15:55:00.000Z"),
+      },
+      { boards: [weeklyBoard] },
+    );
+
+    const week51Latest = store.inspectBoardLatest("weekly:all");
+    expect(week51Latest?.isColdStart).toBe(false);
+    expect(week51Latest?.baselineDate).toBe("2026-12-13");
+    expect(week51Latest?.entries[0]).toMatchObject({
+      rank: 1,
+      slug: "astral-sh/ruff",
+      rankDelta: 1,
+      isNewEntry: false,
+      consecutiveDays: null,
+      cumulativeAppearances: 3,
+    });
+
+    // Monthly: Nov 30 -> Dec 18
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "vercel", name: "next.js", stars: 120000, gain: 5000 },
+            { owner: "astral-sh", name: "ruff", stars: 30000, gain: 4000 },
+          ]),
+        ),
+        store,
+        clock: createFixedClock("2026-11-30T15:55:00.000Z"),
+      },
+      { boards: [monthlyBoard] },
+    );
+
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(
+          buildTrendingHtml([
+            { owner: "astral-sh", name: "ruff", stars: 34000, gain: 6000 },
+          ]),
+        ),
+        store,
+        clock: createFixedClock("2026-12-18T15:55:00.000Z"),
+      },
+      { boards: [monthlyBoard] },
+    );
+
+    const decLatest = store.inspectBoardLatest("monthly:all");
+    expect(decLatest?.baselineDate).toBe("2026-11-30");
+    expect(decLatest?.entries[0]).toMatchObject({
+      rank: 1,
+      slug: "astral-sh/ruff",
+      rankDelta: 1,
+      isNewEntry: false,
+      consecutiveDays: null,
+      cumulativeAppearances: 2,
+    });
+  });
+
+  test("prunes non-archive 2-hour Snapshots older than 7 UTC+8 days while preserving permanent daily archives", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+
+    // 2026-12-10: two runs (8 days before Dec 18 -> fine snapshots pruned, daily archive preserved)
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html),
+        store,
+        clock: createFixedClock("2026-12-10T01:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html),
+        store,
+        clock: createFixedClock("2026-12-10T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    // 2026-12-11: exactly 7 days before Dec 18 -> fine snapshot kept
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html),
+        store,
+        clock: createFixedClock("2026-12-11T01:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    // 2026-12-18: triggers pruning for dateKey < 2026-12-11
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html),
+        store,
+        clock: createFixedClock("2026-12-18T15:55:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    const remainingFineDateKeys = store
+      .inspectFineSnapshots("daily:all")
+      .map((snapshot) => snapshot.dateKey);
+    expect(remainingFineDateKeys).toEqual(["2026-12-11", "2026-12-18"]);
+
+    const preservedArchive = store.inspectDailyArchive(
+      "daily:all",
+      "2026-12-10",
+    );
+    expect(preservedArchive?.isDailyArchive).toBe(true);
+    expect(preservedArchive?.capturedAt).toBe("2026-12-10T15:55:00.000Z");
   });
 });

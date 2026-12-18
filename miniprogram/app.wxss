@@ -11,6 +11,15 @@ page {
   --star-color: #d29922;
   --gain-bg: #dafbe1;
   --gain-text: #1a7f37;
+  --delta-up-bg: #dafbe1;
+  --delta-up-text: #1a7f37;
+  --delta-down-bg: #ffebe9;
+  --delta-down-text: #cf222e;
+  --new-bg: #ddf4ff;
+  --new-text: #0969da;
+  --banner-bg: #fff8c5;
+  --banner-border: #d4a72c;
+  --banner-text: #7d4e00;
   --rank-top-bg: #fff8c5;
   --rank-top-text: #9a6700;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
