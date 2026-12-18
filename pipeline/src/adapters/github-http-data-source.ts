@@ -124,5 +124,41 @@ export function createGitHubHttpDataSource(
         topics: Array.isArray(payload.topics) ? payload.topics : [],
       };
     },
+
+    async fetchRepositoryReadmeExcerpt(
+      owner: string,
+      name: string,
+      maxChars: number,
+    ): Promise<string | null> {
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/readme`;
+      const headers: Record<string, string> = {
+        "User-Agent": "github-rank-monitor/0.1",
+        Accept: "application/vnd.github.raw+json",
+      };
+      if (options.token) {
+        headers.Authorization = `Bearer ${options.token}`;
+      }
+
+      const response = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (response.status === 404) {
+        return null;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          `Failed to fetch GitHub README (${owner}/${name}): HTTP ${response.status}`,
+        );
+      }
+
+      const text = (await response.text()).trim();
+      if (text.length === 0) {
+        return null;
+      }
+      return text.slice(0, maxChars);
+    },
   };
 }

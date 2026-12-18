@@ -68,6 +68,32 @@ export const COLLECTIONS = {
   REPOSITORIES: "repositories",
 } as const;
 
+export const BRIEF_FRESHNESS_DAYS = 30;
+const BRIEF_FRESHNESS_MS = BRIEF_FRESHNESS_DAYS * 24 * 60 * 60 * 1000;
+
+export interface Brief {
+  readonly oneLinePositioning: string;
+  readonly coreHighlights: readonly string[];
+  readonly typicalUseCases: readonly string[];
+  readonly technologyTags: readonly string[];
+  readonly generatedAt: string;
+}
+
+export function isBriefFresh(
+  brief: Brief | null | undefined,
+  now: Date,
+): boolean {
+  if (!brief) {
+    return false;
+  }
+  const generatedAtMs = Date.parse(brief.generatedAt);
+  if (Number.isNaN(generatedAtMs)) {
+    return false;
+  }
+  const ageMs = now.getTime() - generatedAtMs;
+  return ageMs >= 0 && ageMs < BRIEF_FRESHNESS_MS;
+}
+
 export interface Board {
   readonly period: Period;
   readonly languageScope: LanguageScope;
@@ -89,6 +115,7 @@ export interface Repository {
   readonly forks: number;
   readonly license: string | null;
   readonly topics: readonly string[];
+  readonly brief: Brief | null;
   readonly periodAppearances?: Readonly<
     Record<string, PeriodAppearanceCounter>
   >;
@@ -104,6 +131,7 @@ export interface RankEntry {
   readonly totalStars: number;
   readonly starsGained: number;
   readonly description: string | null;
+  readonly briefOneLine: string | null;
   readonly rankDelta: number | null;
   readonly isNewEntry: boolean;
   readonly consecutiveDays: number | null;

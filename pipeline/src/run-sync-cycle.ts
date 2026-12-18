@@ -2,6 +2,7 @@ import {
   ALL_TRACKED_BOARDS,
   computeRankMetrics,
   getBaselineDateRange,
+  isBriefFresh,
   makeBoardKey,
   repositoryDocId,
   repositoryUrlFromSlug,
@@ -11,13 +12,17 @@ import {
   type Board,
   type BoardKey,
   type BoardLatest,
+  type Brief,
   type DateKey,
   type LanguageScope,
   type Period,
   type PeriodAppearanceCounter,
   type Repository,
+  type RepositorySlug,
 } from "@github-rank-monitor/shared";
+import { validateBriefPayload } from "./brief-validator.js";
 import type {
+  BriefGenerator,
   Clock,
   GitHubDataSource,
   GitHubRepositoryMetadata,
@@ -32,6 +37,7 @@ export interface SyncCycleDeps {
   readonly github: GitHubDataSource;
   readonly store: RankingStore;
   readonly clock: Clock;
+  readonly briefGenerator?: BriefGenerator;
 }
 
 export interface SyncCycleOptions {
@@ -45,24 +51,33 @@ export interface BoardSyncFailure {
   readonly reason: string;
 }
 
+export interface BriefGenerationFailure {
+  readonly slug: RepositorySlug;
+  readonly reason: string;
+}
+
 export interface SyncCycleResult {
   readonly capturedAt: string;
   readonly syncedBoards: readonly BoardLatest[];
   readonly failedBoards: readonly BoardSyncFailure[];
+  readonly briefFailures: readonly BriefGenerationFailure[];
   readonly exceededFailureThreshold: boolean;
 }
 
 const MAX_CONSECUTIVE_FAILURES = 3;
 const MAX_FAILURE_RATIO = 0.2;
 const FINE_SNAPSHOT_RETENTION_DAYS = 7;
+const README_EXCERPT_MAX_CHARS = 4000;
 
 interface CycleRepositoryContext {
+  readonly now: Date;
   readonly capturedAt: string;
   readonly dateKey: DateKey;
   readonly fineSnapshotCutoffDateKey: DateKey;
   readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
   readonly repositoryCache: Map<string, Repository>;
   readonly dirtyRepositoryIds: Set<string>;
+  readonly briefFailures: BriefGenerationFailure[];
 }
 
 function toErrorMessage(error: unknown): string {
@@ -94,6 +109,60 @@ async function resolveRepositoryMetadata(
   return metadata;
 }
 
+async function resolveBrief(
+  deps: SyncCycleDeps,
+  context: CycleRepositoryContext,
+  input: {
+    readonly slug: RepositorySlug;
+    readonly owner: string;
+    readonly name: string;
+    readonly description: string | null;
+    readonly primaryLanguage: string | null;
+    readonly topics: readonly string[];
+    readonly existingBrief: Brief | null;
+  },
+): Promise<Brief | null> {
+  if (isBriefFresh(input.existingBrief, context.now)) {
+    return input.existingBrief;
+  }
+
+  if (!deps.briefGenerator) {
+    return input.existingBrief;
+  }
+
+  let readmeExcerpt: string | null = null;
+  try {
+    readmeExcerpt = await deps.github.fetchRepositoryReadmeExcerpt(
+      input.owner,
+      input.name,
+      README_EXCERPT_MAX_CHARS,
+    );
+  } catch {
+    readmeExcerpt = null;
+  }
+
+  try {
+    const rawPayload = await deps.briefGenerator.generateBrief({
+      slug: input.slug,
+      description: input.description,
+      primaryLanguage: input.primaryLanguage,
+      topics: input.topics,
+      readmeExcerpt,
+    });
+    const validated = validateBriefPayload(rawPayload);
+    return {
+      ...validated,
+      generatedAt: context.capturedAt,
+    };
+  } catch (error) {
+    context.briefFailures.push({
+      slug: input.slug,
+      reason: toErrorMessage(error),
+    });
+    return input.existingBrief;
+  }
+}
+
 async function resolveRepositoryRecord(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
@@ -113,9 +182,22 @@ async function resolveRepositoryRecord(
   const totalStars = metadata?.totalStars ?? parsed.totalStars;
   const forks = metadata?.forks ?? parsed.forks;
 
-  if (!context.repositoryCache.has(docId)) {
+  let cached = context.repositoryCache.get(docId);
+  if (!cached) {
     const existing = await deps.store.getRepository(parsed.slug);
-    const repository: Repository = {
+    const license = metadata?.license ?? existing?.license ?? null;
+    const topics = metadata?.topics ?? existing?.topics ?? [];
+    const brief = await resolveBrief(deps, context, {
+      slug: parsed.slug,
+      owner: parsed.owner,
+      name: parsed.name,
+      description,
+      primaryLanguage,
+      topics,
+      existingBrief: existing?.brief ?? null,
+    });
+
+    cached = {
       slug: parsed.slug,
       owner: parsed.owner,
       name: parsed.name,
@@ -124,15 +206,16 @@ async function resolveRepositoryRecord(
       primaryLanguage,
       totalStars,
       forks,
-      license: metadata?.license ?? existing?.license ?? null,
-      topics: metadata?.topics ?? existing?.topics ?? [],
+      license,
+      topics,
+      brief,
       ...(existing?.periodAppearances
         ? { periodAppearances: existing.periodAppearances }
         : {}),
       updatedAt: context.capturedAt,
     };
 
-    context.repositoryCache.set(docId, repository);
+    context.repositoryCache.set(docId, cached);
     context.dirtyRepositoryIds.add(docId);
   }
 
@@ -145,6 +228,7 @@ async function resolveRepositoryRecord(
     totalStars,
     starsGained: parsed.starsGained,
     description,
+    briefOneLine: cached.brief?.oneLinePositioning ?? null,
   };
 }
 
@@ -251,12 +335,14 @@ export async function runSyncCycle(
   const failedBoards: BoardSyncFailure[] = [];
 
   const repositoryContext: CycleRepositoryContext = {
+    now,
     capturedAt,
     dateKey,
     fineSnapshotCutoffDateKey,
     metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
     repositoryCache: new Map<string, Repository>(),
     dirtyRepositoryIds: new Set<string>(),
+    briefFailures: [],
   };
 
   let currentConsecutiveFailures = 0;
@@ -299,6 +385,7 @@ export async function runSyncCycle(
     capturedAt,
     syncedBoards,
     failedBoards,
+    briefFailures: repositoryContext.briefFailures,
     exceededFailureThreshold,
   };
 }

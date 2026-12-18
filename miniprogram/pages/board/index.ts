@@ -24,6 +24,7 @@ type MovementTone = "new" | "up" | "down" | "flat" | "";
 interface DisplayRankEntry extends RankEntry {
   readonly totalStarsLabel: string;
   readonly starsGainedLabel: string;
+  readonly briefOneLineText: string;
   readonly movementTone: MovementTone;
   readonly movementLabel: string;
   readonly streakLabel: string;
@@ -132,10 +133,13 @@ function toDisplayEntries(
       entry,
       isColdStart,
     );
+    const briefOneLineText =
+      typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     return {
       ...entry,
       totalStarsLabel: formatStarCount(entry.totalStars),
       starsGainedLabel: formatGainCount(entry.starsGained),
+      briefOneLineText,
       movementTone,
       movementLabel,
       streakLabel: describeStreak(entry),

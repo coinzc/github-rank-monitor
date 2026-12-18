@@ -258,6 +258,32 @@
   font-family: var(--font-mono);
 }
 
+.brief-overview {
+  margin-bottom: 20rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 10rpx;
+  background-color: var(--bg-subtle);
+  line-height: 1.55;
+}
+
+.brief-label {
+  display: inline-block;
+  margin-right: 12rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 6rpx;
+  background-color: var(--accent-soft);
+  color: var(--accent-primary);
+  font-size: 20rpx;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.brief-text {
+  font-size: 26rpx;
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
 .repository-desc {
   display: block;
   font-size: 26rpx;

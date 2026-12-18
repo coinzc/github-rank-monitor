@@ -1,5 +1,7 @@
 import { createCloudBaseRankingStore } from "./adapters/cloudbase-ranking-store.js";
 import { createGitHubHttpDataSource } from "./adapters/github-http-data-source.js";
+import { createOpenAiCompatibleBriefGenerator } from "./adapters/openai-compatible-brief-generator.js";
+import type { BriefGenerator } from "./ports.js";
 import { runSyncCycle } from "./run-sync-cycle.js";
 
 function requireEnv(name: string): string {
@@ -8,6 +10,28 @@ function requireEnv(name: string): string {
     throw new Error(`Missing required environment variable: ${name}`);
   }
   return value;
+}
+
+function buildOptionalBriefGenerator(): BriefGenerator | undefined {
+  const baseUrl = process.env.LLM_BASE_URL?.trim();
+  const apiKey = process.env.LLM_API_KEY?.trim();
+  const model = process.env.LLM_MODEL?.trim();
+
+  if (!baseUrl && !apiKey && !model) {
+    console.warn(
+      "LLM_BASE_URL / LLM_API_KEY / LLM_MODEL not configured; skipping Chinese Brief generation.",
+    );
+    return undefined;
+  }
+
+  if (!baseUrl || !apiKey || !model) {
+    console.warn(
+      "Incomplete LLM configuration (require LLM_BASE_URL, LLM_API_KEY, LLM_MODEL); skipping Chinese Brief generation.",
+    );
+    return undefined;
+  }
+
+  return createOpenAiCompatibleBriefGenerator({ baseUrl, apiKey, model });
 }
 
 async function main(): Promise<void> {
@@ -21,18 +45,27 @@ async function main(): Promise<void> {
     token: process.env.GITHUB_TOKEN?.trim() || undefined,
   });
 
+  const briefGenerator = buildOptionalBriefGenerator();
+
   const result = await runSyncCycle({
     github,
     store,
+    briefGenerator,
     clock: { now: () => new Date() },
   });
 
   console.log(
-    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} failed) at ${result.capturedAt}`,
+    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips) at ${result.capturedAt}`,
   );
 
   for (const failure of result.failedBoards) {
     console.error(`Failed board ${failure.boardKey}: ${failure.reason}`);
+  }
+
+  for (const briefFailure of result.briefFailures) {
+    console.warn(
+      `Skipped Brief for ${briefFailure.slug}: ${briefFailure.reason}`,
+    );
   }
 
   if (result.exceededFailureThreshold) {

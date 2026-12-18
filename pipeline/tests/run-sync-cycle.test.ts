@@ -21,7 +21,10 @@ import {
   type Snapshot,
 } from "@github-rank-monitor/shared";
 import type {
+  BriefGenerationInput,
+  BriefGenerator,
   Clock,
+  GeneratedBriefPayload,
   GitHubDataSource,
   GitHubRepositoryMetadata,
   RankingStore,
@@ -146,6 +149,7 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
 function createStubGitHubDataSource(
   html: string,
   metadataBySlug: Record<string, GitHubRepositoryMetadata | null> = {},
+  readmeBySlug: Record<string, string | null> = {},
 ): GitHubDataSource {
   return {
     async fetchTrendingHtml(_board: Board) {
@@ -153,6 +157,14 @@ function createStubGitHubDataSource(
     },
     async fetchRepositoryMetadata(owner: string, name: string) {
       return metadataBySlug[`${owner}/${name}`] ?? null;
+    },
+    async fetchRepositoryReadmeExcerpt(
+      owner: string,
+      name: string,
+      maxChars: number,
+    ) {
+      const content = readmeBySlug[`${owner}/${name}`] ?? null;
+      return content ? content.slice(0, maxChars) : null;
     },
   };
 }
@@ -211,6 +223,7 @@ describe("runSyncCycle", () => {
           totalStars: 128500,
           starsGained: 1280,
           description: "The React Framework",
+          briefOneLine: null,
           rankDelta: null,
           isNewEntry: false,
           consecutiveDays: 1,
@@ -225,6 +238,7 @@ describe("runSyncCycle", () => {
           totalStars: 842,
           starsGained: 95,
           description: null,
+          briefOneLine: null,
           rankDelta: null,
           isNewEntry: false,
           consecutiveDays: 1,
@@ -239,6 +253,7 @@ describe("runSyncCycle", () => {
           totalStars: 340500,
           starsGained: 1200,
           description: "Awesome lists about all kinds of interesting topics",
+          briefOneLine: null,
           rankDelta: null,
           isNewEntry: false,
           consecutiveDays: 1,
@@ -259,6 +274,7 @@ describe("runSyncCycle", () => {
       forks: 27320,
       license: "MIT",
       topics: ["react", "nextjs"],
+      brief: null,
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
 
@@ -274,6 +290,7 @@ describe("runSyncCycle", () => {
       forks: 28100,
       license: null,
       topics: [],
+      brief: null,
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
   });
@@ -308,6 +325,9 @@ describe("runSyncCycle", () => {
         if (`${owner}/${name}` === "vercel/next.js") {
           throw new Error("GitHub REST 502 Bad Gateway");
         }
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
         return null;
       },
     };
@@ -518,6 +538,9 @@ describe("runSyncCycle", () => {
         }
         return null;
       },
+      async fetchRepositoryReadmeExcerpt() {
+        return null;
+      },
     };
 
     const boards: readonly Board[] = [
@@ -567,6 +590,9 @@ describe("runSyncCycle", () => {
         return html;
       },
       async fetchRepositoryMetadata() {
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
         return null;
       },
     };
@@ -626,6 +652,9 @@ describe("runSyncCycle", () => {
       async fetchRepositoryMetadata() {
         return null;
       },
+      async fetchRepositoryReadmeExcerpt() {
+        return null;
+      },
     };
 
     const result = await runSyncCycle(
@@ -680,6 +709,9 @@ describe("runSyncCycle", () => {
         return validHtml;
       },
       async fetchRepositoryMetadata() {
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
         return null;
       },
     };
@@ -977,5 +1009,203 @@ describe("runSyncCycle", () => {
     );
     expect(preservedArchive?.isDailyArchive).toBe(true);
     expect(preservedArchive?.capturedAt).toBe("2026-12-10T15:55:00.000Z");
+  });
+
+  test("generates structured Chinese Brief from README excerpt, caches for 30 days across Boards, and refreshes after 30 days", async () => {
+    const dailyAllHtml = loadFixture("trending-daily-all.html");
+    const weeklyPythonHtml = loadFixture("trending-weekly-python.html");
+    const store = createInMemoryRankingStore();
+
+    const readmeCalls: { slug: string; maxChars: number }[] = [];
+    const briefCalls: BriefGenerationInput[] = [];
+    let briefVersion = 1;
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        return board.period === "daily" ? dailyAllHtml : weeklyPythonHtml;
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt(owner, name, maxChars) {
+        const slug = `${owner}/${name}`;
+        readmeCalls.push({ slug, maxChars });
+        return `# ${slug}\nDetailed README content for ${slug}`;
+      },
+    };
+
+    const briefGenerator: BriefGenerator = {
+      async generateBrief(input) {
+        briefCalls.push(input);
+        return {
+          oneLinePositioning: `${input.slug} 中文定位 v${briefVersion}`,
+          coreHighlights: ["高性能核心架构", "开箱即用的开发体验"],
+          typicalUseCases: ["生产级工程实践"],
+          technologyTags: ["TypeScript", "开源工具"],
+        };
+      },
+    };
+
+    const boards: readonly Board[] = [
+      { period: "daily", languageScope: "all" },
+      { period: "weekly", languageScope: "python" },
+    ];
+
+    // Day 0: generates Brief once per unique Repository (4 unique repos across 2 boards)
+    await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator,
+        clock: createFixedClock("2026-11-01T12:00:00.000Z"),
+      },
+      { boards },
+    );
+
+    expect(briefCalls).toHaveLength(4);
+    expect(readmeCalls.every((call) => call.maxChars === 4000)).toBe(true);
+    expect(
+      briefCalls.find((call) => call.slug === "astral-sh/ruff")?.readmeExcerpt,
+    ).toContain("Detailed README content for astral-sh/ruff");
+
+    const ruffRepository = await store.getRepository("astral-sh/ruff");
+    expect(ruffRepository?.brief).toEqual({
+      oneLinePositioning: "astral-sh/ruff 中文定位 v1",
+      coreHighlights: ["高性能核心架构", "开箱即用的开发体验"],
+      typicalUseCases: ["生产级工程实践"],
+      technologyTags: ["TypeScript", "开源工具"],
+      generatedAt: "2026-11-01T12:00:00.000Z",
+    });
+    expect(
+      store.inspectBoardLatest("daily:all")?.entries[1]?.briefOneLine,
+    ).toBe("astral-sh/ruff 中文定位 v1");
+    expect(
+      store.inspectBoardLatest("weekly:python")?.entries[0]?.briefOneLine,
+    ).toBe("astral-sh/ruff 中文定位 v1");
+
+    // Day 29 (< 30 days): reuses cached Briefs with zero README fetches or LLM calls
+    briefVersion = 2;
+    await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator,
+        clock: createFixedClock("2026-11-30T11:59:59.000Z"),
+      },
+      { boards },
+    );
+
+    expect(briefCalls).toHaveLength(4);
+    expect(readmeCalls).toHaveLength(4);
+    expect(
+      store.inspectBoardLatest("daily:all")?.entries[1]?.briefOneLine,
+    ).toBe("astral-sh/ruff 中文定位 v1");
+
+    // Day 30 (>= 30 days): expired Briefs refresh automatically
+    await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator,
+        clock: createFixedClock("2026-12-01T12:00:00.000Z"),
+      },
+      { boards },
+    );
+
+    expect(briefCalls).toHaveLength(8);
+    expect(
+      store.inspectBoardLatest("daily:all")?.entries[1]?.briefOneLine,
+    ).toBe("astral-sh/ruff 中文定位 v2");
+    expect(
+      (await store.getRepository("astral-sh/ruff"))?.brief?.generatedAt,
+    ).toBe("2026-12-01T12:00:00.000Z");
+  });
+
+  test("falls back non-blockingly on LLM timeouts and malformed payloads and backfills missing Briefs on next cycle", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+    const github = createStubGitHubDataSource(html);
+
+    const flakyBriefGenerator: BriefGenerator = {
+      async generateBrief(input) {
+        if (input.slug === "vercel/next.js") {
+          throw new Error("LLM request timed out");
+        }
+        if (input.slug === "astral-sh/ruff") {
+          // Malformed payload: only 1 highlight (requires 2-4)
+          return {
+            oneLinePositioning: "不合法条目",
+            coreHighlights: ["只有一条亮点"],
+            typicalUseCases: ["通用"],
+            technologyTags: ["Rust"],
+          };
+        }
+        return {
+          oneLinePositioning: "精选开源清单聚合仓库",
+          coreHighlights: ["覆盖主流技术方向", "社区持续维护更新"],
+          typicalUseCases: ["按主题发现高质量开源项目"],
+          technologyTags: ["Awesome", "资源导航"],
+        };
+      },
+    };
+
+    const firstResult = await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator: flakyBriefGenerator,
+        clock: createFixedClock("2026-12-18T10:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(firstResult.failedBoards).toEqual([]);
+    expect(firstResult.exceededFailureThreshold).toBe(false);
+    expect(firstResult.briefFailures).toHaveLength(2);
+
+    const firstBoard = store.inspectBoardLatest("daily:all");
+    expect(firstBoard?.entries[0]?.briefOneLine).toBeNull();
+    expect(firstBoard?.entries[0]?.description).toBe(
+      "The React Framework for the Web",
+    );
+    expect(firstBoard?.entries[1]?.briefOneLine).toBeNull();
+    expect(firstBoard?.entries[2]?.briefOneLine).toBe("精选开源清单聚合仓库");
+    expect((await store.getRepository("vercel/next.js"))?.brief).toBeNull();
+    expect((await store.getRepository("astral-sh/ruff"))?.brief).toBeNull();
+
+    // Next cycle: LLM recovers; only the 2 missing Briefs are generated (awesome stays cached)
+    const backfilledSlugs: string[] = [];
+    const healthyBriefGenerator: BriefGenerator = {
+      async generateBrief(input): Promise<GeneratedBriefPayload> {
+        backfilledSlugs.push(input.slug);
+        return {
+          oneLinePositioning: `${input.slug} 补齐中文定位`,
+          coreHighlights: ["亮点一", "亮点二"],
+          typicalUseCases: ["场景一"],
+          technologyTags: ["开源"],
+        };
+      },
+    };
+
+    const secondResult = await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator: healthyBriefGenerator,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(secondResult.briefFailures).toEqual([]);
+    expect(backfilledSlugs).toEqual(["vercel/next.js", "astral-sh/ruff"]);
+    const secondBoard = store.inspectBoardLatest("daily:all");
+    expect(secondBoard?.entries[0]?.briefOneLine).toBe(
+      "vercel/next.js 补齐中文定位",
+    );
+    expect(secondBoard?.entries[1]?.briefOneLine).toBe(
+      "astral-sh/ruff 补齐中文定位",
+    );
+    expect(secondBoard?.entries[2]?.briefOneLine).toBe("精选开源清单聚合仓库");
   });
 });

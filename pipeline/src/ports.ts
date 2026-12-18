@@ -24,6 +24,30 @@ export interface GitHubDataSource {
     owner: string,
     name: string,
   ): Promise<GitHubRepositoryMetadata | null>;
+  fetchRepositoryReadmeExcerpt(
+    owner: string,
+    name: string,
+    maxChars: number,
+  ): Promise<string | null>;
+}
+
+export interface BriefGenerationInput {
+  readonly slug: RepositorySlug;
+  readonly description: string | null;
+  readonly primaryLanguage: string | null;
+  readonly topics: readonly string[];
+  readonly readmeExcerpt: string | null;
+}
+
+export interface GeneratedBriefPayload {
+  readonly oneLinePositioning: string;
+  readonly coreHighlights: readonly string[];
+  readonly typicalUseCases: readonly string[];
+  readonly technologyTags: readonly string[];
+}
+
+export interface BriefGenerator {
+  generateBrief(input: BriefGenerationInput): Promise<GeneratedBriefPayload>;
 }
 
 export interface RankingStore {

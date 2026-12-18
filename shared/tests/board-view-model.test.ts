@@ -16,6 +16,7 @@ function makeRankEntry(overrides: Partial<RankEntry> = {}): RankEntry {
     totalStars: 120000,
     starsGained: 500,
     description: "The React Framework",
+    briefOneLine: null,
     rankDelta: 0,
     isNewEntry: false,
     consecutiveDays: 2,

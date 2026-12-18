@@ -108,7 +108,11 @@
         </view>
       </view>
 
-      <text class="repository-desc" wx:if="{{item.description}}">{{item.description}}</text>
+      <view class="brief-overview" wx:if="{{item.briefOneLineText}}">
+        <text class="brief-label">项目速览</text>
+        <text class="brief-text">{{item.briefOneLineText}}</text>
+      </view>
+      <text class="repository-desc" wx:elif="{{item.description}}">{{item.description}}</text>
       <text class="repository-desc repository-desc--muted" wx:else>暂无仓库简介</text>
 
       <view class="entry-meta">
