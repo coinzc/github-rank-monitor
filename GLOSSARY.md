@@ -1,0 +1,53 @@
+# GitHub Rank Monitor
+
+Tracks GitHub Trending repository rankings over time, capturing historical movements, Chinese summaries, and personal reading state for WeChat Mini Program readers.
+
+## Language
+
+### Ranking Data
+
+**Repository**:
+A public GitHub repository tracked by the product, uniquely identified by its `owner/name` slug.
+_Avoid_: Project, repo, item
+
+**Period**:
+The time window of a **Board**: daily, weekly, or monthly.
+_Avoid_: Range, timeframe, interval, span
+
+**Language Scope**:
+The programming language filter of a **Board**, either all languages or one of the curated mainstream languages tracked by the product.
+_Avoid_: Tag, category, stack
+
+**Board**:
+A GitHub Trending repository ranking uniquely defined by a **Period** and a **Language Scope**.
+_Avoid_: Leaderboard, chart, list, feed
+
+**Snapshot**:
+A point-in-time capture of a **Board**, holding its ordered **Rank Entry** records at collection time.
+_Avoid_: Crawl, scrape, batch, version
+
+**Baseline Snapshot**:
+The anchor **Snapshot** used to compute rank movement and new-entry status for a **Board** (the previous UTC+8 day's final snapshot for daily, previous week's for weekly, previous month's for monthly; absent during Day-1 cold start).
+_Avoid_: Previous snapshot, diff target, reference run
+
+**Rank Entry**:
+A single **Repository**'s placement within a **Snapshot**, recording its rank, movement relative to the **Baseline Snapshot**, new-entry status, streak (consecutive days on a daily **Board**, or cumulative appearances on weekly/monthly **Board**s), and stars gained during the **Period**.
+_Avoid_: Row, card, ranking item, record
+
+**Brief**:
+A concise Chinese overview of a **Repository** covering its one-line positioning, core highlights, typical use cases, and technology tags, refreshed on a 30-day freshness window.
+_Avoid_: Summary, translation, AI text, intro
+
+### Reader State
+
+**Reader**:
+A WeChat Mini Program user whose pinned **Language Scope** preferences, **Bookmark** list, and **Read Marker** history persist across sessions.
+_Avoid_: Account, member, visitor
+
+**Bookmark**:
+A **Repository** explicitly saved by a **Reader** for later reference.
+_Avoid_: Star, favorite, like
+
+**Read Marker**:
+A record created when a **Reader** inspects or explicitly dismisses a **Repository**, storing the last-read timestamp; a **Repository** re-surfaces as unread if it enters a **Board** as a new entry more than 7 days after being read.
+_Avoid_: Viewed flag, seen status

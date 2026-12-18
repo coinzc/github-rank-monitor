@@ -1,0 +1,10 @@
+node_modules/
+dist/
+miniprogram/miniprogram_npm/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
