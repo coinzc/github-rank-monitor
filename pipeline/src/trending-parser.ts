@@ -1,9 +1,12 @@
 import * as cheerio from "cheerio";
-import { normalizeRepositorySlug } from "@github-rank-monitor/shared";
+import {
+  normalizeRepositorySlug,
+  type RepositorySlug,
+} from "@github-rank-monitor/shared";
 
 export interface ParsedTrendingEntry {
   readonly rank: number;
-  readonly slug: string;
+  readonly slug: RepositorySlug;
   readonly owner: string;
   readonly name: string;
   readonly description: string | null;
@@ -40,13 +43,31 @@ function normalizeText(raw: string): string | null {
   return collapsed.length > 0 ? collapsed : null;
 }
 
+function findAnchorTextByExactPath(
+  $: cheerio.CheerioAPI,
+  container: cheerio.Cheerio<any>,
+  expectedPath: string,
+): string {
+  const target = expectedPath.toLowerCase();
+  let matched = "";
+  container.find("a[href]").each((_index, link) => {
+    const href = $(link).attr("href")?.trim().toLowerCase();
+    if (href === target) {
+      matched = $(link).text();
+      return false;
+    }
+    return undefined;
+  });
+  return matched;
+}
+
 export function parseTrendingHtml(html: string): ParsedTrendingEntry[] {
   const $ = cheerio.load(html);
   const entries: ParsedTrendingEntry[] = [];
 
   $("article.Box-row").each((_index, element) => {
-    const row = $(element);
-    const href = row.find("h2 a").first().attr("href")?.trim();
+    const entryNode = $(element);
+    const href = entryNode.find("h2 a").first().attr("href")?.trim();
     if (!href) {
       return;
     }
@@ -61,14 +82,22 @@ export function parseTrendingHtml(html: string): ParsedTrendingEntry[] {
       return;
     }
 
-    const description = normalizeText(row.find("p").first().text());
+    const description = normalizeText(entryNode.find("p").first().text());
     const primaryLanguage = normalizeText(
-      row.find('[itemprop="programmingLanguage"]').first().text(),
+      entryNode.find('[itemprop="programmingLanguage"]').first().text(),
     );
 
-    const totalStarsText = row.find('a[href$="/stargazers"]').first().text();
-    const forksText = row.find('a[href$="/forks"]').first().text();
-    const starsGainedText = row.find("span.float-sm-right").first().text();
+    const totalStarsText = findAnchorTextByExactPath(
+      $,
+      entryNode,
+      `/${owner}/${name}/stargazers`,
+    );
+    const forksText = findAnchorTextByExactPath(
+      $,
+      entryNode,
+      `/${owner}/${name}/forks`,
+    );
+    const starsGainedText = entryNode.find("span.float-sm-right").first().text();
 
     entries.push({
       rank: entries.length + 1,

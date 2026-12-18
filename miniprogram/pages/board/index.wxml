@@ -23,19 +23,19 @@
   </view>
 
   <view class="entry-list" wx:else>
-    <view class="entry-card" wx:for="{{entries}}" wx:key="slug">
+    <view class="rank-entry" wx:for="{{entries}}" wx:key="slug">
       <view class="entry-top">
         <view class="rank-badge {{item.rank <= 3 ? 'rank-badge--top' : ''}}">
           {{item.rank}}
         </view>
-        <view class="repo-identity">
-          <text class="repo-owner">{{item.owner}}/</text>
-          <text class="repo-name">{{item.name}}</text>
+        <view class="repository-identity">
+          <text class="repository-owner">{{item.owner}}/</text>
+          <text class="repository-name">{{item.name}}</text>
         </view>
       </view>
 
-      <text class="repo-desc" wx:if="{{item.description}}">{{item.description}}</text>
-      <text class="repo-desc repo-desc--muted" wx:else>暂无仓库简介</text>
+      <text class="repository-desc" wx:if="{{item.description}}">{{item.description}}</text>
+      <text class="repository-desc repository-desc--muted" wx:else>暂无仓库简介</text>
 
       <view class="entry-meta">
         <view class="meta-left">

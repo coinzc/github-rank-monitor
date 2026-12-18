@@ -1,8 +1,10 @@
 import cloudbase from "@cloudbase/node-sdk";
-import type {
-  BoardKey,
-  BoardLatest,
-  Repository,
+import {
+  COLLECTIONS,
+  repositoryDocId,
+  type BoardLatest,
+  type Repository,
+  type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import type { RankingStore } from "../ports.js";
 
@@ -10,15 +12,6 @@ export interface CloudBaseStoreConfig {
   readonly envId: string;
   readonly secretId: string;
   readonly secretKey: string;
-}
-
-const COLLECTIONS = {
-  BOARD_LATEST: "board_latest",
-  REPOSITORIES: "repositories",
-} as const;
-
-function repositoryDocId(slug: string): string {
-  return slug.toLowerCase().replace("/", "__");
 }
 
 function stripDocId<T extends object>(doc: T & { _id?: unknown }): T {
@@ -44,16 +37,6 @@ export function createCloudBaseRankingStore(
         .set(boardLatest);
     },
 
-    async getBoardLatest(boardKey: BoardKey): Promise<BoardLatest | null> {
-      const result = await db
-        .collection(COLLECTIONS.BOARD_LATEST)
-        .where({ _id: boardKey })
-        .limit(1)
-        .get();
-      const doc = result.data[0] as (BoardLatest & { _id?: unknown }) | undefined;
-      return doc ? stripDocId(doc) : null;
-    },
-
     async upsertRepository(repository: Repository): Promise<void> {
       await db
         .collection(COLLECTIONS.REPOSITORIES)
@@ -61,13 +44,15 @@ export function createCloudBaseRankingStore(
         .set(repository);
     },
 
-    async getRepository(slug: string): Promise<Repository | null> {
+    async getRepository(slug: RepositorySlug): Promise<Repository | null> {
       const result = await db
         .collection(COLLECTIONS.REPOSITORIES)
         .where({ _id: repositoryDocId(slug) })
         .limit(1)
         .get();
-      const doc = result.data[0] as (Repository & { _id?: unknown }) | undefined;
+      const doc = result.data[0] as
+        | (Repository & { _id?: unknown })
+        | undefined;
       return doc ? stripDocId(doc) : null;
     },
   };

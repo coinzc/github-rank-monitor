@@ -47,7 +47,7 @@
   gap: 20rpx;
 }
 
-.entry-card {
+.rank-entry {
   background-color: var(--bg-card);
   border: 1rpx solid var(--border-subtle);
   border-radius: 16rpx;
@@ -82,26 +82,26 @@
   color: var(--rank-top-text);
 }
 
-.repo-identity {
+.repository-identity {
   flex: 1;
   word-break: break-all;
   line-height: 1.4;
 }
 
-.repo-owner {
+.repository-owner {
   font-size: 28rpx;
   color: var(--text-secondary);
   font-family: var(--font-mono);
 }
 
-.repo-name {
+.repository-name {
   font-size: 30rpx;
   font-weight: 700;
   color: var(--accent-primary);
   font-family: var(--font-mono);
 }
 
-.repo-desc {
+.repository-desc {
   display: block;
   font-size: 26rpx;
   color: var(--text-secondary);
@@ -109,7 +109,7 @@
   line-height: 1.55;
 }
 
-.repo-desc--muted {
+.repository-desc--muted {
   color: var(--text-muted);
 }
 

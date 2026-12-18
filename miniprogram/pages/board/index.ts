@@ -19,6 +19,12 @@ interface BoardPageData {
   errorMessage: string;
 }
 
+interface BoardPageCustom {
+  requestSequence: number;
+  loadBoard(isRefresh?: boolean): Promise<void>;
+  onRetry(): void;
+}
+
 function formatStarCount(count: number): string {
   if (count >= 1000) {
     return `${(count / 1000).toFixed(1)}k`;
@@ -48,7 +54,9 @@ function toDisplayEntries(boardLatest: BoardLatest): DisplayRankEntry[] {
   }));
 }
 
-Page<BoardPageData, { loadBoard(isRefresh?: boolean): Promise<void>; onRetry(): void }>({
+Page<BoardPageData, BoardPageCustom>({
+  requestSequence: 0,
+
   data: {
     status: "loading",
     entries: [],
@@ -69,17 +77,25 @@ Page<BoardPageData, { loadBoard(isRefresh?: boolean): Promise<void>; onRetry(): 
   },
 
   async loadBoard(isRefresh = false) {
+    const requestId = ++this.requestSequence;
+
     if (!isRefresh) {
       this.setData({ status: "loading", errorMessage: "" });
     }
 
     try {
       const boardLatest = await fetchBoardLatest(DAILY_ALL_BOARD);
+      if (requestId !== this.requestSequence) {
+        return;
+      }
+
       if (!boardLatest || boardLatest.entries.length === 0) {
         this.setData({
           status: "empty",
           entries: [],
-          updatedLabel: boardLatest ? formatCapturedAtUtc8(boardLatest.capturedAt) : "",
+          updatedLabel: boardLatest
+            ? formatCapturedAtUtc8(boardLatest.capturedAt)
+            : "",
         });
         return;
       }
@@ -90,9 +106,22 @@ Page<BoardPageData, { loadBoard(isRefresh?: boolean): Promise<void>; onRetry(): 
         updatedLabel: formatCapturedAtUtc8(boardLatest.capturedAt),
       });
     } catch (error) {
+      if (requestId !== this.requestSequence) {
+        return;
+      }
+
       console.error("Failed to load daily all-languages board:", error);
+      if (isRefresh && this.data.entries.length > 0) {
+        wx.showToast({
+          title: "刷新失败，请稍后重试",
+          icon: "none",
+        });
+        return;
+      }
+
       this.setData({
         status: "error",
+        updatedLabel: "",
         errorMessage: "榜单加载失败，请下拉或点击重试",
       });
     } finally {

@@ -17,14 +17,13 @@ export interface SyncCycleDeps {
 
 export async function runSyncCycle(deps: SyncCycleDeps): Promise<BoardLatest> {
   const board = DAILY_ALL_BOARD;
+  const boardKey = makeBoardKey(board);
   const capturedAt = deps.clock.now().toISOString();
   const html = await deps.github.fetchTrendingHtml(board);
   const parsedEntries = parseTrendingHtml(html);
 
   if (parsedEntries.length === 0) {
-    throw new Error(
-      `Parsed no rank entries for board ${makeBoardKey(board.period, board.languageScope)}`,
-    );
+    throw new Error(`Parsed no rank entries for board ${boardKey}`);
   }
 
   const rankEntries: RankEntry[] = [];
@@ -39,6 +38,9 @@ export async function runSyncCycle(deps: SyncCycleDeps): Promise<BoardLatest> {
     } catch {
       metadata = null;
     }
+
+    const existing =
+      metadata === null ? await deps.store.getRepository(parsed.slug) : null;
 
     const description = metadata ? metadata.description : parsed.description;
     const primaryLanguage =
@@ -55,8 +57,8 @@ export async function runSyncCycle(deps: SyncCycleDeps): Promise<BoardLatest> {
       primaryLanguage,
       totalStars,
       forks,
-      license: metadata?.license ?? null,
-      topics: metadata?.topics ?? [],
+      license: metadata?.license ?? existing?.license ?? null,
+      topics: metadata?.topics ?? existing?.topics ?? [],
       updatedAt: capturedAt,
     };
 
@@ -75,7 +77,7 @@ export async function runSyncCycle(deps: SyncCycleDeps): Promise<BoardLatest> {
   }
 
   const boardLatest: BoardLatest = {
-    boardKey: makeBoardKey(board.period, board.languageScope),
+    boardKey,
     period: board.period,
     languageScope: board.languageScope,
     capturedAt,

@@ -4,13 +4,20 @@ export type LanguageScope = "all" | (string & {});
 
 export type BoardKey = `${Period}:${LanguageScope}`;
 
+export type RepositorySlug = `${string}/${string}`;
+
+export const COLLECTIONS = {
+  BOARD_LATEST: "board_latest",
+  REPOSITORIES: "repositories",
+} as const;
+
 export interface Board {
   readonly period: Period;
   readonly languageScope: LanguageScope;
 }
 
 export interface Repository {
-  readonly slug: string;
+  readonly slug: RepositorySlug;
   readonly owner: string;
   readonly name: string;
   readonly url: string;
@@ -25,7 +32,7 @@ export interface Repository {
 
 export interface RankEntry {
   readonly rank: number;
-  readonly slug: string;
+  readonly slug: RepositorySlug;
   readonly owner: string;
   readonly name: string;
   readonly primaryLanguage: string | null;
@@ -47,17 +54,21 @@ export const DAILY_ALL_BOARD: Board = {
   languageScope: "all",
 };
 
-export function makeBoardKey(
-  period: Period,
-  languageScope: LanguageScope,
-): BoardKey {
-  return `${period}:${languageScope}`;
+export function makeBoardKey(board: Board): BoardKey {
+  return `${board.period}:${board.languageScope}`;
 }
 
-export function normalizeRepositorySlug(owner: string, name: string): string {
+export function normalizeRepositorySlug(
+  owner: string,
+  name: string,
+): RepositorySlug {
   return `${owner.trim()}/${name.trim()}`;
 }
 
-export function repositoryUrlFromSlug(slug: string): string {
+export function repositoryDocId(slug: RepositorySlug): string {
+  return slug.toLowerCase().replace("/", "__");
+}
+
+export function repositoryUrlFromSlug(slug: RepositorySlug): string {
   return `https://github.com/${slug}`;
 }

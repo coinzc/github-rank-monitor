@@ -1,8 +1,8 @@
 import type {
   Board,
-  BoardKey,
   BoardLatest,
   Repository,
+  RepositorySlug,
 } from "@github-rank-monitor/shared";
 
 export interface GitHubRepositoryMetadata {
@@ -24,9 +24,8 @@ export interface GitHubDataSource {
 
 export interface RankingStore {
   saveBoardLatest(boardLatest: BoardLatest): Promise<void>;
-  getBoardLatest(boardKey: BoardKey): Promise<BoardLatest | null>;
   upsertRepository(repository: Repository): Promise<void>;
-  getRepository(slug: string): Promise<Repository | null>;
+  getRepository(slug: RepositorySlug): Promise<Repository | null>;
 }
 
 export interface Clock {

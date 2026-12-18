@@ -9,7 +9,7 @@ export interface GitHubHttpOptions {
   readonly timeoutMs?: number;
 }
 
-interface GitHubRepoApiPayload {
+interface GitHubRepositoryApiPayload {
   description?: string | null;
   language?: string | null;
   stargazers_count?: number;
@@ -27,7 +27,7 @@ function buildTrendingUrl(board: Board): string {
 }
 
 function normalizeLicense(
-  license: GitHubRepoApiPayload["license"],
+  license: GitHubRepositoryApiPayload["license"],
 ): string | null {
   if (!license) {
     return null;
@@ -91,7 +91,7 @@ export function createGitHubHttpDataSource(
         );
       }
 
-      const payload = (await response.json()) as GitHubRepoApiPayload;
+      const payload = (await response.json()) as GitHubRepositoryApiPayload;
       return {
         description: payload.description?.trim() || null,
         primaryLanguage: payload.language ?? null,
