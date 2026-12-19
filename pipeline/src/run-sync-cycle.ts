@@ -43,8 +43,21 @@ export interface SyncCycleDeps {
   readonly briefGenerator?: BriefGenerator;
 }
 
+export interface BoardProgressEvent {
+  readonly completedCount: number;
+  readonly totalCount: number;
+  readonly boardKey: BoardKey;
+  readonly status: "synced" | "failed";
+  readonly entryCount: number;
+  readonly briefCount: number;
+  readonly reason?: string;
+}
+
 export interface SyncCycleOptions {
   readonly boards?: readonly Board[];
+  readonly repositoryConcurrency?: number;
+  readonly maxBriefGenerationsPerCycle?: number;
+  readonly onBoardProgress?: (event: BoardProgressEvent) => void;
 }
 
 export interface BoardSyncFailure {
@@ -78,12 +91,14 @@ interface CycleRepositoryContext {
   readonly capturedAt: string;
   readonly dateKey: DateKey;
   readonly fineSnapshotCutoffDateKey: DateKey;
+  readonly repositoryConcurrency: number;
+  readonly maxBriefGenerationsPerCycle: number | null;
   readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
   readonly repositoryCache: Map<string, Repository>;
-  readonly dirtyRepositoryIds: Set<string>;
   readonly bestDailyRankByDocId: Map<string, number>;
   readonly bestFallbackRankByDocId: Map<string, number>;
   readonly briefFailures: BriefGenerationFailure[];
+  nonHomepageBriefGenerations: number;
   consecutiveBriefFailures: number;
 }
 
@@ -92,6 +107,30 @@ interface ResolveBriefContext {
   readonly owner: string;
   readonly name: string;
   readonly existingBrief: Brief | null;
+  readonly isHomepageBoard: boolean;
+}
+
+async function mapWithConcurrency<TInput, TOutput>(
+  items: readonly TInput[],
+  concurrency: number,
+  worker: (value: TInput, index: number) => Promise<TOutput>,
+): Promise<TOutput[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const limit = Math.max(1, Math.min(Math.floor(concurrency), items.length));
+  const results = new Array<TOutput>(items.length);
+  let nextIndex = 0;
+
+  async function runWorker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex++;
+      results[currentIndex] = await worker(items[currentIndex]!, currentIndex);
+    }
+  }
+
+  await Promise.all(Array.from({ length: limit }, () => runWorker()));
+  return results;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -144,6 +183,17 @@ async function resolveBrief(
     return input.existingBrief;
   }
 
+  if (
+    !input.isHomepageBoard &&
+    context.maxBriefGenerationsPerCycle !== null &&
+    context.nonHomepageBriefGenerations >= context.maxBriefGenerationsPerCycle
+  ) {
+    return input.existingBrief;
+  }
+  if (!input.isHomepageBoard) {
+    context.nonHomepageBriefGenerations += 1;
+  }
+
   let readmeExcerpt: string | null;
   try {
     readmeExcerpt = await deps.github.fetchRepositoryReadmeExcerpt(
@@ -184,6 +234,7 @@ async function resolveRepositoryRecord(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
   parsed: ParsedTrendingEntry,
+  isHomepageBoard: boolean,
 ): Promise<BaseRankEntry> {
   const docId = repositoryDocId(parsed.slug);
   const metadata = await resolveRepositoryMetadata(
@@ -214,6 +265,7 @@ async function resolveRepositoryRecord(
       owner: parsed.owner,
       name: parsed.name,
       existingBrief: existing?.brief ?? null,
+      isHomepageBoard,
     });
 
     cached = {
@@ -239,6 +291,23 @@ async function resolveRepositoryRecord(
     };
 
     context.repositoryCache.set(docId, cached);
+  } else if (isHomepageBoard && !isBriefFresh(cached.brief, context.now)) {
+    const brief = await resolveBrief(deps, context, {
+      promptBase: {
+        slug: parsed.slug,
+        description: cached.description,
+        primaryLanguage: cached.primaryLanguage,
+        topics: cached.topics,
+      },
+      owner: parsed.owner,
+      name: parsed.name,
+      existingBrief: cached.brief,
+      isHomepageBoard: true,
+    });
+    if (brief !== cached.brief) {
+      cached = { ...cached, brief };
+      context.repositoryCache.set(docId, cached);
+    }
   }
 
   return {
@@ -254,12 +323,66 @@ async function resolveRepositoryRecord(
   };
 }
 
+async function flushRepositoriesForBoard(
+  deps: SyncCycleDeps,
+  context: CycleRepositoryContext,
+  docIds: readonly string[],
+): Promise<void> {
+  const uniqueDocIds = Array.from(new Set(docIds));
+  await mapWithConcurrency(
+    uniqueDocIds,
+    context.repositoryConcurrency,
+    async (docId) => {
+      const repository = context.repositoryCache.get(docId);
+      if (!repository) {
+        return;
+      }
+
+      const dailyRank = context.bestDailyRankByDocId.get(docId);
+      const fallbackRank = context.bestFallbackRankByDocId.get(docId);
+      const bestRank = dailyRank ?? fallbackRank;
+      const isDailyRank = dailyRank !== undefined;
+
+      const searchIndex = buildRepositorySearchIndex({
+        slug: repository.slug,
+        primaryLanguage: repository.primaryLanguage,
+        description: repository.description,
+        topics: repository.topics,
+        brief: repository.brief,
+      });
+
+      const finalized: Repository = {
+        ...repository,
+        ...searchIndex,
+        ...(bestRank !== undefined
+          ? {
+              trajectory: upsertTrajectoryPoint(
+                repository.trajectory,
+                {
+                  dateKey: context.dateKey,
+                  bestRank,
+                  totalStars: repository.totalStars,
+                  ...(isDailyRank ? {} : { isDailyRank: false }),
+                },
+                context.dateKey,
+              ),
+            }
+          : {}),
+      };
+
+      context.repositoryCache.set(docId, finalized);
+      await deps.store.upsertRepository(finalized);
+    },
+  );
+}
+
 async function syncSingleBoard(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
   board: Board,
 ): Promise<BoardLatest> {
   const boardKey = makeBoardKey(board);
+  const isHomepageBoard = boardKey === "daily:all";
   const html = await deps.github.fetchTrendingHtml(board);
   const parsedEntries = parseTrendingHtml(html);
 
@@ -267,10 +390,11 @@ async function syncSingleBoard(
     throw new Error(`Parsed no rank entries for board ${boardKey}`);
   }
 
-  const baseEntries: BaseRankEntry[] = [];
-  for (const parsed of parsedEntries) {
-    baseEntries.push(await resolveRepositoryRecord(deps, context, parsed));
-  }
+  const baseEntries = await mapWithConcurrency(
+    parsedEntries,
+    context.repositoryConcurrency,
+    (parsed) => resolveRepositoryRecord(deps, context, parsed, isHomepageBoard),
+  );
 
   const baselineRange = getBaselineDateRange(board.period, context.dateKey);
   const baselineSnapshot = await deps.store.getLatestDailyArchiveInRange(
@@ -329,6 +453,7 @@ async function syncSingleBoard(
       ? context.bestDailyRankByDocId
       : context.bestFallbackRankByDocId;
 
+  const touchedDocIds: string[] = [];
   for (const entry of baseEntries) {
     const docId = repositoryDocId(entry.slug);
     const prevRank = rankMap.get(docId);
@@ -358,8 +483,10 @@ async function syncSingleBoard(
           }
         : {}),
     });
-    context.dirtyRepositoryIds.add(docId);
+    touchedDocIds.push(docId);
   }
+
+  await flushRepositoriesForBoard(deps, context, touchedDocIds);
 
   return boardLatest;
 }
@@ -394,76 +521,63 @@ export async function runSyncCycle(
     capturedAt,
     dateKey,
     fineSnapshotCutoffDateKey,
+    repositoryConcurrency: Math.max(1, options.repositoryConcurrency ?? 1),
+    maxBriefGenerationsPerCycle:
+      options.maxBriefGenerationsPerCycle !== undefined &&
+      options.maxBriefGenerationsPerCycle >= 0
+        ? options.maxBriefGenerationsPerCycle
+        : null,
     metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
     repositoryCache: new Map<string, Repository>(),
-    dirtyRepositoryIds: new Set<string>(),
     bestDailyRankByDocId: new Map<string, number>(),
     bestFallbackRankByDocId: new Map<string, number>(),
     briefFailures: [],
+    nonHomepageBriefGenerations: 0,
     consecutiveBriefFailures: 0,
   };
 
   let currentConsecutiveFailures = 0;
   let peakConsecutiveFailures = 0;
 
-  for (const board of boards) {
+  for (let index = 0; index < boards.length; index += 1) {
+    const board = boards[index]!;
+    const boardKey = makeBoardKey(board);
     try {
       const boardLatest = await syncSingleBoard(deps, repositoryContext, board);
       syncedBoards.push(boardLatest);
       currentConsecutiveFailures = 0;
+      options.onBoardProgress?.({
+        completedCount: index + 1,
+        totalCount: boards.length,
+        boardKey,
+        status: "synced",
+        entryCount: boardLatest.entries.length,
+        briefCount: boardLatest.entries.filter((entry) =>
+          Boolean(entry.briefOneLine),
+        ).length,
+      });
     } catch (error) {
+      const reason = toErrorMessage(error);
       failedBoards.push({
-        boardKey: makeBoardKey(board),
+        boardKey,
         period: board.period,
         languageScope: board.languageScope,
-        reason: toErrorMessage(error),
+        reason,
       });
       currentConsecutiveFailures += 1;
       if (currentConsecutiveFailures > peakConsecutiveFailures) {
         peakConsecutiveFailures = currentConsecutiveFailures;
       }
+      options.onBoardProgress?.({
+        completedCount: index + 1,
+        totalCount: boards.length,
+        boardKey,
+        status: "failed",
+        entryCount: 0,
+        briefCount: 0,
+        reason,
+      });
     }
-  }
-
-  for (const docId of repositoryContext.dirtyRepositoryIds) {
-    const repository = repositoryContext.repositoryCache.get(docId);
-    if (!repository) {
-      continue;
-    }
-
-    const dailyRank = repositoryContext.bestDailyRankByDocId.get(docId);
-    const fallbackRank = repositoryContext.bestFallbackRankByDocId.get(docId);
-    const bestRank = dailyRank ?? fallbackRank;
-    const isDailyRank = dailyRank !== undefined;
-
-    const searchIndex = buildRepositorySearchIndex({
-      slug: repository.slug,
-      primaryLanguage: repository.primaryLanguage,
-      description: repository.description,
-      topics: repository.topics,
-      brief: repository.brief,
-    });
-
-    const finalized: Repository = {
-      ...repository,
-      ...searchIndex,
-      ...(bestRank !== undefined
-        ? {
-            trajectory: upsertTrajectoryPoint(
-              repository.trajectory,
-              {
-                dateKey: repositoryContext.dateKey,
-                bestRank,
-                totalStars: repository.totalStars,
-                ...(isDailyRank ? {} : { isDailyRank: false }),
-              },
-              repositoryContext.dateKey,
-            ),
-          }
-        : {}),
-    };
-
-    await deps.store.upsertRepository(finalized);
   }
 
   const failureRatio =

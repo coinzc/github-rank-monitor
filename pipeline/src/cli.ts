@@ -46,6 +46,15 @@ function buildOptionalBriefGenerator(): BriefGenerator | undefined {
   return createOpenAiCompatibleBriefGenerator({ baseUrl, apiKey, model });
 }
 
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 async function main(): Promise<void> {
   const store = createCloudBaseRankingStore({
     envId: requireEnv("TCB_ENV_ID"),
@@ -58,13 +67,35 @@ async function main(): Promise<void> {
   });
 
   const briefGenerator = buildOptionalBriefGenerator();
+  const repositoryConcurrency = parsePositiveIntEnv("SYNC_REPO_CONCURRENCY", 5);
+  const maxBriefGenerationsPerCycle = parsePositiveIntEnv(
+    "MAX_BRIEFS_PER_CYCLE",
+    120,
+  );
 
-  const result = await runSyncCycle({
-    github,
-    store,
-    briefGenerator,
-    clock: { now: () => new Date() },
-  });
+  const result = await runSyncCycle(
+    {
+      github,
+      store,
+      briefGenerator,
+      clock: { now: () => new Date() },
+    },
+    {
+      repositoryConcurrency,
+      maxBriefGenerationsPerCycle,
+      onBoardProgress(event) {
+        if (event.status === "synced") {
+          console.log(
+            `[${event.completedCount}/${event.totalCount}] ${event.boardKey}: ${event.entryCount} entries (${event.briefCount} briefs)`,
+          );
+        } else {
+          console.warn(
+            `[${event.completedCount}/${event.totalCount}] ${event.boardKey} FAILED: ${event.reason}`,
+          );
+        }
+      },
+    },
+  );
 
   console.log(
     `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips) at ${result.capturedAt}`,

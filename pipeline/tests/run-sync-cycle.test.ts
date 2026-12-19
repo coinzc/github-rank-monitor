@@ -1412,4 +1412,79 @@ describe("runSyncCycle", () => {
     expect(result.failedBoards).toHaveLength(1);
     expect(await baseStore.getRepository("vercel/next.js")).toBeNull();
   });
+
+  test("flushes Repositories incrementally after each Board and respects per-cycle Brief budget while prioritizing daily:all", async () => {
+    const store = createInMemoryRankingStore();
+    const persistedBeforeSecondBoard: boolean[] = [];
+    const generatedSlugs: string[] = [];
+
+    const htmlByBoardKey: Record<string, string> = {
+      "daily:python": buildTrendingHtml([
+        { owner: "py", name: "one", stars: 1000, gain: 100 },
+        { owner: "py", name: "two", stars: 900, gain: 80 },
+      ]),
+      "daily:all": buildTrendingHtml([
+        { owner: "home", name: "featured", stars: 5000, gain: 300 },
+      ]),
+    };
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        const key = makeBoardKey(board);
+        if (key === "daily:all") {
+          const pyOne = await store.getRepository("py/one");
+          persistedBeforeSecondBoard.push(pyOne !== null);
+        }
+        return htmlByBoardKey[key] ?? "";
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
+        return "# README";
+      },
+    };
+
+    const briefGenerator: BriefGenerator = {
+      async generateBrief(input) {
+        generatedSlugs.push(input.slug);
+        return {
+          oneLinePositioning: `速览 ${input.slug}`,
+          coreHighlights: ["亮点 A", "亮点 B"],
+          typicalUseCases: ["场景 A"],
+          technologyTags: ["Tag"],
+        };
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github,
+        store,
+        briefGenerator,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      {
+        boards: [
+          { period: "daily", languageScope: "python" },
+          DAILY_ALL_BOARD,
+        ],
+        maxBriefGenerationsPerCycle: 1,
+        repositoryConcurrency: 2,
+      },
+    );
+
+    expect(result.syncedBoards).toHaveLength(2);
+    // Repositories from daily:python were already flushed before daily:all started
+    expect(persistedBeforeSecondBoard).toEqual([true]);
+    // Non-homepage Boards respected budget (1 brief), while daily:all still got its Brief
+    expect(generatedSlugs).toEqual(["py/one", "home/featured"]);
+    expect((await store.getRepository("py/one"))?.brief?.oneLinePositioning).toBe(
+      "速览 py/one",
+    );
+    expect((await store.getRepository("py/two"))?.brief).toBeNull();
+    expect(
+      (await store.getRepository("home/featured"))?.brief?.oneLinePositioning,
+    ).toBe("速览 home/featured");
+  });
 });

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 miniprogram/miniprogram_npm/
+project.private.config.json
 coverage/
 .env
 .env.*
