@@ -1,25 +1,25 @@
 # GitHub Rank Monitor
 
-A personal-entity WeChat Mini Program for continuously monitoring GitHub Trending **Boards** across daily, weekly, and monthly **Periods** and 18 curated **Language Scopes**, backed by a scheduled 2-hour GitHub Actions pipeline and WeChat CloudBase NoSQL.
+面向个人主体微信小程序的 **GitHub Trending 榜单监控工具**：持续追踪日榜 / 周榜 / 月榜与 18 个主流编程语言榜单（`Language Scope`），通过每 2 小时运行的 GitHub Actions 采集流水线与微信云开发（CloudBase NoSQL）提供榜单异动、中文「项目速览」、近 30 天在榜轨迹、历史归档回看、全库搜索、收藏与已读管理。
 
-## Workspace Structure
+## 仓库结构
 
-- [`shared/`](./shared): Pure TypeScript domain models, UTC+8 calendar helpers, **Baseline Snapshot** diffing, 30-day **Trajectory** projection, **Bookmark** filtering, **Read Marker** evaluation, search query normalization, and pinned **Language Scope** ordering.
-- [`pipeline/`](./pipeline): Node.js 22 collection pipeline (`runSyncCycle`), GitHub Trending HTML parser, GitHub REST metadata/README adapter, OpenAI-compatible **Brief** generator, and CloudBase Admin SDK store adapter.
-- [`miniprogram/`](./miniprogram): Native TypeScript + TDesign WeChat Mini Program (**Board**, **Bookmarks**, **Me**, **Repository Detail**, and **Search** pages).
-- [`docs/`](./docs): Architecture Decision Records ([`docs/adr/`](./docs/adr)), CloudBase security rules & index manifests ([`docs/cloudbase/`](./docs/cloudbase)), and the solo maintainer [Launch & Provisioning Guide](./docs/launch-and-provisioning.md).
-- [`GLOSSARY.md`](./GLOSSARY.md): Canonical domain terminology.
+- [`shared/`](./shared)：纯 TypeScript 共享领域模块（UTC+8 日历边界、基线快照对比、30 天轨迹投影、收藏筛选、已读标记与 7 天重新唤醒规则、搜索分词与置顶语言排序）。
+- [`pipeline/`](./pipeline)：Node.js 22 定时采集流水线（`runSyncCycle`、GitHub Trending HTML 解析、GitHub REST 元数据/README 拉取、OpenAI 兼容「项目速览」生成与 CloudBase Admin SDK 写入适配器）。
+- [`miniprogram/`](./miniprogram)：原生 TypeScript + TDesign 微信小程序客户端（**榜单**、**收藏**、**我的**、**仓库详情**、**搜索** 5 个页面）。
+- [`docs/`](./docs)：架构决策记录（[`docs/adr/`](./docs/adr)）、CloudBase 权限规则与索引配置清单（[`docs/cloudbase/`](./docs/cloudbase)）以及单人维护者[上线部署与验收指南](./docs/launch-and-provisioning.md)。
+- [`GLOSSARY.md`](./GLOSSARY.md)：核心领域术语表。
 
-## Common Scripts
+## 常用命令
 
 ```bash
-pnpm install        # Install workspace dependencies
-pnpm typecheck      # Build @github-rank-monitor/shared and typecheck all packages
-pnpm test           # Run all Vitest suites (shared, pipeline, launch readiness)
-pnpm audit:launch   # Run CloudBase manifest, ADR-0001 compliance, and 2 MB package checks
-pnpm sync           # Run one pipeline sync cycle locally (requires .env credentials)
+pnpm install        # 安装工作区依赖
+pnpm typecheck      # 构建 @github-rank-monitor/shared 并执行全仓库 TypeScript 类型检查
+pnpm test           # 运行全部 Vitest 测试（shared、pipeline、上线就绪审计）
+pnpm audit:launch   # 运行 CloudBase 清单、ADR-0001 合规边界与 2 MB 主包体积审计
+pnpm sync           # 在本地手动执行一次采集同步（自动读取根目录 .env）
 ```
 
-## Production Provisioning & Launch
+## 生产环境配置与上线
 
-See [`docs/launch-and-provisioning.md`](./docs/launch-and-provisioning.md) for CloudBase collection setup, security rules, database indexes, GitHub Actions Secrets, WeChat DevTools npm build steps, and the full manual acceptance checklist.
+请按 [`docs/launch-and-provisioning.md`](./docs/launch-and-provisioning.md) 中的步骤完成 CloudBase 集合、权限、索引配置、GitHub Actions Secrets 配置、微信开发者工具 `构建 npm` 与上线前人工验收。

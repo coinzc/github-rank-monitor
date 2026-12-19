@@ -1,40 +1,40 @@
-# Launch & Provisioning Guide
+# 上线部署与验收指南
 
-This guide walks a solo maintainer through provisioning WeChat CloudBase, configuring GitHub Actions Secrets, triggering the first **Board** sync cycle, verifying personal WeChat Mini Program compliance (ADR-0001), and running the end-to-end acceptance checklist in WeChat DevTools.
-
----
-
-## 1. Prerequisites
-
-- A registered **personal-entity WeChat Mini Program AppID** (WeChat Official Accounts Platform).
-- An activated **WeChat CloudBase** environment bound to that Mini Program AppID.
-- **WeChat DevTools** installed locally.
-- **Node.js 22+** and **pnpm 10+**.
-- An **OpenAI-compatible LLM API key** (optional for initial testing, required to populate Chinese **Briefs**).
+本指南面向单人维护者，完整说明如何初始化微信云开发（CloudBase）、配置 GitHub Actions Secrets、触发首次榜单采集、在微信开发者工具（WeChat DevTools）中构建与核查个人主体合规项（ADR-0001），并完成上线前的全链路人工验收。
 
 ---
 
-## 2. Provision CloudBase Collections, Security Rules, and Indexes
+## 1. 前置准备
 
-### 2.1 Create the 6 Collections
+- 已注册**个人主体微信小程序 AppID**（微信公众平台）。
+- 已为该小程序 AppID 开通**微信云开发（CloudBase）**环境。
+- 本地已安装**微信开发者工具（WeChat DevTools）**。
+- 本地已安装 **Node.js 22+** 与 **pnpm 10+**。
+- 准备一个 **OpenAI 兼容接口的 API Key**（首次跑通采集可不填；配置后自动生成结构化中文「项目速览」）。
 
-In **WeChat DevTools -> Cloud Development Console -> Database** (or Tencent CloudBase Console), create these exact 6 collections:
+---
 
-| Collection | Purpose | Permission Mode |
+## 2. 初始化 CloudBase 集合、权限与索引
+
+### 2.1 创建 6 个数据库集合
+
+在 **微信开发者工具 -> 云开发控制台 -> 数据库**（或腾讯云 CloudBase 控制台）中，按以下精确名称创建 6 个集合：
+
+| 集合名称 | 用途 | 权限模式 |
 | --- | --- | --- |
-| `board_latest` | Pre-aggregated latest **Board** read documents (`_id` = `<period>:<languageScope>`) | Custom Security Rules (`read: true`, `write: false`) |
-| `snapshots` | 7-day 2-hour **Snapshots** + permanent UTC+8 daily archive **Snapshots** | Custom Security Rules (`read: true`, `write: false`) |
-| `repositories` | Canonical **Repository** metadata, 30-day **Brief** cache, search index, 30-day **Trajectory** | Custom Security Rules (`read: true`, `write: false`) |
-| `reader_preferences` | Per-**Reader** pinned **Language Scope** order | Built-in **仅创建者可读写** |
-| `reader_bookmarks` | Per-**Reader** **Bookmark** list | Built-in **仅创建者可读写** |
-| `reader_read_markers` | Per-**Reader** **Read Marker** history | Built-in **仅创建者可读写** |
+| `board_latest` | 预聚合的最新榜单读模型（`_id` = `<period>:<languageScope>`） | 自定义安全规则（`read: true`, `write: false`） |
+| `snapshots` | 最近 7 天 2 小时粒度快照 + 永久 UTC+8 日终历史归档 | 自定义安全规则（`read: true`, `write: false`） |
+| `repositories` | 仓库元数据、30 天中文「项目速览」缓存、搜索字段与近 30 天轨迹 | 自定义安全规则（`read: true`, `write: false`） |
+| `reader_preferences` | 用户置顶语言顺序偏好 | 内置 **仅创建者可读写** |
+| `reader_bookmarks` | 用户收藏列表 | 内置 **仅创建者可读写** |
+| `reader_read_markers` | 用户已读记录 | 内置 **仅创建者可读写** |
 
-### 2.2 Apply Collection Permissions
+### 2.2 配置集合权限
 
-The canonical machine-readable manifest lives in [`docs/cloudbase/security-rules.json`](./cloudbase/security-rules.json).
+机器可读的权威权限清单位于 [`docs/cloudbase/security-rules.json`](./cloudbase/security-rules.json)。
 
-1. **Ranking collections (`board_latest`, `snapshots`, `repositories`) — Custom Security Rules (自定义安全规则):**
-   Select **Custom Security Rules** and paste:
+1. **榜单数据集合（`board_latest`、`snapshots`、`repositories`）—— 使用「自定义安全规则」：**
+   在各集合的 **权限设置** 中选择 **自定义安全规则**，填入：
 
    ```json
    {
@@ -43,128 +43,128 @@ The canonical machine-readable manifest lives in [`docs/cloudbase/security-rules
    }
    ```
 
-   > **Important:** Do **not** use CloudBase's built-in "所有用户可读，仅创建者可读写" preset on ranking collections — that preset allows any Mini Program client to insert arbitrary documents. Setting `"write": false` blocks all client writes while the GitHub Actions pipeline writes via the CloudBase Node Admin SDK (which bypasses client rules).
+   > **重要提示：** 请**不要**对这 3 个集合使用内置的「所有用户可读，仅创建者可读写」预设——该预设会允许小程序客户端任意新增文档。使用 `"write": false` 可彻底拦截客户端写入，而 GitHub Actions 流水线通过 CloudBase Node Admin SDK 写入（不受客户端安全规则限制）。
 
-2. **Reader collections (`reader_preferences`, `reader_bookmarks`, `reader_read_markers`) — Built-in Simple Permission (`仅创建者可读写`):**
-   Select the built-in **仅创建者可读写** permission preset on all three collections.
+2. **用户状态集合（`reader_preferences`、`reader_bookmarks`、`reader_read_markers`）—— 使用内置「仅创建者可读写」：**
+   在各集合的 **权限设置** 中直接选择内置简单权限 **仅创建者可读写**。
 
-   > **Important:** Do **not** switch Reader collections to Custom Security Rules (`doc._openid == auth.openid`). CloudBase's built-in **仅创建者可读写** automatically injects `_openid == caller` on client queries (`.orderBy(...).get()`, `.where({ slugKey })`) and `.doc(_id).update()/remove()` calls, whereas Custom Security Rules require every client query to explicitly declare `_openid: '{openid}'` in `.where(...)` or fail with `PERMISSION_DENIED`.
+   > **重要提示：** 请**不要**将这 3 个用户状态集合切换为自定义安全规则（`doc._openid == auth.openid`）。CloudBase 仅在内置 **仅创建者可读写** 模式下会自动向客户端查询（`.orderBy(...).get()`、`.where({ slugKey })`）与 `.doc(_id).update()/remove()` 注入 `_openid == 当前用户` 过滤；如果改用自定义安全规则，客户端未显式携带 `_openid: '{openid}'` 条件会直接报 `PERMISSION_DENIED`。
 
-### 2.3 Create Required Database Indexes
+### 2.3 创建必需数据库索引
 
-The canonical machine-readable manifest lives in [`docs/cloudbase/indexes.json`](./cloudbase/indexes.json). Create the required indexes in **Database -> Collection -> Index Management**:
+机器可读的权威索引清单位于 [`docs/cloudbase/indexes.json`](./cloudbase/indexes.json)。在 **数据库 -> 对应集合 -> 索引管理** 中创建以下索引：
 
-| Collection | Index Name | Fields & Direction | Required | Query Covered |
+| 集合名称 | 索引名称 | 字段与排序方向 | 是否必需 | 对应查询 |
 | --- | --- | --- | --- | --- |
-| `board_latest` | *(primary `_id` only)* | `_id: ASC` (built-in) | Built-in | Single-read Board load |
-| `snapshots` | `idx_snapshots_board_archive_date` | `boardKey: ASC`, `isDailyArchive: ASC`, `dateKey: DESC` | Yes | **Baseline Snapshot** lookup & >7-day fine **Snapshot** pruning |
-| `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | Optional | Manual operational inspection of recent 2-hour **Snapshots** |
-| `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | Yes | Deterministic paginated in-app search sorting (`searchText` regex filter + bounded 20-doc pagination) |
-| `reader_preferences` | `idx_reader_preferences_openid_updated` | `_openid: ASC`, `updatedAt: DESC` | Yes | Latest pinned **Language Scope** doc per **Reader** |
-| `reader_bookmarks` | `idx_reader_bookmarks_openid_bookmarked` | `_openid: ASC`, `bookmarkedAt: DESC` | Yes | Reverse-chronological **Bookmark** pagination |
-| `reader_bookmarks` | `idx_reader_bookmarks_openid_slug` | `_openid: ASC`, `slugKey: ASC` | Yes | Per-**Reader** **Bookmark** upsert & removal |
-| `reader_read_markers` | `idx_reader_read_markers_openid_last_read` | `_openid: ASC`, `lastReadAt: DESC` | Yes | Newest-first **Read Marker** hydration (400 cap) |
-| `reader_read_markers` | `idx_reader_read_markers_openid_slug` | `_openid: ASC`, `slugKey: ASC` | Yes | Per-**Reader** **Read Marker** upsert |
+| `board_latest` | *（仅默认 `_id` 主键）* | `_id: ASC`（内置） | 内置 | 榜单页单次主键读取 |
+| `snapshots` | `idx_snapshots_board_archive_date` | `boardKey: ASC`, `isDailyArchive: ASC`, `dateKey: DESC` | 必需 | 流水线基线快照范围查询与超 7 天细粒度快照清理 |
+| `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | 可选 | 运维排查时按采集时间查看近 2 小时快照 |
+| `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | 必需 | 站内搜索（`searchText` 正则过滤）的确定性 20 条分页排序，避免内存排序超限 |
+| `reader_preferences` | `idx_reader_preferences_openid_updated` | `_openid: ASC`, `updatedAt: DESC` | 必需 | 按 `_openid` 读取最新置顶语言偏好 |
+| `reader_bookmarks` | `idx_reader_bookmarks_openid_bookmarked` | `_openid: ASC`, `bookmarkedAt: DESC` | 必需 | 按 `_openid` 倒序分页拉取收藏列表 |
+| `reader_bookmarks` | `idx_reader_bookmarks_openid_slug` | `_openid: ASC`, `slugKey: ASC` | 必需 | 按 `_openid` + `slugKey` 新增/移除单条收藏 |
+| `reader_read_markers` | `idx_reader_read_markers_openid_last_read` | `_openid: ASC`, `lastReadAt: DESC` | 必需 | 按 `_openid` 倒序加载最近 400 条已读记录 |
+| `reader_read_markers` | `idx_reader_read_markers_openid_slug` | `_openid: ASC`, `slugKey: ASC` | 必需 | 按 `_openid` + `slugKey` 更新单条已读记录 |
 
 ---
 
-## 3. Configure GitHub Actions Secrets & Trigger First Sync
+## 3. 配置 GitHub Actions Secrets 并触发首次采集
 
-### 3.1 Create Tencent Cloud API Key (for CloudBase Admin SDK)
+### 3.1 创建腾讯云 API 密钥（供 Admin SDK 写入）
 
-Create a least-privilege Tencent Cloud CAM sub-account / API key authorized for your CloudBase environment (`TCB_SECRET_ID` and `TCB_SECRET_KEY`). Never commit secrets to the repository.
+在腾讯云 CAM 控制台创建一个最小权限子账号并生成 API 密钥（`TCB_SECRET_ID` 与 `TCB_SECRET_KEY`），仅授权目标云开发环境权限。切勿将密钥提交到代码仓库。
 
-### 3.2 Add Repository Secrets in GitHub
+### 3.2 在 GitHub 仓库中添加 Secrets
 
-In **GitHub Repository -> Settings -> Secrets and variables -> Actions**, add:
+进入 **GitHub 仓库 -> Settings -> Secrets and variables -> Actions**，添加以下 Secrets：
 
-| Secret | Required | Description |
+| Secret 名称 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `TCB_ENV_ID` | Yes | Target WeChat CloudBase environment ID |
-| `TCB_SECRET_ID` | Yes | Tencent Cloud API SecretId for Admin SDK writes |
-| `TCB_SECRET_KEY` | Yes | Tencent Cloud API SecretKey for Admin SDK writes |
-| `LLM_BASE_URL` | Recommended | OpenAI-compatible base URL (e.g. `https://api.deepseek.com/v1`) |
-| `LLM_API_KEY` | Recommended | API key for the OpenAI-compatible endpoint |
-| `LLM_MODEL` | Recommended | Model identifier (e.g. `deepseek-chat`) |
+| `TCB_ENV_ID` | 必填 | 目标微信云开发环境 ID |
+| `TCB_SECRET_ID` | 必填 | 腾讯云 API SecretId（Admin SDK 写入用） |
+| `TCB_SECRET_KEY` | 必填 | 腾讯云 API SecretKey（Admin SDK 写入用） |
+| `LLM_BASE_URL` | 推荐 | OpenAI 兼容接口地址（如 `https://api.deepseek.com/v1`） |
+| `LLM_API_KEY` | 推荐 | 对应的 API Key |
+| `LLM_MODEL` | 推荐 | 模型名称（如 `deepseek-chat`） |
 
-`GITHUB_TOKEN` is injected automatically by GitHub Actions (`.github/workflows/sync-boards.yml`) to authenticate GitHub REST metadata and README requests.
+`GITHUB_TOKEN` 由 GitHub Actions 自动注入（见 `.github/workflows/sync-boards.yml`），用于认证 GitHub REST 元数据与 README 摘要请求。
 
-### 3.3 Trigger and Verify the First Sync Run
+### 3.3 触发并验证首次同步
 
-1. Open **GitHub -> Actions -> Sync GitHub Trending Boards** (`.github/workflows/sync-boards.yml`) and click **Run workflow** (`workflow_dispatch`).
-   - Optionally test locally first by copying `.env.example` to `.env` (gitignored), filling in values, and running `pnpm sync` (the pipeline CLI automatically loads the repo-root `.env` when present without overriding existing shell variables).
-2. Confirm the job finishes with exit code `0` (all 54 tracked **Boards** = 3 **Periods** × 18 curated **Language Scopes**).
-3. In CloudBase Console, verify:
-   - `board_latest` has documents such as `daily:all`, `weekly:all`, `monthly:all`, `daily:python`, etc., with `isColdStart: true` on Day 1 (hiding misleading `NEW` badges until a **Baseline Snapshot** exists).
-   - `snapshots` contains both fine **Snapshots** (`isDailyArchive: false`) and the current UTC+8 day's upserted archive (`isDailyArchive: true`, `_id: "<boardKey>#YYYY-MM-DD"`), which is refreshed throughout the day and stabilizes after the 23:55 UTC+8 run.
-   - `repositories` contains normalized `owner__name` documents with `brief`, `searchText`, `searchTokens`, `latestRankedAt`, and `trajectory`.
-4. Confirm scheduled runs trigger every 2 hours (`cron: "55 1-23/2 * * *"`).
+1. 打开 **GitHub -> Actions -> Sync GitHub Trending Boards**（`.github/workflows/sync-boards.yml`），点击 **Run workflow**（`workflow_dispatch`）手动触发一次采集。
+   - 也可以先在本地测试：复制 `.env.example` 为 `.env`（已加入 `.gitignore`），填入配置后运行 `pnpm sync`（CLI 会自动读取根目录 `.env`，且不覆盖已有终端环境变量）。
+2. 确认工作流执行成功（退出码 `0`，覆盖全部 54 个追踪榜单 = 3 个周期 × 18 个语言范围）。
+3. 在云开发控制台核对数据：
+   - `board_latest` 中已生成 `daily:all`、`weekly:all`、`monthly:all`、`daily:python` 等文档；首日冷启动时 `isColdStart: true`（在次日产生基线快照前自动隐藏 `NEW` 与排名波动标签）。
+   - `snapshots` 中每次运行都会写入一条 2 小时细粒度快照（`isDailyArchive: false`），并同步更新当天 UTC+8 归档文档（`isDailyArchive: true`，`_id: "<boardKey>#YYYY-MM-DD"`）；当日文档会在 23:55 UTC+8 运行后定稿永久留存。
+   - `repositories` 中已生成规范化的 `owner__name` 文档，包含 `brief`、`searchText`、`searchTokens`、`latestRankedAt` 与 `trajectory`。
+4. 确认定时任务按每 2 小时一次自动调度（`cron: "55 1-23/2 * * *"`，对齐北京时间 23:55）。
 
 ---
 
-## 4. Configure and Build the Mini Program in WeChat DevTools
+## 4. 在微信开发者工具中配置与构建小程序
 
-1. Install dependencies and build `@github-rank-monitor/shared`:
+1. 安装依赖并构建 `@github-rank-monitor/shared`：
    ```bash
    pnpm install
    pnpm build:shared
    ```
-2. Update your personal Mini Program AppID in `project.config.json` (`"appid"`).
-3. If your AppID has multiple CloudBase environments, set `CLOUDBASE_ENV_ID` in `miniprogram/config.ts` (leave empty `""` to use the AppID's default CloudBase environment).
-4. Open the repository root in **WeChat DevTools**:
-   - Run **Tools -> Build npm (工具 -> 构建 npm)** so `miniprogram/miniprogram_npm/` is generated for `@github-rank-monitor/shared` and `tdesign-miniprogram`.
-   - *pnpm note:* If your WeChat DevTools version fails to follow pnpm symlinks under `miniprogram/node_modules` during **Build npm**, add `node-linker=hoisted` to a local `.npmrc` and re-run `pnpm install` before building npm.
-   - Confirm **Details -> Local Settings** reflects `project.config.json`: TypeScript compiler enabled, code minification enabled, and **Ignore unused files on upload (`ignoreUploadUnusedFiles`)** enabled.
-5. Verify automated checks locally before previewing or uploading:
+2. 在根目录 `project.config.json` 中将 `"appid"` 修改为你自己的个人主体小程序 AppID。
+3. 如果你的小程序绑定了多个云开发环境，在 `miniprogram/config.ts` 中填入 `CLOUDBASE_ENV_ID`（留空 `""` 时默认使用当前 AppID 绑定的默认云环境）。
+4. 使用 **微信开发者工具（WeChat DevTools）** 打开仓库根目录：
+   - 执行 **工具 -> 构建 npm**，为 `@github-rank-monitor/shared` 和 `tdesign-miniprogram` 生成 `miniprogram/miniprogram_npm/`。
+   - *pnpm 提示：* 如果你的微信开发者工具版本在执行 **构建 npm** 时无法识别 `miniprogram/node_modules` 下的 pnpm 符号链接，可在本地新建 `.npmrc` 写入 `node-linker=hoisted`，重新执行 `pnpm install` 后再构建 npm。
+   - 在 **详情 -> 本地设置** 中确认已生效 `project.config.json` 配置：启用 TypeScript 编译、开启代码压缩，并勾选 **上传时过滤无依赖文件（`ignoreUploadUnusedFiles`）**。
+5. 预览或上传前在本地运行全量自动化校验：
    ```bash
    pnpm typecheck
    pnpm test
    pnpm audit:launch
    ```
-6. In **WeChat DevTools -> Details -> Code Dependency Analysis (代码依赖分析)**, confirm the main package size is well below WeChat's **2 MB** limit (source + `@github-rank-monitor/shared` + referenced TDesign components is typically ~300–450 KB after minification and unused-file pruning).
+6. 在 **微信开发者工具 -> 详情 -> 代码依赖分析** 中确认主包体积远低于微信 **2 MB** 上限（业务源码 + `@github-rank-monitor/shared` + 实际引用的 TDesign 组件在压缩与无依赖过滤后通常约 300–450 KB）。
 
 ---
 
-## 5. Personal Mini Program Review Checklist (ADR-0001)
+## 5. 个人主体微信小程序审核自查清单（ADR-0001）
 
-Confirm all items before submitting for WeChat public review:
+提交微信公开审核前逐项确认：
 
-- [ ] **Zero `<web-view>` components** (verified automatically by `pnpm audit:launch`).
-- [ ] **Zero full in-app README rendering** (only structured editorial **Briefs** or original short GitHub descriptions).
-- [ ] **Zero GitHub OAuth / PAT login flows** (silent WeChat `_openid` persistence only; zero login wall on launch).
-- [ ] **Zero UGC features** (no comments, no textareas, no public user posting).
-- [ ] **Neutral editorial copy** ("项目速览") with zero overt AI-generation / chat branding.
-- [ ] **Main package < 2 MB** confirmed in WeChat DevTools build/upload dialog.
-- [ ] **Privacy protection guide** in WeChat Mini Program Admin Console accurately declares clipboard usage (`wx.setClipboardData` for one-tap GitHub URL copying).
+- [ ] **零 `<web-view>` 组件**（已由 `pnpm audit:launch` 自动校验）。
+- [ ] **零完整 README 站内渲染**（仅展示结构化中文「项目速览」或仓库原始简介）。
+- [ ] **零 GitHub OAuth / PAT 登录流程**（仅基于微信 `_openid` 静默同步，冷启动零登录墙）。
+- [ ] **零 UGC 内容输入**（无评论区、无 `<textarea>`、无用户公开发帖）。
+- [ ] **中性编辑态文案**（统一使用「项目速览」，无任何“AI 生成 / AI 对话 / 大模型”宣传字样）。
+- [ ] **主包体积 < 2 MB**（在微信开发者工具上传弹窗中复核）。
+- [ ] **用户隐私保护指引**：在微信公众平台后台如实声明剪贴板权限用途（`wx.setClipboardData`，用于一键复制 GitHub 仓库链接）。
 
 ---
 
-## 6. End-to-End Manual Acceptance Checklist (WeChat DevTools & Real Device)
+## 6. 全链路人工验收清单（WeChat DevTools 与真机预览）
 
-Run through every flow in WeChat DevTools simulator and real-device preview against your live CloudBase environment:
+在微信开发者工具模拟器及真机预览中，对接线上 CloudBase 环境完成以下验证：
 
-1. **Cold Launch & Board Tab**
-   - [ ] Opens directly into `daily:all` **Board** with zero login prompt; renders rank, `owner/name`, primary language, total stars, Period star gain, **Brief** one-line positioning (`项目速览`), and UTC+8 capture timestamp.
-   - [ ] Switching **Period** (`日榜` / `周榜` / `月榜`) and **Language Scope** pills loads each **Board** cleanly; pull-to-refresh updates the active **Board**.
-   - [ ] On Day-1 cold start (`isColdStart: true`), rank delta and `NEW` badges stay hidden; after a prior **Baseline Snapshot** exists, `NEW`, `↑`/`↓`/`—`, `连榜 N 天` (daily), and `累计上榜 N 次` (weekly/monthly) display accurately.
-2. **Historical Date Picker**
-   - [ ] Selecting a past UTC+8 date loads the archived **Snapshot**, displays the historical banner (`正在查看历史归档 · YYYY-MM-DD`), and tapping `返回今日` restores the live **Board**.
-3. **In-App Search**
-   - [ ] Tapping the search bar on the **Board** tab opens Search; typing is debounced (350 ms), matches `owner/name`, language, tags, and Chinese **Brief** text, supports paginated `加载更多`, and opens the **Repository** detail page on tap.
-4. **Repository Detail, Trajectory Chart, Copy & Share**
-   - [ ] Displays full structured **Brief** (or original description fallback), metrics (stars, forks, Period gain, primary language, license, latest ranked timestamp), and `已记为已读` confirmation tag.
-   - [ ] 30-day **Trajectory** Canvas 2D chart renders cleanly and switches between `Star 走势` and `排名轨迹` without fabricating unranked days.
-   - [ ] `复制 GitHub 链接` copies `https://github.com/<owner>/<name>` with confirmation feedback.
-   - [ ] `转发给好友` opens native WeChat share with an informative card title and deep-links back to the same **Repository** detail page.
-5. **Bookmarks Tab & Persistence**
-   - [ ] Toggling `收藏` on the detail page persists to `reader_bookmarks`, displays reverse-chronologically on the **Bookmarks** tab with live `当前在榜` indicator, filters locally by keyword instantaneously, and supports one-tap removal and pull-to-refresh.
-6. **Read Markers & Unread Filtering**
-   - [ ] Opening a detail page or tapping `标为已读` on a **Rank Entry** marks it muted on the **Board** tab; toggling `隐藏已读` and `仅新上榜` filters accurately (including combined filters).
-   - [ ] A **Repository** read > 7 days ago re-surfaces as unread if it re-enters as a new entry.
-7. **Me Tab (Pinned Languages, Read History & About)**
-   - [ ] Selecting, unpinning, reordering (`上移`/`下移`), and resetting default **Language Scopes** persists silently to `reader_preferences` and immediately reorders the **Board** tab language bar on return.
-   - [ ] Viewing recent **Read Marker** history navigates to detail on tap; tapping `清空全部已读` requires modal confirmation, clears all Read Marker documents in `reader_read_markers`, and immediately restores unread states on the **Board** tab.
-   - [ ] About section clearly communicates GitHub Trending data source, 2-hour update cadence, UTC+8 archival rules, and silent sync.
-8. **CloudBase Permission Isolation**
-   - [ ] Attempting a client write to `board_latest` / `snapshots` / `repositories` from DevTools console is rejected by security rules.
-   - [ ] Two different WeChat accounts cannot read or modify each other's `reader_preferences`, `reader_bookmarks`, or `reader_read_markers`.
+1. **冷启动与榜单页（Board）**
+   - [ ] 打开即展示 `daily:all` 榜单，无登录弹窗；正确展示排名、`owner/name`、主语言、总 Star、周期增量、「项目速览」一句话定位及北京时间（UTC+8）更新时间。
+   - [ ] 切换周期（`日榜` / `周榜` / `月榜`）与语言筛选栏正常加载；下拉刷新可更新当前榜单。
+   - [ ] 首日冷启动（`isColdStart: true`）隐藏排名变化与 `NEW` 标签；次日有基线快照后正确展示 `NEW`、`↑`/`↓`/`—`、`连榜 N 天`（日榜）与 `累计上榜 N 次`（周榜/月榜）。
+2. **历史日期回看**
+   - [ ] 选择过去的 UTC+8 日期可加载历史归档快照，顶部展示历史提示条（`正在查看历史归档 · YYYY-MM-DD`），点击 `返回今日` 恢复实时榜单。
+3. **站内搜索**
+   - [ ] 点击榜单页搜索入口进入搜索页；输入带 350 ms 防抖，可按 `owner/name`、编程语言、技术标签或中文速览匹配，支持分页 `加载更多`，点击结果跳转仓库详情页。
+4. **仓库详情页、30 天轨迹图、复制链接与转发**
+   - [ ] 展示完整「项目速览」（缺失时优雅降级为原始英文简介）、核心指标（总 Star、Forks、周期增量、主语言、开源协议、最近上榜时间）及 `已记为已读` 标签。
+   - [ ] 近 30 天 Canvas 2D 趋势图正常渲染，支持 `Star 走势` 与 `排名轨迹` 切换，不为未上榜日期虚构数据点。
+   - [ ] 点击 `复制 GitHub 链接` 正确复制 `https://github.com/<owner>/<name>` 并弹出成功提示。
+   - [ ] 点击 `转发给好友` 拉起微信原生转发，卡片标题信息清晰，点击卡片可直接打开同一仓库详情页。
+5. **收藏页（Bookmarks）与云端持久化**
+   - [ ] 在详情页点击 `收藏` / `已收藏` 写入 `reader_bookmarks`，收藏页按收藏时间倒序展示并显示 `当前在榜` 标记；本地关键词筛选即时生效，支持一键移除与下拉刷新。
+6. **已读标记与未读筛选**
+   - [ ] 打开详情页或在榜单卡片点击 `标为已读` 后，榜单页对应条目置灰显示 `已读`；切换 `隐藏已读`、`仅新上榜` 及两者组合筛选结果准确。
+   - [ ] 超过 7 天前已读的仓库若再次作为新上榜条目进入榜单，自动恢复为未读状态。
+7. **「我的」页面（置顶语言、已读历史与关于）**
+   - [ ] 在置顶语言管理中添加、取消置顶、上移/下移与恢复默认，静默保存到 `reader_preferences`，切回榜单页立即按新顺序展示语言栏。
+   - [ ] 浏览最近已读记录可点击进入仓库详情；点击 `清空全部已读` 弹出二次确认框，确认后清空 `reader_read_markers` 中全部已读文档，切回榜单页所有条目立即恢复未读。
+   - [ ] 「关于与数据说明」清晰展示 GitHub Trending 数据来源、2 小时更新频率、UTC+8 归档规则与静默同步说明。
+8. **CloudBase 权限隔离验证**
+   - [ ] 在开发者工具控制台尝试向 `board_latest` / `snapshots` / `repositories` 写入测试数据，确认被安全规则拒绝。
+   - [ ] 使用两个不同微信账号登录预览，确认双方无法读取或修改彼此的 `reader_preferences`、`reader_bookmarks`、`reader_read_markers`。
