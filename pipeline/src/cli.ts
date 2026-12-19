@@ -1,8 +1,20 @@
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createCloudBaseRankingStore } from "./adapters/cloudbase-ranking-store.js";
 import { createGitHubHttpDataSource } from "./adapters/github-http-data-source.js";
 import { createOpenAiCompatibleBriefGenerator } from "./adapters/openai-compatible-brief-generator.js";
 import type { BriefGenerator } from "./ports.js";
 import { runSyncCycle } from "./run-sync-cycle.js";
+
+function loadOptionalRootEnv(): void {
+  const envPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../.env");
+  if (existsSync(envPath) && typeof process.loadEnvFile === "function") {
+    process.loadEnvFile(envPath);
+  }
+}
+
+loadOptionalRootEnv();
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();

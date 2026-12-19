@@ -1,16 +1,18 @@
 {
-  "description": "WeChat CloudBase NoSQL custom security rules for GitHub Rank Monitor. Apply these exact JSON rules in CloudBase Console -> Database -> Collection -> Permissions -> Custom Security Rules.",
+  "description": "WeChat CloudBase NoSQL permission manifest for GitHub Rank Monitor. Ranking collections use Custom Security Rules (自定义安全规则) to block all client writes while Admin SDK writes bypass client rules. Reader collections use CloudBase's built-in creator-only Simple Permission (仅创建者可读写) so _openid isolation is injected automatically on client queries and .doc(_id) mutations.",
   "collections": {
     "board_latest": {
       "accessModel": "public-read-admin-write",
+      "permissionMode": "custom-security-rules",
       "rules": {
         "read": true,
         "write": false
       },
-      "notes": "Pre-aggregated latest Board documents written exclusively by the GitHub Actions pipeline via CloudBase Node Admin SDK (which bypasses client security rules). Do NOT use the built-in 'All read, creator read/write' preset, which permits client document creation."
+      "notes": "Pre-aggregated latest Board documents written exclusively by the GitHub Actions pipeline via CloudBase Node Admin SDK (which bypasses client security rules). Do NOT use the built-in '所有用户可读，仅创建者可读写' preset, which permits client document creation."
     },
     "snapshots": {
       "accessModel": "public-read-admin-write",
+      "permissionMode": "custom-security-rules",
       "rules": {
         "read": true,
         "write": false
@@ -19,6 +21,7 @@
     },
     "repositories": {
       "accessModel": "public-read-admin-write",
+      "permissionMode": "custom-security-rules",
       "rules": {
         "read": true,
         "write": false
@@ -27,27 +30,21 @@
     },
     "reader_preferences": {
       "accessModel": "owner-openid-read-write",
-      "rules": {
-        "read": "doc._openid == auth.openid",
-        "write": "doc._openid == auth.openid"
-      },
-      "notes": "Per-Reader pinned Language Scope preferences. Corresponds to CloudBase's creator-only isolation; client SDK automatically stamps _openid on document creation."
+      "permissionMode": "builtin-creator-only",
+      "builtinPreset": "仅创建者可读写",
+      "notes": "Per-Reader pinned Language Scope preferences. MUST use CloudBase's built-in '仅创建者可读写' Simple Permission so client queries and .doc(_id).update() automatically enforce _openid == caller without requiring explicit _openid: '{openid}' predicates."
     },
     "reader_bookmarks": {
       "accessModel": "owner-openid-read-write",
-      "rules": {
-        "read": "doc._openid == auth.openid",
-        "write": "doc._openid == auth.openid"
-      },
-      "notes": "Per-Reader Bookmarks scoped strictly to caller _openid. Uses CloudBase auto-generated _id and queries by slugKey within the caller's own documents."
+      "permissionMode": "builtin-creator-only",
+      "builtinPreset": "仅创建者可读写",
+      "notes": "Per-Reader Bookmarks scoped strictly to caller _openid via CloudBase's built-in '仅创建者可读写' Simple Permission. Uses CloudBase auto-generated _id and queries by slugKey within the caller's own documents."
     },
     "reader_read_markers": {
       "accessModel": "owner-openid-read-write",
-      "rules": {
-        "read": "doc._openid == auth.openid",
-        "write": "doc._openid == auth.openid"
-      },
-      "notes": "Per-Reader Read Markers scoped strictly to caller _openid. Supports single-Repository upsert and paginated single-document bulk clear."
+      "permissionMode": "builtin-creator-only",
+      "builtinPreset": "仅创建者可读写",
+      "notes": "Per-Reader Read Markers scoped strictly to caller _openid via CloudBase's built-in '仅创建者可读写' Simple Permission. Supports single-Repository upsert and paginated single-document bulk clear."
     }
   }
 }

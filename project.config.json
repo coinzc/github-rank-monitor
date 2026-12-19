@@ -8,20 +8,12 @@
   "packOptions": {
     "ignore": [
       {
-        "value": "pipeline",
-        "type": "folder"
+        "value": "tsconfig.json",
+        "type": "file"
       },
       {
-        "value": "shared",
-        "type": "folder"
-      },
-      {
-        "value": "docs",
-        "type": "folder"
-      },
-      {
-        "value": ".scratch",
-        "type": "folder"
+        "value": "package.json",
+        "type": "file"
       }
     ]
   },

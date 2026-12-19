@@ -20,55 +20,51 @@ This guide walks a solo maintainer through provisioning WeChat CloudBase, config
 
 In **WeChat DevTools -> Cloud Development Console -> Database** (or Tencent CloudBase Console), create these exact 6 collections:
 
-| Collection | Purpose | Access Model |
+| Collection | Purpose | Permission Mode |
 | --- | --- | --- |
-| `board_latest` | Pre-aggregated latest **Board** read documents (`_id` = `<period>:<languageScope>`) | Public read, Admin SDK write only |
-| `snapshots` | 7-day 2-hour **Snapshots** + permanent UTC+8 daily archive **Snapshots** | Public read, Admin SDK write only |
-| `repositories` | Canonical **Repository** metadata, 30-day **Brief** cache, search index, 30-day **Trajectory** | Public read, Admin SDK write only |
-| `reader_preferences` | Per-**Reader** pinned **Language Scope** order | Owner `_openid` read/write only |
-| `reader_bookmarks` | Per-**Reader** **Bookmark** list | Owner `_openid` read/write only |
-| `reader_read_markers` | Per-**Reader** **Read Marker** history | Owner `_openid` read/write only |
+| `board_latest` | Pre-aggregated latest **Board** read documents (`_id` = `<period>:<languageScope>`) | Custom Security Rules (`read: true`, `write: false`) |
+| `snapshots` | 7-day 2-hour **Snapshots** + permanent UTC+8 daily archive **Snapshots** | Custom Security Rules (`read: true`, `write: false`) |
+| `repositories` | Canonical **Repository** metadata, 30-day **Brief** cache, search index, 30-day **Trajectory** | Custom Security Rules (`read: true`, `write: false`) |
+| `reader_preferences` | Per-**Reader** pinned **Language Scope** order | Built-in **仅创建者可读写** |
+| `reader_bookmarks` | Per-**Reader** **Bookmark** list | Built-in **仅创建者可读写** |
+| `reader_read_markers` | Per-**Reader** **Read Marker** history | Built-in **仅创建者可读写** |
 
-### 2.2 Apply Custom Security Rules
+### 2.2 Apply Collection Permissions
 
 The canonical machine-readable manifest lives in [`docs/cloudbase/security-rules.json`](./cloudbase/security-rules.json).
 
-For **each ranking collection** (`board_latest`, `snapshots`, `repositories`), choose **Custom Security Rules (自定义安全规则)** and paste:
+1. **Ranking collections (`board_latest`, `snapshots`, `repositories`) — Custom Security Rules (自定义安全规则):**
+   Select **Custom Security Rules** and paste:
 
-```json
-{
-  "read": true,
-  "write": false
-}
-```
+   ```json
+   {
+     "read": true,
+     "write": false
+   }
+   ```
 
-> **Important:** Do **not** use CloudBase's built-in "所有用户可读，仅创建者可读写" preset on ranking collections — that preset allows any Mini Program client to insert arbitrary documents. Setting `"write": false` blocks all client writes while the GitHub Actions pipeline writes via the CloudBase Node Admin SDK (which bypasses client rules).
+   > **Important:** Do **not** use CloudBase's built-in "所有用户可读，仅创建者可读写" preset on ranking collections — that preset allows any Mini Program client to insert arbitrary documents. Setting `"write": false` blocks all client writes while the GitHub Actions pipeline writes via the CloudBase Node Admin SDK (which bypasses client rules).
 
-For **each Reader collection** (`reader_preferences`, `reader_bookmarks`, `reader_read_markers`), choose **Custom Security Rules (自定义安全规则)** (or built-in "仅创建者可读写") and verify:
+2. **Reader collections (`reader_preferences`, `reader_bookmarks`, `reader_read_markers`) — Built-in Simple Permission (`仅创建者可读写`):**
+   Select the built-in **仅创建者可读写** permission preset on all three collections.
 
-```json
-{
-  "read": "doc._openid == auth.openid",
-  "write": "doc._openid == auth.openid"
-}
-```
+   > **Important:** Do **not** switch Reader collections to Custom Security Rules (`doc._openid == auth.openid`). CloudBase's built-in **仅创建者可读写** automatically injects `_openid == caller` on client queries (`.orderBy(...).get()`, `.where({ slugKey })`) and `.doc(_id).update()/remove()` calls, whereas Custom Security Rules require every client query to explicitly declare `_openid: '{openid}'` in `.where(...)` or fail with `PERMISSION_DENIED`.
 
 ### 2.3 Create Required Database Indexes
 
-The canonical machine-readable manifest lives in [`docs/cloudbase/indexes.json`](./cloudbase/indexes.json). Create the following indexes in **Database -> Collection -> Index Management**:
+The canonical machine-readable manifest lives in [`docs/cloudbase/indexes.json`](./cloudbase/indexes.json). Create the required indexes in **Database -> Collection -> Index Management**:
 
-| Collection | Index Name | Fields & Direction | Unique | Query Covered |
+| Collection | Index Name | Fields & Direction | Required | Query Covered |
 | --- | --- | --- | --- | --- |
-| `board_latest` | *(primary `_id` only)* | `_id: ASC` (built-in) | Yes | Single-read Board load |
-| `snapshots` | `idx_snapshots_board_archive_date` | `boardKey: ASC`, `isDailyArchive: ASC`, `dateKey: DESC` | No | **Baseline Snapshot** lookup & >7-day fine **Snapshot** pruning |
-| `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | No | Recent 2-hour **Snapshot** inspection |
-| `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | No | Deterministic paginated in-app search ordering |
-| `repositories` | `idx_repositories_search_tokens` | `searchTokens: ASC` | No | Multikey lookup on normalized search tokens |
-| `reader_preferences` | `idx_reader_preferences_openid_updated` | `_openid: ASC`, `updatedAt: DESC` | No | Latest pinned **Language Scope** doc per **Reader** |
-| `reader_bookmarks` | `idx_reader_bookmarks_openid_bookmarked` | `_openid: ASC`, `bookmarkedAt: DESC` | No | Reverse-chronological **Bookmark** pagination |
-| `reader_bookmarks` | `idx_reader_bookmarks_openid_slug` | `_openid: ASC`, `slugKey: ASC` | No | Per-**Reader** **Bookmark** upsert & removal |
-| `reader_read_markers` | `idx_reader_read_markers_openid_last_read` | `_openid: ASC`, `lastReadAt: DESC` | No | Newest-first **Read Marker** hydration (400 cap) |
-| `reader_read_markers` | `idx_reader_read_markers_openid_slug` | `_openid: ASC`, `slugKey: ASC` | No | Per-**Reader** **Read Marker** upsert |
+| `board_latest` | *(primary `_id` only)* | `_id: ASC` (built-in) | Built-in | Single-read Board load |
+| `snapshots` | `idx_snapshots_board_archive_date` | `boardKey: ASC`, `isDailyArchive: ASC`, `dateKey: DESC` | Yes | **Baseline Snapshot** lookup & >7-day fine **Snapshot** pruning |
+| `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | Optional | Manual operational inspection of recent 2-hour **Snapshots** |
+| `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | Yes | Deterministic paginated in-app search sorting (`searchText` regex filter + bounded 20-doc pagination) |
+| `reader_preferences` | `idx_reader_preferences_openid_updated` | `_openid: ASC`, `updatedAt: DESC` | Yes | Latest pinned **Language Scope** doc per **Reader** |
+| `reader_bookmarks` | `idx_reader_bookmarks_openid_bookmarked` | `_openid: ASC`, `bookmarkedAt: DESC` | Yes | Reverse-chronological **Bookmark** pagination |
+| `reader_bookmarks` | `idx_reader_bookmarks_openid_slug` | `_openid: ASC`, `slugKey: ASC` | Yes | Per-**Reader** **Bookmark** upsert & removal |
+| `reader_read_markers` | `idx_reader_read_markers_openid_last_read` | `_openid: ASC`, `lastReadAt: DESC` | Yes | Newest-first **Read Marker** hydration (400 cap) |
+| `reader_read_markers` | `idx_reader_read_markers_openid_slug` | `_openid: ASC`, `slugKey: ASC` | Yes | Per-**Reader** **Read Marker** upsert |
 
 ---
 
@@ -96,11 +92,11 @@ In **GitHub Repository -> Settings -> Secrets and variables -> Actions**, add:
 ### 3.3 Trigger and Verify the First Sync Run
 
 1. Open **GitHub -> Actions -> Sync GitHub Trending Boards** (`.github/workflows/sync-boards.yml`) and click **Run workflow** (`workflow_dispatch`).
-   - Optionally test locally first by copying `.env.example` to `.env` (gitignored), filling in values, and running `pnpm sync`.
+   - Optionally test locally first by copying `.env.example` to `.env` (gitignored), filling in values, and running `pnpm sync` (the pipeline CLI automatically loads the repo-root `.env` when present without overriding existing shell variables).
 2. Confirm the job finishes with exit code `0` (all 54 tracked **Boards** = 3 **Periods** × 18 curated **Language Scopes**).
 3. In CloudBase Console, verify:
    - `board_latest` has documents such as `daily:all`, `weekly:all`, `monthly:all`, `daily:python`, etc., with `isColdStart: true` on Day 1 (hiding misleading `NEW` badges until a **Baseline Snapshot** exists).
-   - `snapshots` contains fine **Snapshots** (`isDailyArchive: false`), and after the 23:55 UTC+8 run contains permanent daily archives (`isDailyArchive: true`, `_id: "<boardKey>#YYYY-MM-DD"`).
+   - `snapshots` contains both fine **Snapshots** (`isDailyArchive: false`) and the current UTC+8 day's upserted archive (`isDailyArchive: true`, `_id: "<boardKey>#YYYY-MM-DD"`), which is refreshed throughout the day and stabilizes after the 23:55 UTC+8 run.
    - `repositories` contains normalized `owner__name` documents with `brief`, `searchText`, `searchTokens`, `latestRankedAt`, and `trajectory`.
 4. Confirm scheduled runs trigger every 2 hours (`cron: "55 1-23/2 * * *"`).
 
@@ -117,6 +113,7 @@ In **GitHub Repository -> Settings -> Secrets and variables -> Actions**, add:
 3. If your AppID has multiple CloudBase environments, set `CLOUDBASE_ENV_ID` in `miniprogram/config.ts` (leave empty `""` to use the AppID's default CloudBase environment).
 4. Open the repository root in **WeChat DevTools**:
    - Run **Tools -> Build npm (工具 -> 构建 npm)** so `miniprogram/miniprogram_npm/` is generated for `@github-rank-monitor/shared` and `tdesign-miniprogram`.
+   - *pnpm note:* If your WeChat DevTools version fails to follow pnpm symlinks under `miniprogram/node_modules` during **Build npm**, add `node-linker=hoisted` to a local `.npmrc` and re-run `pnpm install` before building npm.
    - Confirm **Details -> Local Settings** reflects `project.config.json`: TypeScript compiler enabled, code minification enabled, and **Ignore unused files on upload (`ignoreUploadUnusedFiles`)** enabled.
 5. Verify automated checks locally before previewing or uploading:
    ```bash
@@ -124,7 +121,7 @@ In **GitHub Repository -> Settings -> Secrets and variables -> Actions**, add:
    pnpm test
    pnpm audit:launch
    ```
-6. In **WeChat DevTools -> Details -> Code Dependency Analysis (代码依赖分析)**, confirm the main package size is well below WeChat's **2 MB** limit (source + `@github-rank-monitor/shared` + used TDesign components is typically ~300–450 KB after minification and unused-file pruning; even worst-case uncompressed disk size is < 2 MB).
+6. In **WeChat DevTools -> Details -> Code Dependency Analysis (代码依赖分析)**, confirm the main package size is well below WeChat's **2 MB** limit (source + `@github-rank-monitor/shared` + referenced TDesign components is typically ~300–450 KB after minification and unused-file pruning).
 
 ---
 
@@ -166,7 +163,7 @@ Run through every flow in WeChat DevTools simulator and real-device preview agai
    - [ ] A **Repository** read > 7 days ago re-surfaces as unread if it re-enters as a new entry.
 7. **Me Tab (Pinned Languages, Read History & About)**
    - [ ] Selecting, unpinning, reordering (`上移`/`下移`), and resetting default **Language Scopes** persists silently to `reader_preferences` and immediately reorders the **Board** tab language bar on return.
-   - [ ] Viewing recent **Read Marker** history navigates to detail on tap; tapping `清空全部已读` requires modal confirmation, clears all records in `reader_read_markers`, and immediately restores unread states on the **Board** tab.
+   - [ ] Viewing recent **Read Marker** history navigates to detail on tap; tapping `清空全部已读` requires modal confirmation, clears all Read Marker documents in `reader_read_markers`, and immediately restores unread states on the **Board** tab.
    - [ ] About section clearly communicates GitHub Trending data source, 2-hour update cadence, UTC+8 archival rules, and silent sync.
 8. **CloudBase Permission Isolation**
    - [ ] Attempting a client write to `board_latest` / `snapshots` / `repositories` from DevTools console is rejected by security rules.

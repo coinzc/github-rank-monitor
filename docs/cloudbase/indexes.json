@@ -1,5 +1,5 @@
 {
-  "description": "Required WeChat CloudBase NoSQL indexes for GitHub Rank Monitor. All collections also include CloudBase's built-in primary _id index.",
+  "description": "WeChat CloudBase NoSQL indexes for GitHub Rank Monitor. All collections also include CloudBase's built-in primary _id index.",
   "collections": {
     "board_latest": {
       "indexes": [],
@@ -15,6 +15,7 @@
             "dateKey": -1
           },
           "unique": false,
+          "required": true,
           "purpose": "Serves pipeline Baseline Snapshot range lookup (getLatestDailyArchiveInRange) and 7-day fine Snapshot pruning (deleteFineSnapshotsBefore). Client historical date lookups hit exact _id ('<boardKey>#<dateKey>')."
         },
         {
@@ -24,7 +25,8 @@
             "capturedAt": -1
           },
           "unique": false,
-          "purpose": "Supports operational inspection of recent 2-hour Snapshots per Board ordered by capture time."
+          "required": false,
+          "purpose": "Optional operational index for manual inspection of recent 2-hour Snapshots per Board ordered by capture time."
         }
       ]
     },
@@ -37,15 +39,8 @@
             "_id": 1
           },
           "unique": false,
-          "purpose": "Supports deterministic paginated in-app search sorting (orderBy('totalStars', 'desc').orderBy('_id', 'asc')) without hitting in-memory sort limits."
-        },
-        {
-          "name": "idx_repositories_search_tokens",
-          "keys": {
-            "searchTokens": 1
-          },
-          "unique": false,
-          "purpose": "Multikey index on normalized lowercase searchTokens for collected Repository lookups."
+          "required": true,
+          "purpose": "Serves deterministic paginated in-app search sorting (orderBy('totalStars', 'desc').orderBy('_id', 'asc')) without hitting in-memory sort limits while search filters via searchText regex across collected Repositories."
         }
       ]
     },
@@ -58,6 +53,7 @@
             "updatedAt": -1
           },
           "unique": false,
+          "required": true,
           "purpose": "Serves Reader preference hydration (orderBy('updatedAt', 'desc').limit(1)) scoped by _openid."
         }
       ]
@@ -71,6 +67,7 @@
             "bookmarkedAt": -1
           },
           "unique": false,
+          "required": true,
           "purpose": "Serves reverse-chronological Bookmark pagination scoped by _openid."
         },
         {
@@ -80,6 +77,7 @@
             "slugKey": 1
           },
           "unique": false,
+          "required": true,
           "purpose": "Serves single-Repository Bookmark upsert and removal lookup by slugKey scoped by _openid. Kept non-unique so removeBookmark cleanly reconciles any concurrent multi-device writes."
         }
       ]
@@ -93,6 +91,7 @@
             "lastReadAt": -1
           },
           "unique": false,
+          "required": true,
           "purpose": "Serves newest-first Read Marker hydration (capped at 400 recent entries) and Me tab history display scoped by _openid."
         },
         {
@@ -102,6 +101,7 @@
             "slugKey": 1
           },
           "unique": false,
+          "required": true,
           "purpose": "Serves single-Repository Read Marker upsert lookup by slugKey scoped by _openid."
         }
       ]

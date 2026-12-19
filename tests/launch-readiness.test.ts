@@ -1,35 +1,129 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import {
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { COLLECTIONS } from "../shared/src/index";
 
-const REPO_ROOT = resolve(__dirname, "..");
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MINIPROGRAM_DIR = join(REPO_ROOT, "miniprogram");
 const TWO_MEGABYTES = 2 * 1024 * 1024;
 
 function walkFiles(
   dir: string,
   options: { excludeDirs?: ReadonlySet<string> } = {},
+  visitedDirs: Set<string> = new Set(),
 ): string[] {
   if (!existsSync(dir)) {
     return [];
   }
+  const canonicalDir = realpathSync(dir);
+  if (visitedDirs.has(canonicalDir)) {
+    return [];
+  }
+  visitedDirs.add(canonicalDir);
+
   const results: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (options.excludeDirs?.has(entry.name)) {
-        continue;
-      }
-      results.push(...walkFiles(join(dir, entry.name), options));
-    } else if (entry.isFile()) {
-      results.push(join(dir, entry.name));
+  for (const entry of readdirSync(dir)) {
+    if (options.excludeDirs?.has(entry)) {
+      continue;
+    }
+    const fullPath = join(dir, entry);
+    const stats = statSync(fullPath);
+    if (stats.isDirectory()) {
+      results.push(...walkFiles(fullPath, options, visitedDirs));
+    } else if (stats.isFile()) {
+      results.push(fullPath);
     }
   }
   return results;
 }
 
 function sumFileBytes(filePaths: readonly string[]): number {
-  return filePaths.reduce((total, filePath) => total + statSync(filePath).size, 0);
+  return filePaths.reduce(
+    (total, filePath) => total + statSync(filePath).size,
+    0,
+  );
+}
+
+function collectUsedTDesignDirs(
+  miniprogramJsonFiles: readonly string[],
+  tdesignDistDir: string,
+): string[] {
+  const queue: string[] = [];
+  const visitedDirs = new Set<string>();
+
+  for (const jsonPath of miniprogramJsonFiles) {
+    const parsed = JSON.parse(readFileSync(jsonPath, "utf8")) as {
+      usingComponents?: Record<string, string>;
+    };
+    for (const target of Object.values(parsed.usingComponents ?? {})) {
+      if (target.startsWith("tdesign-miniprogram/")) {
+        const componentDir = target.split("/")[1];
+        if (componentDir) {
+          queue.push(componentDir);
+        }
+      }
+    }
+  }
+
+  for (const sharedRuntimeDir of ["common", "mixins"]) {
+    if (existsSync(join(tdesignDistDir, sharedRuntimeDir))) {
+      queue.push(sharedRuntimeDir);
+    }
+  }
+
+  while (queue.length > 0) {
+    const dirName = queue.shift()!;
+    if (visitedDirs.has(dirName)) {
+      continue;
+    }
+    const absDir = join(tdesignDistDir, dirName);
+    if (!existsSync(absDir)) {
+      continue;
+    }
+    visitedDirs.add(dirName);
+
+    for (const filePath of walkFiles(absDir)) {
+      if (extname(filePath) !== ".json") {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(readFileSync(filePath, "utf8")) as {
+          usingComponents?: Record<string, string>;
+        };
+        for (const target of Object.values(parsed.usingComponents ?? {})) {
+          if (target.startsWith(".")) {
+            const resolvedTarget = resolve(dirname(filePath), target);
+            const relFromDist = relative(tdesignDistDir, resolvedTarget);
+            if (!relFromDist.startsWith("..") && !isAbsolute(relFromDist)) {
+              const siblingDir = relFromDist.split(/[\\/]/)[0];
+              if (siblingDir && !visitedDirs.has(siblingDir)) {
+                queue.push(siblingDir);
+              }
+            }
+          }
+        }
+      } catch {
+        // Skip non-component JSON files
+      }
+    }
+  }
+
+  return Array.from(visitedDirs);
 }
 
 describe("CloudBase security rules and indexes manifests", () => {
@@ -44,7 +138,7 @@ describe("CloudBase security rules and indexes manifests", () => {
     COLLECTIONS.READER_READ_MARKERS,
   ] as const;
 
-  test("declares public-read/admin-write rules for ranking collections and _openid rules for Reader collections", () => {
+  test("declares custom public-read/admin-write rules for ranking collections and built-in creator-only permission for Reader collections", () => {
     const manifestPath = join(
       REPO_ROOT,
       "docs",
@@ -58,30 +152,41 @@ describe("CloudBase security rules and indexes manifests", () => {
         string,
         {
           accessModel: string;
-          rules: { read: boolean | string; write: boolean | string };
+          permissionMode: string;
+          builtinPreset?: string;
+          rules?: { read: boolean | string; write: boolean | string };
         }
       >;
     };
 
     const expectedCollections = Object.values(COLLECTIONS).sort();
-    expect(Object.keys(manifest.collections).sort()).toEqual(expectedCollections);
+    expect(Object.keys(manifest.collections).sort()).toEqual(
+      expectedCollections,
+    );
 
     for (const collectionName of rankingCollections) {
-      expect(manifest.collections[collectionName]?.rules).toEqual({
-        read: true,
-        write: false,
-      });
+      expect(manifest.collections[collectionName]).toEqual(
+        expect.objectContaining({
+          accessModel: "public-read-admin-write",
+          permissionMode: "custom-security-rules",
+          rules: { read: true, write: false },
+        }),
+      );
     }
 
     for (const collectionName of readerCollections) {
-      expect(manifest.collections[collectionName]?.rules).toEqual({
-        read: "doc._openid == auth.openid",
-        write: "doc._openid == auth.openid",
-      });
+      expect(manifest.collections[collectionName]).toEqual(
+        expect.objectContaining({
+          accessModel: "owner-openid-read-write",
+          permissionMode: "builtin-creator-only",
+          builtinPreset: "仅创建者可读写",
+        }),
+      );
+      expect(manifest.collections[collectionName]?.rules).toBeUndefined();
     }
   });
 
-  test("documents required composite and single-field indexes matching actual CloudBase queries", () => {
+  test("documents required composite indexes matching actual CloudBase queries", () => {
     const indexesPath = join(REPO_ROOT, "docs", "cloudbase", "indexes.json");
     expect(existsSync(indexesPath)).toBe(true);
 
@@ -93,6 +198,7 @@ describe("CloudBase security rules and indexes manifests", () => {
             name: string;
             keys: Record<string, 1 | -1>;
             unique: boolean;
+            required: boolean;
             purpose: string;
           }>;
         }
@@ -100,31 +206,35 @@ describe("CloudBase security rules and indexes manifests", () => {
     };
 
     const expectedCollections = Object.values(COLLECTIONS).sort();
-    expect(Object.keys(manifest.collections).sort()).toEqual(expectedCollections);
+    expect(Object.keys(manifest.collections).sort()).toEqual(
+      expectedCollections,
+    );
 
     expect(manifest.collections[COLLECTIONS.SNAPSHOTS]?.indexes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           keys: { boardKey: 1, isDailyArchive: 1, dateKey: -1 },
+          required: true,
+        }),
+        expect.objectContaining({
+          keys: { boardKey: 1, capturedAt: -1 },
+          required: false,
         }),
       ]),
     );
 
-    expect(manifest.collections[COLLECTIONS.REPOSITORIES]?.indexes).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          keys: { totalStars: -1, _id: 1 },
-        }),
-        expect.objectContaining({
-          keys: { searchTokens: 1 },
-        }),
-      ]),
-    );
+    expect(manifest.collections[COLLECTIONS.REPOSITORIES]?.indexes).toEqual([
+      expect.objectContaining({
+        keys: { totalStars: -1, _id: 1 },
+        required: true,
+      }),
+    ]);
 
     expect(manifest.collections[COLLECTIONS.READER_PREFERENCES]?.indexes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           keys: { _openid: 1, updatedAt: -1 },
+          required: true,
         }),
       ]),
     );
@@ -133,9 +243,11 @@ describe("CloudBase security rules and indexes manifests", () => {
       expect.arrayContaining([
         expect.objectContaining({
           keys: { _openid: 1, bookmarkedAt: -1 },
+          required: true,
         }),
         expect.objectContaining({
           keys: { _openid: 1, slugKey: 1 },
+          required: true,
         }),
       ]),
     );
@@ -146,9 +258,11 @@ describe("CloudBase security rules and indexes manifests", () => {
       expect.arrayContaining([
         expect.objectContaining({
           keys: { _openid: 1, lastReadAt: -1 },
+          required: true,
         }),
         expect.objectContaining({
           keys: { _openid: 1, slugKey: 1 },
+          required: true,
         }),
       ]),
     );
@@ -180,8 +294,14 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
     const forbiddenPatterns: ReadonlyArray<{ label: string; pattern: RegExp }> = [
       { label: "GitHub OAuth URL", pattern: /github\.com\/login\/oauth/i },
       { label: "OAuth authorize endpoint", pattern: /oauth\/authorize/i },
-      { label: "Overt AI generation branding", pattern: /AI\s*(生成|摘要|总结|解读|助手|对话)/i },
-      { label: "ChatGPT/OpenAI/DeepSeek branding", pattern: /\b(ChatGPT|OpenAI|DeepSeek)\b/i },
+      {
+        label: "Overt AI generation branding",
+        pattern: /AI\s*(生成|摘要|总结|解读|助手|对话)/i,
+      },
+      {
+        label: "ChatGPT/OpenAI/DeepSeek branding",
+        pattern: /\b(ChatGPT|OpenAI|DeepSeek)\b/i,
+      },
       { label: "Explicit LLM branding in UI", pattern: /(人工智能|大模型)/ },
     ];
 
@@ -249,34 +369,74 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
     expect(projectConfig.setting.minifyWXML).toBe(true);
     expect(projectConfig.setting.minifyWXSS).toBe(true);
 
-    const ignoredFolders = projectConfig.packOptions.ignore.map(
+    const ignoredEntries = projectConfig.packOptions.ignore.map(
       (rule) => rule.value,
     );
-    expect(ignoredFolders).toEqual(
-      expect.arrayContaining(["pipeline", "shared", "docs", ".scratch"]),
+    expect(ignoredEntries).toEqual(
+      expect.arrayContaining(["tsconfig.json", "package.json"]),
     );
 
     const miniprogramSourceBytes = sumFileBytes(miniprogramSourceFiles);
-    const sharedRuntimeFiles = walkFiles(join(REPO_ROOT, "shared", "dist")).filter(
-      (filePath) => filePath.endsWith(".js"),
-    );
+    const sharedRuntimeFiles = walkFiles(
+      join(REPO_ROOT, "shared", "dist"),
+    ).filter((filePath) => filePath.endsWith(".js"));
     const sharedRuntimeBytes = sumFileBytes(sharedRuntimeFiles);
 
+    const miniprogramRequire = createRequire(
+      join(MINIPROGRAM_DIR, "package.json"),
+    );
+    const tdesignPackageJsonPath = miniprogramRequire.resolve(
+      "tdesign-miniprogram/package.json",
+    );
     const tdesignDistDir = join(
-      MINIPROGRAM_DIR,
-      "node_modules",
-      "tdesign-miniprogram",
+      dirname(tdesignPackageJsonPath),
       "miniprogram_dist",
     );
-    const tdesignFullBytes = sumFileBytes(walkFiles(tdesignDistDir));
+    expect(existsSync(tdesignDistDir)).toBe(true);
 
-    // Even the worst-case uncompressed bundle (before DevTools minification and unused-file pruning)
-    // must remain strictly below WeChat's 2 MB main package ceiling.
-    const worstCaseUncompressedBytes =
-      miniprogramSourceBytes + sharedRuntimeBytes + tdesignFullBytes;
+    const miniprogramJsonFiles = miniprogramSourceFiles.filter(
+      (filePath) => extname(filePath) === ".json",
+    );
+    const usedTDesignDirs = collectUsedTDesignDirs(
+      miniprogramJsonFiles,
+      tdesignDistDir,
+    );
+    expect(usedTDesignDirs).toEqual(
+      expect.arrayContaining(["loading", "empty", "tag", "button", "common"]),
+    );
+
+    const usedTDesignBytes = usedTDesignDirs.reduce(
+      (total, dirName) =>
+        total + sumFileBytes(walkFiles(join(tdesignDistDir, dirName))),
+      0,
+    );
+
     expect(miniprogramSourceBytes).toBeGreaterThan(0);
     expect(sharedRuntimeBytes).toBeGreaterThan(0);
-    expect(worstCaseUncompressedBytes).toBeLessThan(TWO_MEGABYTES);
+    expect(usedTDesignBytes).toBeGreaterThan(0);
+
+    // With ignoreUploadUnusedFiles enabled, WeChat DevTools uploads source + shared runtime +
+    // referenced TDesign components (well below 1 MB even before minification).
+    const activeMainPackageBytes =
+      miniprogramSourceBytes + sharedRuntimeBytes + usedTDesignBytes;
+    expect(activeMainPackageBytes).toBeLessThan(TWO_MEGABYTES);
+
+    // If miniprogram_npm has been built in DevTools, verify its referenced subset too.
+    const builtNpmTDesignDir = join(
+      MINIPROGRAM_DIR,
+      "miniprogram_npm",
+      "tdesign-miniprogram",
+    );
+    if (existsSync(builtNpmTDesignDir)) {
+      const builtUsedBytes = usedTDesignDirs.reduce(
+        (total, dirName) =>
+          total + sumFileBytes(walkFiles(join(builtNpmTDesignDir, dirName))),
+        0,
+      );
+      expect(
+        miniprogramSourceBytes + sharedRuntimeBytes + builtUsedBytes,
+      ).toBeLessThan(TWO_MEGABYTES);
+    }
   });
 });
 
@@ -315,6 +475,7 @@ describe("Maintainer provisioning guide and GitHub Actions workflow", () => {
     for (const secretName of requiredSecrets) {
       expect(guide).toContain(secretName);
     }
+    expect(guide).toContain("仅创建者可读写");
     expect(guide).toContain("workflow_dispatch");
     expect(guide).toContain("WeChat DevTools");
   });
