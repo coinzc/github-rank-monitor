@@ -7,6 +7,7 @@
     "build:shared": "pnpm --filter @github-rank-monitor/shared build",
     "typecheck": "pnpm build:shared && pnpm -r typecheck",
     "test": "pnpm build:shared && vitest run",
+    "audit:launch": "pnpm build:shared && vitest run tests/launch-readiness.test.ts",
     "sync": "pnpm build:shared && pnpm --filter @github-rank-monitor/pipeline sync"
   },
   "devDependencies": {

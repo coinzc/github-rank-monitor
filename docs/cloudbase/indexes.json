@@ -1,0 +1,110 @@
+{
+  "description": "Required WeChat CloudBase NoSQL indexes for GitHub Rank Monitor. All collections also include CloudBase's built-in primary _id index.",
+  "collections": {
+    "board_latest": {
+      "indexes": [],
+      "notes": "All reads and writes target exact _id (boardKey = '<period>:<languageScope>'), served directly by the primary _id index."
+    },
+    "snapshots": {
+      "indexes": [
+        {
+          "name": "idx_snapshots_board_archive_date",
+          "keys": {
+            "boardKey": 1,
+            "isDailyArchive": 1,
+            "dateKey": -1
+          },
+          "unique": false,
+          "purpose": "Serves pipeline Baseline Snapshot range lookup (getLatestDailyArchiveInRange) and 7-day fine Snapshot pruning (deleteFineSnapshotsBefore). Client historical date lookups hit exact _id ('<boardKey>#<dateKey>')."
+        },
+        {
+          "name": "idx_snapshots_board_captured",
+          "keys": {
+            "boardKey": 1,
+            "capturedAt": -1
+          },
+          "unique": false,
+          "purpose": "Supports operational inspection of recent 2-hour Snapshots per Board ordered by capture time."
+        }
+      ]
+    },
+    "repositories": {
+      "indexes": [
+        {
+          "name": "idx_repositories_stars_id",
+          "keys": {
+            "totalStars": -1,
+            "_id": 1
+          },
+          "unique": false,
+          "purpose": "Supports deterministic paginated in-app search sorting (orderBy('totalStars', 'desc').orderBy('_id', 'asc')) without hitting in-memory sort limits."
+        },
+        {
+          "name": "idx_repositories_search_tokens",
+          "keys": {
+            "searchTokens": 1
+          },
+          "unique": false,
+          "purpose": "Multikey index on normalized lowercase searchTokens for collected Repository lookups."
+        }
+      ]
+    },
+    "reader_preferences": {
+      "indexes": [
+        {
+          "name": "idx_reader_preferences_openid_updated",
+          "keys": {
+            "_openid": 1,
+            "updatedAt": -1
+          },
+          "unique": false,
+          "purpose": "Serves Reader preference hydration (orderBy('updatedAt', 'desc').limit(1)) scoped by _openid."
+        }
+      ]
+    },
+    "reader_bookmarks": {
+      "indexes": [
+        {
+          "name": "idx_reader_bookmarks_openid_bookmarked",
+          "keys": {
+            "_openid": 1,
+            "bookmarkedAt": -1
+          },
+          "unique": false,
+          "purpose": "Serves reverse-chronological Bookmark pagination scoped by _openid."
+        },
+        {
+          "name": "idx_reader_bookmarks_openid_slug",
+          "keys": {
+            "_openid": 1,
+            "slugKey": 1
+          },
+          "unique": false,
+          "purpose": "Serves single-Repository Bookmark upsert and removal lookup by slugKey scoped by _openid. Kept non-unique so removeBookmark cleanly reconciles any concurrent multi-device writes."
+        }
+      ]
+    },
+    "reader_read_markers": {
+      "indexes": [
+        {
+          "name": "idx_reader_read_markers_openid_last_read",
+          "keys": {
+            "_openid": 1,
+            "lastReadAt": -1
+          },
+          "unique": false,
+          "purpose": "Serves newest-first Read Marker hydration (capped at 400 recent entries) and Me tab history display scoped by _openid."
+        },
+        {
+          "name": "idx_reader_read_markers_openid_slug",
+          "keys": {
+            "_openid": 1,
+            "slugKey": 1
+          },
+          "unique": false,
+          "purpose": "Serves single-Repository Read Marker upsert lookup by slugKey scoped by _openid."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "description": "WeChat CloudBase NoSQL custom security rules for GitHub Rank Monitor. Apply these exact JSON rules in CloudBase Console -> Database -> Collection -> Permissions -> Custom Security Rules.",
+  "collections": {
+    "board_latest": {
+      "accessModel": "public-read-admin-write",
+      "rules": {
+        "read": true,
+        "write": false
+      },
+      "notes": "Pre-aggregated latest Board documents written exclusively by the GitHub Actions pipeline via CloudBase Node Admin SDK (which bypasses client security rules). Do NOT use the built-in 'All read, creator read/write' preset, which permits client document creation."
+    },
+    "snapshots": {
+      "accessModel": "public-read-admin-write",
+      "rules": {
+        "read": true,
+        "write": false
+      },
+      "notes": "Fine-grained 7-day Snapshots and permanent UTC+8 daily archive Snapshots written exclusively by the pipeline via Admin SDK."
+    },
+    "repositories": {
+      "accessModel": "public-read-admin-write",
+      "rules": {
+        "read": true,
+        "write": false
+      },
+      "notes": "Canonical Repository metadata, Brief cache, search index fields, and 30-day Trajectory history written exclusively by the pipeline via Admin SDK."
+    },
+    "reader_preferences": {
+      "accessModel": "owner-openid-read-write",
+      "rules": {
+        "read": "doc._openid == auth.openid",
+        "write": "doc._openid == auth.openid"
+      },
+      "notes": "Per-Reader pinned Language Scope preferences. Corresponds to CloudBase's creator-only isolation; client SDK automatically stamps _openid on document creation."
+    },
+    "reader_bookmarks": {
+      "accessModel": "owner-openid-read-write",
+      "rules": {
+        "read": "doc._openid == auth.openid",
+        "write": "doc._openid == auth.openid"
+      },
+      "notes": "Per-Reader Bookmarks scoped strictly to caller _openid. Uses CloudBase auto-generated _id and queries by slugKey within the caller's own documents."
+    },
+    "reader_read_markers": {
+      "accessModel": "owner-openid-read-write",
+      "rules": {
+        "read": "doc._openid == auth.openid",
+        "write": "doc._openid == auth.openid"
+      },
+      "notes": "Per-Reader Read Markers scoped strictly to caller _openid. Supports single-Repository upsert and paginated single-document bulk clear."
+    }
+  }
+}
