@@ -9,7 +9,7 @@
   "window": {
     "backgroundTextStyle": "dark",
     "navigationBarBackgroundColor": "#ffffff",
-    "navigationBarTitleText": "GitHub 榜单",
+    "navigationBarTitleText": "星标雷达",
     "navigationBarTextStyle": "black",
     "backgroundColor": "#f6f8fa"
   },

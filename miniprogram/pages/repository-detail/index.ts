@@ -230,7 +230,7 @@ Page<DetailPageData, DetailPageCustom>({
     const slug = this.data.slug || this.targetSlug;
     if (!slug) {
       return {
-        title: "GitHub 榜单 · 发现热门开源仓库",
+        title: "星标雷达 · 发现热门开源仓库",
         path: "/pages/board/index",
       };
     }
