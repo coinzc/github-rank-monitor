@@ -1,7 +1,7 @@
 <view class="search-page">
   <view class="search-header">
     <view class="search-input-box">
-      <text class="search-input-glyph">⌕</text>
+      <view class="icon-search" />
       <input
         class="search-input"
         type="text"

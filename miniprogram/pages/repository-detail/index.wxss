@@ -8,16 +8,16 @@
   flex-direction: column;
 }
 
-/* Static Ink Hero connected to navigation bar */
+/* Light radar Hero seamlessly connected to white navigation bar */
 .hero {
-  padding: var(--sp-3) var(--gutter) var(--sp-5);
-  background-color: var(--ink);
+  padding: var(--sp-3) var(--gutter) var(--sp-4);
+  background-color: var(--sheet);
   background-image: repeating-radial-gradient(
-    circle at 92% 0%,
-    transparent 0 54rpx,
-    var(--scope-ring) 54rpx 56rpx
+    circle at 96% -8%,
+    transparent 0 56rpx,
+    var(--radar-ring) 56rpx 58rpx
   );
-  color: var(--scope-text);
+  border-bottom: 1rpx solid var(--hairline);
 }
 
 .hero-top {
@@ -37,8 +37,8 @@
 .hero-owner {
   display: block;
   font-family: var(--font-mono);
-  font-size: var(--fs-meta);
-  color: var(--scope-text-dim);
+  font-size: 23rpx;
+  color: var(--text-muted);
   line-height: 1.4;
   margin-bottom: 4rpx;
 }
@@ -47,25 +47,25 @@
   display: block;
   font-size: var(--fs-display);
   font-weight: 700;
-  color: var(--scope-text);
-  line-height: 1.2;
+  color: var(--ink);
+  line-height: 1.22;
 }
 
 .bookmark-btn {
   flex-shrink: 0;
   padding: 10rpx 24rpx;
   border-radius: 999rpx;
-  border: 1rpx solid var(--scope-border);
-  background-color: var(--scope-surface);
-  color: var(--scope-text);
+  border: 1rpx solid var(--hairline);
+  background-color: var(--mist);
+  color: var(--ink);
   font-size: var(--fs-meta);
   font-weight: 600;
 }
 
 .bookmark-btn--active {
-  border-color: var(--star);
-  background-color: var(--star);
-  color: var(--ink);
+  border-color: rgba(232, 154, 28, 0.45);
+  background-color: var(--star-soft);
+  color: var(--star-ink);
   font-weight: 700;
 }
 
@@ -79,12 +79,12 @@
 
 .hero-meta {
   font-size: 23rpx;
-  color: var(--scope-text-dim);
+  color: var(--text-secondary);
 }
 
 .hero-ranked-time {
   font-size: 22rpx;
-  color: var(--scope-text-faint);
+  color: var(--text-muted);
 }
 
 /* Body containers */
@@ -243,7 +243,7 @@
   background-color: var(--sheet);
   color: var(--text-primary);
   font-weight: 700;
-  box-shadow: 0 1rpx 3rpx rgba(20, 27, 38, 0.08);
+  box-shadow: 0 1rpx 3rpx rgba(24, 34, 50, 0.08);
 }
 
 .chart-summary {
@@ -291,7 +291,7 @@
 
 .press-ink {
   background-color: var(--ink-elevated);
-  transform: scale(0.985);
+  transform: scale(0.988);
 }
 
 .share-btn {

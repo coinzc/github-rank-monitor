@@ -15,9 +15,10 @@ const CHART_THEME = {
   starsFillTop: "rgba(232, 154, 28, 0.22)",
   starsFillBottom: "rgba(232, 154, 28, 0.0)",
   rankLineColor: "#1A5CFF",
-  axisFont: '600 11px "DIN Alternate", "Roboto Condensed", "SF Mono", sans-serif',
+  axisFont:
+    '600 11px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif',
   calloutFont:
-    '700 12px "DIN Alternate", "Roboto Condensed", "SF Mono", sans-serif',
+    '700 12px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif',
 } as const;
 
 interface MetricDescriptor {

@@ -1,31 +1,30 @@
 <view class="board-page">
-  <!-- Top full-bleed dark radar scope -->
+  <!-- Unified light radar console connected to white navigation bar -->
   <view class="scope {{isSweeping ? 'scope--sweeping' : ''}}">
     <view class="scope__sweep" />
 
-    <view class="scope-header">
-      <text class="scope-heading">{{activePeriodLabel}} · {{activeLanguageLabel}}</text>
-      <view class="scope-scan-meta" wx:if="{{updatedLabel}}">
-        <text class="scope-beacon">●</text>
-        <text class="num scope-timestamp">{{updatedLabel}} 扫描</text>
-      </view>
-    </view>
-
-    <view class="scope-period-row">
+    <!-- Row 1: Period segmented control + Search trigger side-by-side -->
+    <view class="scope-toolbar">
       <view class="period-seg">
         <view
           wx:for="{{periodOptions}}"
           wx:key="period"
           class="period-seg__item {{activePeriod === item.period ? 'period-seg__item--active' : ''}}"
-          hover-class="{{activePeriod === item.period ? '' : 'press-scope'}}"
+          hover-class="{{activePeriod === item.period ? '' : 'press-chip'}}"
           data-period="{{item.period}}"
           bind:tap="onSelectPeriod"
         >
           {{item.label}}
         </view>
       </view>
+
+      <view class="scope-search" hover-class="press-chip" bind:tap="onOpenSearch">
+        <view class="icon-search" />
+        <text class="scope-search-text">搜索仓库 / 语言 / 速览</text>
+      </view>
     </view>
 
+    <!-- Row 2: Pinned-first Language Scope pills -->
     <scroll-view
       class="language-scroll"
       scroll-x="{{true}}"
@@ -46,14 +45,7 @@
       </view>
     </scroll-view>
 
-    <view class="scope-search" hover-class="press-scope" bind:tap="onOpenSearch">
-      <text class="scope-search-icon">⌕</text>
-      <text class="scope-search-text">搜索已收录仓库：名称 / 语言 / 标签 / 速览</text>
-    </view>
-  </view>
-
-  <!-- Light filter strip & historical archive indicator -->
-  <view class="board-subbar">
+    <!-- Row 3: Quick filters & historical date trigger inside the same console -->
     <view class="filter-bar">
       <view class="filter-pills">
         <view
@@ -93,8 +85,11 @@
         </view>
       </picker>
     </view>
+  </view>
 
-    <view class="history-banner" wx:if="{{selectedDate}}">
+  <!-- Historical archive banner (only when viewing past date) -->
+  <view class="history-banner-wrap" wx:if="{{selectedDate}}">
+    <view class="history-banner">
       <text class="history-banner-text">历史归档 · {{selectedDate}}</text>
       <view
         class="history-return-btn"
@@ -103,6 +98,18 @@
       >
         返回今日
       </view>
+    </view>
+  </view>
+
+  <!-- Quiet 1-line instrument readout caption -->
+  <view
+    class="readout-caption"
+    wx:if="{{status === 'ready' || updatedLabel}}"
+  >
+    <text class="readout-heading">{{activePeriodLabel}} · {{activeLanguageLabel}}</text>
+    <view class="readout-scan-meta" wx:if="{{updatedLabel}}">
+      <text class="readout-beacon">✦</text>
+      <text class="num readout-timestamp">{{updatedLabel}} 扫描</text>
     </view>
   </view>
 
@@ -184,7 +191,11 @@
 
         <view class="entry-meta">
           <text class="meta-line">{{item.metaLine}}</text>
-          <text class="num gain">★ +{{item.starsGainedLabel}} {{gainUnitLabel}}</text>
+          <view class="gain-wrap">
+            <text class="gain-star">★</text>
+            <text class="num gain-num">+{{item.starsGainedLabel}}</text>
+            <text class="gain-unit">{{gainUnitLabel}}</text>
+          </view>
         </view>
       </view>
     </view>

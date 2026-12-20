@@ -1,6 +1,6 @@
 {
   "navigationBarTitleText": "搜索已收录仓库",
-  "backgroundTextStyle": "light",
+  "backgroundTextStyle": "dark",
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-empty": "tdesign-miniprogram/empty/empty",

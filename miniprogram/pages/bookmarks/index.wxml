@@ -1,7 +1,7 @@
 <view class="bookmarks-page">
   <view class="bookmarks-toolbar" wx:if="{{status === 'ready' && totalCount > 0}}">
     <view class="search-input-box bookmarks-search">
-      <text class="search-input-glyph">⌕</text>
+      <view class="icon-search" />
       <input
         class="search-input"
         type="text"

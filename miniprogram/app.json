@@ -7,13 +7,13 @@
     "pages/search/index"
   ],
   "window": {
-    "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#141B26",
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#ffffff",
     "navigationBarTitleText": "星标雷达",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#E9EEF4",
-    "backgroundColorTop": "#141B26",
-    "backgroundColorBottom": "#E9EEF4"
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F4F7FB",
+    "backgroundColorTop": "#ffffff",
+    "backgroundColorBottom": "#F4F7FB"
   },
   "tabBar": {
     "color": "#687384",
