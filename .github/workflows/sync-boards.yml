@@ -2,8 +2,8 @@ name: Sync GitHub Trending Boards
 
 on:
   schedule:
-    # Every 2 hours, aligning with 23:55 UTC+8 (15:55 UTC)
-    - cron: "55 1-23/2 * * *"
+    # Twice daily at 08:00 and 20:00 UTC+8 (00:00 and 12:00 UTC)
+    - cron: "0 0,12 * * *"
   workflow_dispatch: {}
 
 concurrency:
@@ -40,4 +40,5 @@ jobs:
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          MAX_BRIEFS_PER_CYCLE: ${{ vars.MAX_BRIEFS_PER_CYCLE || '20' }}
         run: pnpm sync

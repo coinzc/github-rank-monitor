@@ -23,8 +23,8 @@
 | 集合名称 | 用途 | 权限模式 |
 | --- | --- | --- |
 | `board_latest` | 预聚合的最新榜单读模型（`_id` = `<period>:<languageScope>`） | 自定义安全规则（`read: true`, `write: false`） |
-| `snapshots` | 最近 7 天 2 小时粒度快照 + 永久 UTC+8 日终历史归档 | 自定义安全规则（`read: true`, `write: false`） |
-| `repositories` | 仓库元数据、30 天中文「项目速览」缓存、搜索字段与近 30 天轨迹 | 自定义安全规则（`read: true`, `write: false`） |
+| `snapshots` | 最近 7 天每次采集快照 + 永久 UTC+8 日终历史归档 | 自定义安全规则（`read: true`, `write: false`） |
+| `repositories` | 仓库元数据、90 天中文「项目速览」缓存、搜索字段与近 30 天轨迹 | 自定义安全规则（`read: true`, `write: false`） |
 | `reader_preferences` | 用户置顶语言顺序偏好 | 内置 **仅创建者可读写** |
 | `reader_bookmarks` | 用户收藏列表 | 内置 **仅创建者可读写** |
 | `reader_read_markers` | 用户已读记录 | 内置 **仅创建者可读写** |
@@ -58,7 +58,7 @@
 | --- | --- | --- | --- | --- |
 | `board_latest` | *（仅默认 `_id` 主键）* | `_id: ASC`（内置） | 内置 | 榜单页单次主键读取 |
 | `snapshots` | `idx_snapshots_board_archive_date` | `boardKey: ASC`, `isDailyArchive: ASC`, `dateKey: DESC` | 必需 | 流水线基线快照范围查询与超 7 天细粒度快照清理 |
-| `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | 可选 | 运维排查时按采集时间查看近 2 小时快照 |
+| `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | 可选 | 运维排查时按采集时间查看近期快照 |
 | `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | 必需 | 站内搜索（`searchText` 正则过滤）的确定性 20 条分页排序，避免内存排序超限 |
 | `reader_preferences` | `idx_reader_preferences_openid_updated` | `_openid: ASC`, `updatedAt: DESC` | 必需 | 按 `_openid` 读取最新置顶语言偏好 |
 | `reader_bookmarks` | `idx_reader_bookmarks_openid_bookmarked` | `_openid: ASC`, `bookmarkedAt: DESC` | 必需 | 按 `_openid` 倒序分页拉取收藏列表 |
@@ -87,7 +87,7 @@
 | `LLM_API_KEY` | 推荐 | 对应的 API Key |
 | `LLM_MODEL` | 推荐 | 模型名称（如 `deepseek-chat`） |
 
-`GITHUB_TOKEN` 由 GitHub Actions 自动注入（见 `.github/workflows/sync-boards.yml`），用于认证 GitHub REST 元数据与 README 摘要请求。
+`GITHUB_TOKEN` 由 GitHub Actions 自动注入（见 `.github/workflows/sync-boards.yml`），用于认证 GitHub REST 元数据与 README 摘要请求。如需调整单次非主榜「项目速览」生成上限（默认 `20`，设为 `0` 则仅为主页 `daily:all` 生成），可在仓库 **Variables** 中配置 `MAX_BRIEFS_PER_CYCLE`。
 
 ### 3.3 触发并验证首次同步
 
@@ -96,9 +96,9 @@
 2. 确认工作流执行成功（退出码 `0`，覆盖全部 54 个追踪榜单 = 3 个周期 × 18 个语言范围）。
 3. 在云开发控制台核对数据：
    - `board_latest` 中已生成 `daily:all`、`weekly:all`、`monthly:all`、`daily:python` 等文档；首日冷启动时 `isColdStart: true`（在次日产生基线快照前自动隐藏 `NEW` 与排名波动标签）。
-   - `snapshots` 中每次运行都会写入一条 2 小时细粒度快照（`isDailyArchive: false`），并同步更新当天 UTC+8 归档文档（`isDailyArchive: true`，`_id: "<boardKey>#YYYY-MM-DD"`）；当日文档会在 23:55 UTC+8 运行后定稿永久留存。
-   - `repositories` 中已生成规范化的 `owner__name` 文档，包含 `brief`、`searchText`、`searchTokens`、`latestRankedAt` 与 `trajectory`。
-4. 确认定时任务按每 2 小时一次自动调度（`cron: "55 1-23/2 * * *"`，对齐北京时间 23:55）。
+   - `snapshots` 中每次运行都会写入一条细粒度快照（`isDailyArchive: false`），并同步更新当天 UTC+8 归档文档（`isDailyArchive: true`，`_id: "<boardKey>#YYYY-MM-DD"`）；当日文档会在北京时间 20:00 运行后定稿永久留存。
+   - `repositories` 中已生成规范化的 `owner__name` 文档，包含 `brief`（90 天缓存、README 截断 2,000 字符）、`searchText`、`searchTokens`、`latestRankedAt` 与 `trajectory`。
+4. 确认定时任务按每日两次（北京时间 08:00 与 20:00）自动调度（`cron: "0 0,12 * * *"`）。
 
 ---
 
@@ -164,7 +164,7 @@
 7. **「我的」页面（置顶语言、已读历史与关于）**
    - [ ] 在置顶语言管理中添加、取消置顶、上移/下移与恢复默认，静默保存到 `reader_preferences`，切回榜单页立即按新顺序展示语言栏。
    - [ ] 浏览最近已读记录可点击进入仓库详情；点击 `清空全部已读` 弹出二次确认框，确认后清空 `reader_read_markers` 中全部已读文档，切回榜单页所有条目立即恢复未读。
-   - [ ] 「关于与数据说明」清晰展示 GitHub Trending 数据来源、2 小时更新频率、UTC+8 归档规则与静默同步说明。
+   - [ ] 「关于与数据说明」清晰展示 GitHub Trending 数据来源、每日 08:00 / 20:00 更新频率、UTC+8 归档规则与静默同步说明。
 8. **CloudBase 权限隔离验证**
    - [ ] 在开发者工具控制台尝试向 `board_latest` / `snapshots` / `repositories` 写入测试数据，确认被安全规则拒绝。
    - [ ] 使用两个不同微信账号登录预览，确认双方无法读取或修改彼此的 `reader_preferences`、`reader_bookmarks`、`reader_read_markers`。

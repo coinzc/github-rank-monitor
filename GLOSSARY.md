@@ -35,7 +35,7 @@ A single **Repository**'s placement within a **Snapshot**, recording its rank, m
 _Avoid_: Row, card, ranking item, record
 
 **Brief**:
-A concise Chinese overview of a **Repository** covering its one-line positioning, core highlights, typical use cases, and technology tags, refreshed on a 30-day freshness window.
+A concise Chinese overview of a **Repository** covering its one-line positioning, core highlights, typical use cases, and technology tags, refreshed on a 90-day freshness window.
 _Avoid_: Summary, translation, AI text, intro
 
 **Trajectory**:

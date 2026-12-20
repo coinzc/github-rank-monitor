@@ -124,7 +124,7 @@ export const COLLECTIONS = {
   READER_READ_MARKERS: "reader_read_markers",
 } as const;
 
-export const BRIEF_FRESHNESS_DAYS = 30;
+export const BRIEF_FRESHNESS_DAYS = 90;
 const BRIEF_FRESHNESS_MS = BRIEF_FRESHNESS_DAYS * 24 * 60 * 60 * 1000;
 
 export interface Brief {

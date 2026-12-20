@@ -154,11 +154,11 @@
       </view>
       <view class="about-entry">
         <text class="about-key">更新频率</text>
-        <text class="about-value">后台每 2 小时自动采集一次最新榜单快照，榜单页顶部展示的时间为最近一次采集的北京时间（UTC+8）。</text>
+        <text class="about-value">后台每日 08:00 与 20:00（北京时间）自动采集一次最新榜单快照，榜单页顶部展示的时间为最近一次采集的北京时间（UTC+8）。</text>
       </view>
       <view class="about-entry">
         <text class="about-key">归档与留存</text>
-        <text class="about-value">以北京时间（UTC+8）每日 23:55 作为日终归档节点；最近 7 天保留 2 小时粒度快照，超过 7 天自动保留每日一份永久历史归档，可在榜单页按历史日期回看。</text>
+        <text class="about-value">每日以北京时间（UTC+8）20:00 采集结果作为当日日终归档；最近 7 天保留每次采集快照，超过 7 天自动保留每日一份永久历史归档，可在榜单页按历史日期回看。</text>
       </view>
       <view class="about-entry">
         <text class="about-key">状态同步</text>

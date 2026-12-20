@@ -55,6 +55,15 @@ function parsePositiveIntEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseNonNegativeIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 async function main(): Promise<void> {
   const store = createCloudBaseRankingStore({
     envId: requireEnv("TCB_ENV_ID"),
@@ -68,9 +77,9 @@ async function main(): Promise<void> {
 
   const briefGenerator = buildOptionalBriefGenerator();
   const repositoryConcurrency = parsePositiveIntEnv("SYNC_REPO_CONCURRENCY", 5);
-  const maxBriefGenerationsPerCycle = parsePositiveIntEnv(
+  const maxBriefGenerationsPerCycle = parseNonNegativeIntEnv(
     "MAX_BRIEFS_PER_CYCLE",
-    120,
+    20,
   );
 
   const result = await runSyncCycle(

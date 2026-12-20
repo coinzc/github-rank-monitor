@@ -83,7 +83,7 @@ export interface SyncCycleResult {
 const MAX_CONSECUTIVE_FAILURES = 3;
 const MAX_FAILURE_RATIO = 0.2;
 const FINE_SNAPSHOT_RETENTION_DAYS = 7;
-const README_EXCERPT_MAX_CHARS = 4000;
+const README_EXCERPT_MAX_CHARS = 2000;
 const MAX_CONSECUTIVE_BRIEF_FAILURES = 5;
 
 interface CycleRepositoryContext {

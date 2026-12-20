@@ -1029,7 +1029,7 @@ describe("runSyncCycle", () => {
     expect(preservedArchive?.capturedAt).toBe("2026-12-10T15:55:00.000Z");
   });
 
-  test("generates structured Chinese Brief from README excerpt, caches for 30 days across Boards, and refreshes after 30 days", async () => {
+  test("generates structured Chinese Brief from README excerpt, caches for 90 days across Boards, and refreshes after 90 days", async () => {
     const dailyAllHtml = loadFixture("trending-daily-all.html");
     const weeklyPythonHtml = loadFixture("trending-weekly-python.html");
     const store = createInMemoryRankingStore();
@@ -1081,7 +1081,7 @@ describe("runSyncCycle", () => {
     );
 
     expect(briefCalls).toHaveLength(4);
-    expect(readmeCalls.every((call) => call.maxChars === 4000)).toBe(true);
+    expect(readmeCalls.every((call) => call.maxChars === 2000)).toBe(true);
     expect(
       briefCalls.find((call) => call.slug === "astral-sh/ruff")?.readmeExcerpt,
     ).toContain("Detailed README content for astral-sh/ruff");
@@ -1103,14 +1103,14 @@ describe("runSyncCycle", () => {
       store.inspectBoardLatest("weekly:python")?.entries[0]?.briefOneLine,
     ).toBe("astral-sh/ruff 中文定位 v1");
 
-    // Day 29 (< 30 days): reuses cached Briefs with zero README fetches or LLM calls
+    // Day 90 minus 1 second (< 90 days): reuses cached Briefs with zero README fetches or LLM calls
     briefVersion = 2;
     await runSyncCycle(
       {
         github,
         store,
         briefGenerator,
-        clock: createFixedClock("2026-11-30T11:59:59.000Z"),
+        clock: createFixedClock("2027-01-30T11:59:59.000Z"),
       },
       { boards },
     );
@@ -1121,13 +1121,13 @@ describe("runSyncCycle", () => {
       store.inspectBoardLatest("daily:all")?.entries[1]?.briefOneLine,
     ).toBe("astral-sh/ruff 中文定位 v1");
 
-    // Day 30 (>= 30 days): expired Briefs refresh automatically
+    // Day 90 (>= 90 days): expired Briefs refresh automatically
     await runSyncCycle(
       {
         github,
         store,
         briefGenerator,
-        clock: createFixedClock("2026-12-01T12:00:00.000Z"),
+        clock: createFixedClock("2027-01-30T12:00:00.000Z"),
       },
       { boards },
     );
@@ -1138,7 +1138,7 @@ describe("runSyncCycle", () => {
     ).toBe("astral-sh/ruff 中文定位 v2");
     expect(
       (await store.getRepository("astral-sh/ruff"))?.brief?.generatedAt,
-    ).toBe("2026-12-01T12:00:00.000Z");
+    ).toBe("2027-01-30T12:00:00.000Z");
   });
 
   test("falls back non-blockingly on LLM timeouts and malformed payloads and backfills missing Briefs on next cycle", async () => {

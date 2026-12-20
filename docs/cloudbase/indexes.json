@@ -26,7 +26,7 @@
           },
           "unique": false,
           "required": false,
-          "purpose": "Optional operational index for manual inspection of recent 2-hour Snapshots per Board ordered by capture time."
+          "purpose": "Optional operational index for manual inspection of recent Snapshots per Board ordered by capture time."
         }
       ]
     },

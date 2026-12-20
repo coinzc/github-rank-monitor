@@ -450,13 +450,14 @@ describe("Maintainer provisioning guide and GitHub Actions workflow", () => {
     "LLM_MODEL",
   ] as const;
 
-  test("wires all required secrets, 2-hour schedule, and manual dispatch in sync-boards.yml", () => {
+  test("wires all required secrets, twice-daily UTC+8 08:00/20:00 schedule, brief budget, and manual dispatch in sync-boards.yml", () => {
     const workflow = readFileSync(
       join(REPO_ROOT, ".github", "workflows", "sync-boards.yml"),
       "utf8",
     );
 
-    expect(workflow).toContain('cron: "55 1-23/2 * * *"');
+    expect(workflow).toContain('cron: "0 0,12 * * *"');
+    expect(workflow).toContain("MAX_BRIEFS_PER_CYCLE");
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain("secrets.GITHUB_TOKEN");
     for (const secretName of requiredSecrets) {

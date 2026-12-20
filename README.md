@@ -1,6 +1,6 @@
 # GitHub Rank Monitor
 
-面向个人主体微信小程序的 **GitHub Trending 榜单监控工具**：持续追踪日榜 / 周榜 / 月榜与 18 个主流编程语言榜单（`Language Scope`），通过每 2 小时运行的 GitHub Actions 采集流水线与微信云开发（CloudBase NoSQL）提供榜单异动、中文「项目速览」、近 30 天在榜轨迹、历史归档回看、全库搜索、收藏与已读管理。
+面向个人主体微信小程序的 **GitHub Trending 榜单监控工具**：持续追踪日榜 / 周榜 / 月榜与 18 个主流编程语言榜单（`Language Scope`），通过每日两次（北京时间 08:00 与 20:00）运行的 GitHub Actions 采集流水线与微信云开发（CloudBase NoSQL）提供榜单异动、中文「项目速览」（90 天缓存）、近 30 天在榜轨迹、历史归档回看、全库搜索、收藏与已读管理。
 
 ## 仓库结构
 
