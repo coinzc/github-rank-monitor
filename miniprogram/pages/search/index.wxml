@@ -1,6 +1,7 @@
 <view class="search-page">
   <view class="search-header">
     <view class="search-input-box">
+      <text class="search-input-glyph">⌕</text>
       <input
         class="search-input"
         type="text"
@@ -11,24 +12,41 @@
         bindinput="onQueryInput"
         bindconfirm="onConfirmSearch"
       />
-      <view class="search-clear" wx:if="{{query}}" bind:tap="onClearQuery">
+      <view
+        class="search-clear"
+        wx:if="{{query}}"
+        hover-class="press-chip"
+        bind:tap="onClearQuery"
+      >
         清空
       </view>
     </view>
   </view>
 
   <view class="idle-panel" wx:if="{{status === 'idle'}}">
-    <text class="idle-title">检索已收录的热门开源仓库</text>
+    <text class="idle-title">在已收录的仓库里找</text>
     <text class="idle-subtitle">支持按 owner/name、编程语言、技术标签或中文速览关键词组合搜索</text>
-    <view class="suggestion-list">
+
+    <view class="suggestion-groups">
       <view
-        class="suggestion-chip"
-        wx:for="{{suggestions}}"
-        wx:key="*this"
-        data-keyword="{{item}}"
-        bind:tap="onTapSuggestion"
+        class="suggestion-group"
+        wx:for="{{suggestionGroups}}"
+        wx:key="label"
       >
-        {{item}}
+        <text class="eyebrow suggestion-group-label">{{item.label}}</text>
+        <view class="suggestion-list">
+          <view
+            class="suggestion-chip"
+            hover-class="press-chip"
+            wx:for="{{item.keywords}}"
+            wx:for-item="keyword"
+            wx:key="*this"
+            data-keyword="{{keyword}}"
+            bind:tap="onTapSuggestion"
+          >
+            {{keyword}}
+          </view>
+        </view>
       </view>
     </view>
   </view>
@@ -49,37 +67,33 @@
   </view>
 
   <view class="results-section" wx:else>
-    <view class="result-list">
+    <view class="sheet result-sheet">
       <view
-        class="result-entry"
+        class="sheet-row result-entry"
+        hover-class="press"
         wx:for="{{results}}"
         wx:key="slug"
         data-slug="{{item.slug}}"
         bind:tap="onTapResult"
       >
         <view class="result-top">
-          <view class="repository-identity">
-            <text class="repository-owner">{{item.owner}}/</text>
-            <text class="repository-name">{{item.name}}</text>
-          </view>
+          <text class="eyebrow">{{item.owner}}/</text>
+          <text class="repo-title">{{item.name}}</text>
         </view>
 
-        <view class="brief-overview" wx:if="{{item.briefOneLineText}}">
-          <text class="brief-label">项目速览</text>
-          <text class="brief-text">{{item.briefOneLineText}}</text>
-        </view>
-        <text class="repository-desc" wx:elif="{{item.description}}">{{item.description}}</text>
-        <text class="repository-desc repository-desc--muted" wx:else>暂无仓库简介</text>
+        <text class="result-desc {{item.hasBrief ? '' : 'result-desc--fallback'}}">
+          {{item.displaySummary || '暂无仓库简介'}}
+        </text>
 
         <view class="result-meta">
-          <view class="meta-left">
-            <t-tag wx:if="{{item.primaryLanguage}}" size="small" variant="light" theme="default">
-              {{item.primaryLanguage}}
-            </t-tag>
-            <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
-          </view>
+          <text class="result-meta-line">{{item.metaLine}}</text>
           <view class="result-tags" wx:if="{{item.displayTags.length > 0}}">
-            <text class="mini-tag" wx:for="{{item.displayTags}}" wx:for-item="tag" wx:key="*this">
+            <text
+              class="mini-tag"
+              wx:for="{{item.displayTags}}"
+              wx:for-item="tag"
+              wx:key="*this"
+            >
               {{tag}}
             </text>
           </view>
@@ -89,15 +103,19 @@
 
     <view class="footer-loader">
       <t-loading wx:if="{{loadingMore}}" theme="circular" size="36rpx" text="正在加载更多..." />
-      <t-button
+      <view
+        class="load-more-btn"
         wx:elif="{{hasMore}}"
-        theme="light"
-        size="small"
+        hover-class="press"
         bind:tap="onLoadMore"
       >
         加载更多
-      </t-button>
-      <text class="footer-end" wx:else>已显示全部匹配结果</text>
+      </view>
+      <view class="footer-end-wrap" wx:else>
+        <view class="footer-rule" />
+        <text class="footer-end">已显示全部匹配结果</text>
+        <view class="footer-rule" />
+      </view>
     </view>
   </view>
 </view>

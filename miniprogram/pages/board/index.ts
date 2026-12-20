@@ -1,6 +1,7 @@
 import {
   DAILY_ALL_BOARD,
   PERIOD_DEFINITIONS,
+  getLanguageScopeDefinition,
   getPeriodDefinition,
   orderLanguageScopes,
   projectBoardRankEntries,
@@ -39,11 +40,17 @@ import {
 type PageStatus = "loading" | "ready" | "empty" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
 
+const RADAR_SWEEP_RESET_MS = 1350;
+
 interface DisplayRankEntry extends RankEntry {
   readonly isRead: boolean;
+  readonly rankLabel: string;
   readonly totalStarsLabel: string;
   readonly starsGainedLabel: string;
   readonly briefOneLineText: string;
+  readonly displaySummary: string;
+  readonly hasBrief: boolean;
+  readonly metaLine: string;
   readonly movementTone: MovementTone;
   readonly movementLabel: string;
   readonly streakLabel: string;
@@ -53,6 +60,8 @@ interface BoardPageData {
   status: PageStatus;
   activePeriod: Period;
   activeLanguageScope: LanguageScope;
+  activePeriodLabel: string;
+  activeLanguageLabel: string;
   gainUnitLabel: string;
   periodOptions: readonly PeriodDefinition[];
   languageOptions: readonly LanguageScopeDefinition[];
@@ -62,6 +71,7 @@ interface BoardPageData {
   selectedDate: DateKey | "";
   pickerDateValue: DateKey;
   isColdStart: boolean;
+  isSweeping: boolean;
   entries: DisplayRankEntry[];
   updatedLabel: string;
   emptyMessage: string;
@@ -73,6 +83,10 @@ interface BoardPageCustom {
   requestSequence: number;
   allEntries: RankEntry[];
   loadedCapturedAt: string;
+  hasPlayedInitialSweep: boolean;
+  sweepTimer: ReturnType<typeof setTimeout> | null;
+  clearSweepTimer(): void;
+  triggerRadarSweep(): void;
   loadBoard(isRefresh?: boolean): Promise<void>;
   syncLanguageOptions(): void;
   ensurePreferencesSynced(): void;
@@ -104,6 +118,13 @@ interface BoardPageCustom {
   onRetry(): void;
 }
 
+function formatScopeHeadingLabel(scope: LanguageScope): string {
+  if (scope === "all") {
+    return "全部语言";
+  }
+  return getLanguageScopeDefinition(scope)?.label ?? scope;
+}
+
 function describeMovement(
   entry: RankEntry,
   isColdStart: boolean,
@@ -112,18 +133,18 @@ function describeMovement(
     return { movementTone: "", movementLabel: "" };
   }
   if (entry.isNewEntry === true) {
-    return { movementTone: "new", movementLabel: "NEW" };
+    return { movementTone: "new", movementLabel: "✦新" };
   }
   if (typeof entry.rankDelta !== "number") {
     return { movementTone: "", movementLabel: "" };
   }
   if (entry.rankDelta > 0) {
-    return { movementTone: "up", movementLabel: `↑${entry.rankDelta}` };
+    return { movementTone: "up", movementLabel: `▲${entry.rankDelta}` };
   }
   if (entry.rankDelta < 0) {
     return {
       movementTone: "down",
-      movementLabel: `↓${Math.abs(entry.rankDelta)}`,
+      movementLabel: `▼${Math.abs(entry.rankDelta)}`,
     };
   }
   return { movementTone: "flat", movementLabel: "—" };
@@ -165,33 +186,55 @@ function toDisplayEntries(
       entry,
       isColdStart,
     );
+    const totalStarsLabel = formatCompactNumber(entry.totalStars);
+    const streakLabel = describeStreak(entry);
     const briefOneLineText =
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
+    const fallbackDesc =
+      typeof entry.description === "string" ? entry.description.trim() : "";
+    const metaParts: string[] = [];
+    if (entry.primaryLanguage) {
+      metaParts.push(entry.primaryLanguage);
+    }
+    metaParts.push(`★ ${totalStarsLabel}`);
+    if (streakLabel) {
+      metaParts.push(streakLabel);
+    }
+
     return {
       ...entry,
       isRead,
-      totalStarsLabel: formatCompactNumber(entry.totalStars),
+      rankLabel: String(entry.rank).padStart(2, "0"),
+      totalStarsLabel,
       starsGainedLabel: formatGainCount(entry.starsGained),
       briefOneLineText,
+      displaySummary: briefOneLineText || fallbackDesc,
+      hasBrief: Boolean(briefOneLineText),
+      metaLine: metaParts.join(" · "),
       movementTone,
       movementLabel,
-      streakLabel: describeStreak(entry),
+      streakLabel,
     };
   });
 }
 
 const initialToday = toUtc8DateKey(new Date());
+const initialPeriodDef = getPeriodDefinition(DAILY_ALL_BOARD.period);
 
 Page<BoardPageData, BoardPageCustom>({
   requestSequence: 0,
   allEntries: [],
   loadedCapturedAt: "",
+  hasPlayedInitialSweep: false,
+  sweepTimer: null,
 
   data: {
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
-    gainUnitLabel: getPeriodDefinition(DAILY_ALL_BOARD.period).gainUnitLabel,
+    activePeriodLabel: initialPeriodDef.label,
+    activeLanguageLabel: formatScopeHeadingLabel(DAILY_ALL_BOARD.languageScope),
+    gainUnitLabel: initialPeriodDef.gainUnitLabel,
     periodOptions: PERIOD_DEFINITIONS,
     languageOptions: orderLanguageScopes(getCachedPinnedLanguageScopes()),
     newOnly: false,
@@ -200,6 +243,7 @@ Page<BoardPageData, BoardPageCustom>({
     selectedDate: "",
     pickerDateValue: initialToday,
     isColdStart: false,
+    isSweeping: false,
     entries: [],
     updatedLabel: "",
     emptyMessage: "该榜单暂无数据，等待同步",
@@ -208,6 +252,8 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onLoad() {
+    this.hasPlayedInitialSweep = false;
+    this.sweepTimer = null;
     this.syncLanguageOptions();
     void this.loadBoard(false);
     this.ensurePreferencesSynced();
@@ -227,6 +273,17 @@ Page<BoardPageData, BoardPageCustom>({
     }
   },
 
+  onHide() {
+    this.clearSweepTimer();
+    if (this.data.isSweeping) {
+      this.setData({ isSweeping: false });
+    }
+  },
+
+  onUnload() {
+    this.clearSweepTimer();
+  },
+
   onPullDownRefresh() {
     void this.loadBoard(true);
     if (!isPreferencesHydrated()) {
@@ -237,15 +294,35 @@ Page<BoardPageData, BoardPageCustom>({
     }
   },
 
+  clearSweepTimer() {
+    if (this.sweepTimer !== null) {
+      clearTimeout(this.sweepTimer);
+      this.sweepTimer = null;
+    }
+  },
+
+  triggerRadarSweep() {
+    this.clearSweepTimer();
+    this.setData({ isSweeping: false }, () => {
+      this.setData({ isSweeping: true });
+      this.sweepTimer = setTimeout(() => {
+        this.sweepTimer = null;
+        this.setData({ isSweeping: false });
+      }, RADAR_SWEEP_RESET_MS);
+    });
+  },
+
   onSelectPeriod(event) {
     const period = event.currentTarget.dataset.period;
     if (!period || period === this.data.activePeriod) {
       return;
     }
 
+    const definition = getPeriodDefinition(period);
     this.setData({
       activePeriod: period,
-      gainUnitLabel: getPeriodDefinition(period).gainUnitLabel,
+      activePeriodLabel: definition.label,
+      gainUnitLabel: definition.gainUnitLabel,
     });
     void this.loadBoard(false);
   },
@@ -258,6 +335,7 @@ Page<BoardPageData, BoardPageCustom>({
 
     this.setData({
       activeLanguageScope: scope,
+      activeLanguageLabel: formatScopeHeadingLabel(scope),
     });
     void this.loadBoard(false);
   },
@@ -359,7 +437,9 @@ Page<BoardPageData, BoardPageCustom>({
     const current = this.data.languageOptions;
     const isSameOrder =
       current.length === ordered.length &&
-      current.every((definition, index) => definition.scope === ordered[index]?.scope);
+      current.every(
+        (definition, index) => definition.scope === ordered[index]?.scope,
+      );
     if (!isSameOrder) {
       this.setData({ languageOptions: ordered });
     }
@@ -464,17 +544,26 @@ Page<BoardPageData, BoardPageCustom>({
       }
 
       const isColdStart = Boolean(boardCapture.isColdStart);
+      const shouldSweep = isRefresh || !this.hasPlayedInitialSweep;
+      this.hasPlayedInitialSweep = true;
       this.allEntries = [...boardCapture.entries];
       this.loadedCapturedAt = boardCapture.capturedAt;
       const filteredView = this.buildFilteredView(isColdStart);
-      this.setData({
-        status: "ready",
-        todayDateKey: today,
-        pickerDateValue,
-        isColdStart,
-        ...filteredView,
-        updatedLabel: formatUtc8DateTime(boardCapture.capturedAt),
-      });
+      this.setData(
+        {
+          status: "ready",
+          todayDateKey: today,
+          pickerDateValue,
+          isColdStart,
+          ...filteredView,
+          updatedLabel: formatUtc8DateTime(boardCapture.capturedAt),
+        },
+        () => {
+          if (shouldSweep) {
+            this.triggerRadarSweep();
+          }
+        },
+      );
     } catch (error) {
       if (requestId !== this.requestSequence) {
         return;

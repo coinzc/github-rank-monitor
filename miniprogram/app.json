@@ -7,29 +7,37 @@
     "pages/search/index"
   ],
   "window": {
-    "backgroundTextStyle": "dark",
-    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#141B26",
     "navigationBarTitleText": "星标雷达",
-    "navigationBarTextStyle": "black",
-    "backgroundColor": "#f6f8fa"
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#E9EEF4",
+    "backgroundColorTop": "#141B26",
+    "backgroundColorBottom": "#E9EEF4"
   },
   "tabBar": {
-    "color": "#59636e",
-    "selectedColor": "#0969da",
+    "color": "#687384",
+    "selectedColor": "#1A5CFF",
     "backgroundColor": "#ffffff",
-    "borderStyle": "black",
+    "borderStyle": "white",
     "list": [
       {
         "pagePath": "pages/board/index",
-        "text": "榜单"
+        "text": "榜单",
+        "iconPath": "assets/tabbar/board.png",
+        "selectedIconPath": "assets/tabbar/board-active.png"
       },
       {
         "pagePath": "pages/bookmarks/index",
-        "text": "收藏"
+        "text": "收藏",
+        "iconPath": "assets/tabbar/bookmarks.png",
+        "selectedIconPath": "assets/tabbar/bookmarks-active.png"
       },
       {
         "pagePath": "pages/me/index",
-        "text": "我的"
+        "text": "我的",
+        "iconPath": "assets/tabbar/me.png",
+        "selectedIconPath": "assets/tabbar/me-active.png"
       }
     ]
   },

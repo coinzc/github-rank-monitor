@@ -1,30 +1,43 @@
 <view class="board-page">
-  <view class="board-controls">
-    <view class="search-entry" bind:tap="onOpenSearch">
-      <text class="search-entry-text">搜索已收录仓库：名称 / 语言 / 标签 / 速览</text>
+  <!-- Top full-bleed dark radar scope -->
+  <view class="scope {{isSweeping ? 'scope--sweeping' : ''}}">
+    <view class="scope__sweep" />
+
+    <view class="scope-header">
+      <text class="scope-heading">{{activePeriodLabel}} · {{activeLanguageLabel}}</text>
+      <view class="scope-scan-meta" wx:if="{{updatedLabel}}">
+        <text class="scope-beacon">●</text>
+        <text class="num scope-timestamp">{{updatedLabel}} 扫描</text>
+      </view>
     </view>
 
-    <view class="board-top-bar">
-      <view class="period-tabs">
+    <view class="scope-period-row">
+      <view class="period-seg">
         <view
           wx:for="{{periodOptions}}"
           wx:key="period"
-          class="period-tab {{activePeriod === item.period ? 'period-tab--active' : ''}}"
+          class="period-seg__item {{activePeriod === item.period ? 'period-seg__item--active' : ''}}"
+          hover-class="{{activePeriod === item.period ? '' : 'press-scope'}}"
           data-period="{{item.period}}"
           bind:tap="onSelectPeriod"
         >
           {{item.label}}
         </view>
       </view>
-      <text class="board-updated" wx:if="{{updatedLabel}}">更新于 {{updatedLabel}}</text>
     </view>
 
-    <scroll-view class="language-scroll" scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
+    <scroll-view
+      class="language-scroll"
+      scroll-x="{{true}}"
+      enhanced="{{true}}"
+      show-scrollbar="{{false}}"
+    >
       <view class="language-list">
         <view
           wx:for="{{languageOptions}}"
           wx:key="scope"
           class="language-pill {{activeLanguageScope === item.scope ? 'language-pill--active' : ''}}"
+          hover-class="press-chip"
           data-scope="{{item.scope}}"
           bind:tap="onSelectLanguageScope"
         >
@@ -33,22 +46,33 @@
       </view>
     </scroll-view>
 
+    <view class="scope-search" hover-class="press-scope" bind:tap="onOpenSearch">
+      <text class="scope-search-icon">⌕</text>
+      <text class="scope-search-text">搜索已收录仓库：名称 / 语言 / 标签 / 速览</text>
+    </view>
+  </view>
+
+  <!-- Light filter strip & historical archive indicator -->
+  <view class="board-subbar">
     <view class="filter-bar">
       <view class="filter-pills">
         <view
           class="filter-pill {{!newOnly && !hideRead ? 'filter-pill--active' : ''}}"
+          hover-class="press-chip"
           bind:tap="onResetFilters"
         >
           全部
         </view>
         <view
           class="filter-pill {{newOnly ? 'filter-pill--active' : ''}}"
+          hover-class="press-chip"
           bind:tap="onToggleNewOnly"
         >
           仅新上榜
         </view>
         <view
           class="filter-pill {{hideRead ? 'filter-pill--active' : ''}}"
+          hover-class="press-chip"
           bind:tap="onToggleHideRead"
         >
           隐藏已读
@@ -61,95 +85,106 @@
         end="{{todayDateKey}}"
         bindchange="onSelectDate"
       >
-        <view class="date-trigger {{selectedDate ? 'date-trigger--active' : ''}}">
-          <text>{{selectedDate ? selectedDate : '历史日期'}}</text>
+        <view
+          class="num date-trigger {{selectedDate ? 'date-trigger--active' : ''}}"
+          hover-class="press-chip"
+        >
+          <text>{{selectedDate ? selectedDate : '历史日期'}} ▾</text>
         </view>
       </picker>
     </view>
 
     <view class="history-banner" wx:if="{{selectedDate}}">
-      <text class="history-banner-text">正在查看历史归档 · {{selectedDate}}</text>
-      <view class="history-return-btn" bind:tap="onReturnToToday">返回今日</view>
+      <text class="history-banner-text">历史归档 · {{selectedDate}}</text>
+      <view
+        class="history-return-btn"
+        hover-class="press-chip"
+        bind:tap="onReturnToToday"
+      >
+        返回今日
+      </view>
     </view>
   </view>
 
+  <!-- Loading / Error / Empty states -->
   <view class="state-container" wx:if="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在加载榜单..." layout="vertical" />
+    <t-loading theme="circular" size="48rpx" text="正在扫描榜单..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
     <t-empty icon="error-circle" description="{{errorMessage}}" />
-    <view class="retry-wrap">
+    <view class="action-wrap">
       <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
     </view>
   </view>
 
   <view class="state-container" wx:elif="{{status === 'empty'}}">
     <t-empty icon="info-circle" description="{{emptyMessage}}" />
-    <view class="retry-wrap" wx:if="{{selectedDate}}">
+    <view class="action-wrap" wx:if="{{selectedDate}}">
       <t-button theme="primary" size="small" bind:tap="onReturnToToday">返回今日榜单</t-button>
     </view>
   </view>
 
-  <view class="state-container" wx:elif="{{entries.length === 0 && (newOnly || hideRead)}}">
+  <view
+    class="state-container"
+    wx:elif="{{entries.length === 0 && (newOnly || hideRead)}}"
+  >
     <t-empty icon="info-circle" description="{{filteredEmptyMessage}}" />
-    <view class="retry-wrap">
+    <view class="action-wrap">
       <t-button theme="light" size="small" bind:tap="onResetFilters">重置筛选</t-button>
     </view>
   </view>
 
-  <view class="entry-list" wx:else>
+  <!-- Unified readout sheet -->
+  <view
+    class="sheet board-list {{isSweeping ? 'board-list--revealing' : ''}}"
+    wx:else
+  >
     <view
-      class="rank-entry {{item.isRead ? 'rank-entry--read' : ''}}"
+      class="sheet-row rank-entry {{item.isRead ? 'rank-entry--read' : ''}}"
+      hover-class="press"
+      style="--i: {{index < 10 ? index : 10}};"
       wx:for="{{entries}}"
       wx:key="slug"
       data-slug="{{item.slug}}"
       bind:tap="onTapRankEntry"
     >
-      <view class="entry-top">
-        <view class="rank-column">
-          <view class="rank-badge {{item.rank <= 3 ? 'rank-badge--top' : ''}}">
-            {{item.rank}}
+      <view class="rank-col">
+        <text class="num rank-numeral {{item.rank <= 3 ? 'rank-numeral--top' : ''}}">
+          {{item.rankLabel}}
+        </text>
+        <text
+          wx:if="{{item.movementTone}}"
+          class="signal-glyph signal-glyph--{{item.movementTone}}"
+        >{{item.movementLabel}}</text>
+      </view>
+
+      <view class="entry-body">
+        <view class="entry-head">
+          <view class="entry-identity">
+            <text class="eyebrow">{{item.owner}}/</text>
+            <text class="repo-title">{{item.name}}</text>
           </view>
-          <text
-            wx:if="{{item.movementTone}}"
-            class="movement-badge movement-badge--{{item.movementTone}}"
-          >{{item.movementLabel}}</text>
-        </view>
-        <view class="repository-identity">
-          <text class="repository-owner">{{item.owner}}/</text>
-          <text class="repository-name">{{item.name}}</text>
-        </view>
-        <view class="read-action-wrap">
-          <text class="read-status-tag" wx:if="{{item.isRead}}">已读</text>
+          <text class="read-tag" wx:if="{{item.isRead}}">已读</text>
           <view
-            class="mark-read-btn"
+            class="mark-read"
             wx:else
+            hover-class="press"
+            hover-stop-propagation="{{true}}"
             data-slug="{{item.slug}}"
             catch:tap="onMarkAsRead"
           >
             标为已读
           </view>
         </view>
-      </view>
 
-      <view class="brief-overview" wx:if="{{item.briefOneLineText}}">
-        <text class="brief-label">项目速览</text>
-        <text class="brief-text">{{item.briefOneLineText}}</text>
-      </view>
-      <text class="repository-desc" wx:elif="{{item.description}}">{{item.description}}</text>
-      <text class="repository-desc repository-desc--muted" wx:else>暂无仓库简介</text>
+        <text class="entry-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">
+          {{item.displaySummary || '暂无仓库简介'}}
+        </text>
 
-      <view class="entry-meta">
-        <view class="meta-left">
-          <t-tag wx:if="{{item.primaryLanguage}}" size="small" variant="light" theme="default">
-            {{item.primaryLanguage}}
-          </t-tag>
-          <text class="meta-stars">★ {{item.totalStarsLabel}}</text>
-          <text class="meta-streak" wx:if="{{item.streakLabel}}">{{item.streakLabel}}</text>
-        </view>
-        <view class="gain-pill">
-          <text>+{{item.starsGainedLabel}} {{gainUnitLabel}}</text>
+        <view class="entry-meta">
+          <text class="meta-line">{{item.metaLine}}</text>
+          <text class="num gain">★ +{{item.starsGainedLabel}} {{gainUnitLabel}}</text>
         </view>
       </view>
     </view>

@@ -331,7 +331,14 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
     ) as {
       style?: string;
       pages: string[];
-      tabBar: { list: Array<{ pagePath: string; text: string }> };
+      tabBar: {
+        list: Array<{
+          pagePath: string;
+          text: string;
+          iconPath?: string;
+          selectedIconPath?: string;
+        }>;
+      };
     };
 
     expect(appJson.style).not.toBe("v2");
@@ -345,10 +352,31 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
       ]),
     );
     expect(appJson.tabBar.list).toEqual([
-      { pagePath: "pages/board/index", text: "榜单" },
-      { pagePath: "pages/bookmarks/index", text: "收藏" },
-      { pagePath: "pages/me/index", text: "我的" },
+      {
+        pagePath: "pages/board/index",
+        text: "榜单",
+        iconPath: "assets/tabbar/board.png",
+        selectedIconPath: "assets/tabbar/board-active.png",
+      },
+      {
+        pagePath: "pages/bookmarks/index",
+        text: "收藏",
+        iconPath: "assets/tabbar/bookmarks.png",
+        selectedIconPath: "assets/tabbar/bookmarks-active.png",
+      },
+      {
+        pagePath: "pages/me/index",
+        text: "我的",
+        iconPath: "assets/tabbar/me.png",
+        selectedIconPath: "assets/tabbar/me-active.png",
+      },
     ]);
+    for (const tab of appJson.tabBar.list) {
+      expect(existsSync(join(MINIPROGRAM_DIR, tab.iconPath!))).toBe(true);
+      expect(existsSync(join(MINIPROGRAM_DIR, tab.selectedIconPath!))).toBe(
+        true,
+      );
+    }
 
     const projectConfig = JSON.parse(
       readFileSync(join(REPO_ROOT, "project.config.json"), "utf8"),
@@ -402,7 +430,7 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
       tdesignDistDir,
     );
     expect(usedTDesignDirs).toEqual(
-      expect.arrayContaining(["loading", "empty", "tag", "button", "common"]),
+      expect.arrayContaining(["loading", "empty", "button", "common"]),
     );
 
     const usedTDesignBytes = usedTDesignDirs.reduce(

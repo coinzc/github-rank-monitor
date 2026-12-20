@@ -16,6 +16,9 @@ type PageStatus = "loading" | "ready" | "error";
 interface DisplayBookmark extends EnrichedBookmark {
   readonly totalStarsLabel: string;
   readonly briefOneLineText: string;
+  readonly displaySummary: string;
+  readonly hasBrief: boolean;
+  readonly metaLine: string;
   readonly bookmarkedAtLabel: string;
 }
 
@@ -53,13 +56,27 @@ interface BookmarksPageCustom {
 function toDisplayBookmarks(
   bookmarks: readonly EnrichedBookmark[],
 ): DisplayBookmark[] {
-  return bookmarks.map((entry) => ({
-    ...entry,
-    totalStarsLabel: formatCompactNumber(entry.totalStars),
-    briefOneLineText:
-      typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "",
-    bookmarkedAtLabel: formatUtc8DateTime(entry.bookmarkedAt),
-  }));
+  return bookmarks.map((entry) => {
+    const totalStarsLabel = formatCompactNumber(entry.totalStars);
+    const briefOneLineText =
+      typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
+    const fallbackDesc =
+      typeof entry.description === "string" ? entry.description.trim() : "";
+    const metaParts = [
+      entry.primaryLanguage ?? "",
+      `★ ${totalStarsLabel}`,
+    ].filter(Boolean);
+
+    return {
+      ...entry,
+      totalStarsLabel,
+      briefOneLineText,
+      displaySummary: briefOneLineText || fallbackDesc,
+      hasBrief: Boolean(briefOneLineText),
+      metaLine: metaParts.join(" · "),
+      bookmarkedAtLabel: formatUtc8DateTime(entry.bookmarkedAt),
+    };
+  });
 }
 
 Page<BookmarksPageData, BookmarksPageCustom>({

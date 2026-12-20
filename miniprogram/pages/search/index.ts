@@ -10,13 +10,20 @@ import { formatCompactNumber } from "../../utils/format";
 type SearchStatus = "idle" | "loading" | "ready" | "empty" | "error";
 
 const SEARCH_DEBOUNCE_MS = 350;
-const SUGGESTED_KEYWORDS: readonly string[] = [
-  "TypeScript",
-  "Python",
-  "Rust",
-  "Go",
-  "Agent",
-  "CLI",
+interface SuggestionGroup {
+  readonly label: string;
+  readonly keywords: readonly string[];
+}
+
+const SUGGESTION_GROUPS: readonly SuggestionGroup[] = [
+  {
+    label: "语言",
+    keywords: ["TypeScript", "Python", "Rust", "Go"],
+  },
+  {
+    label: "主题",
+    keywords: ["Agent", "CLI"],
+  },
 ];
 
 interface DisplaySearchResult {
@@ -27,13 +34,16 @@ interface DisplaySearchResult {
   readonly totalStarsLabel: string;
   readonly description: string;
   readonly briefOneLineText: string;
+  readonly displaySummary: string;
+  readonly hasBrief: boolean;
+  readonly metaLine: string;
   readonly displayTags: readonly string[];
 }
 
 interface SearchPageData {
   status: SearchStatus;
   query: string;
-  suggestions: readonly string[];
+  suggestionGroups: readonly SuggestionGroup[];
   results: DisplaySearchResult[];
   hasMore: boolean;
   loadingMore: boolean;
@@ -64,22 +74,34 @@ interface SearchPageCustom {
 }
 
 function toDisplayResult(repository: Repository): DisplaySearchResult {
+  const totalStarsLabel = formatCompactNumber(repository.totalStars);
   const briefOneLineText =
     typeof repository.brief?.oneLinePositioning === "string"
       ? repository.brief.oneLinePositioning.trim()
       : "";
+  const fallbackDesc =
+    typeof repository.description === "string"
+      ? repository.description.trim()
+      : "";
   const tags = repository.brief?.technologyTags?.length
     ? repository.brief.technologyTags
     : repository.topics;
+  const metaParts = [
+    repository.primaryLanguage ?? "",
+    `★ ${totalStarsLabel}`,
+  ].filter(Boolean);
 
   return {
     slug: repository.slug,
     owner: repository.owner,
     name: repository.name,
     primaryLanguage: repository.primaryLanguage ?? "",
-    totalStarsLabel: formatCompactNumber(repository.totalStars),
-    description: repository.description ?? "",
+    totalStarsLabel,
+    description: fallbackDesc,
     briefOneLineText,
+    displaySummary: briefOneLineText || fallbackDesc,
+    hasBrief: Boolean(briefOneLineText),
+    metaLine: metaParts.join(" · "),
     displayTags: tags.slice(0, 3),
   };
 }
@@ -94,7 +116,7 @@ Page<SearchPageData, SearchPageCustom>({
   data: {
     status: "idle",
     query: "",
-    suggestions: SUGGESTED_KEYWORDS,
+    suggestionGroups: SUGGESTION_GROUPS,
     results: [],
     hasMore: false,
     loadingMore: false,

@@ -37,6 +37,7 @@ interface DetailPageData {
   url: string;
   primaryLanguage: string;
   license: string;
+  heroMetaLine: string;
   description: string;
   brief: Brief | null;
   isBookmarked: boolean;
@@ -44,6 +45,7 @@ interface DetailPageData {
   totalStarsLabel: string;
   forksLabel: string;
   periodGainValueLabel: string;
+  hasPeriodGain: boolean;
   periodGainTitleLabel: string;
   latestRankedLabel: string;
   chartMetric: TrajectoryChartMetric;
@@ -88,7 +90,7 @@ function isValidSlug(value: string): value is RepositorySlug {
 function resolvePeriodGain(
   repository: Repository,
   preferredPeriod: Period,
-): { valueLabel: string; titleLabel: string } {
+): { valueLabel: string; titleLabel: string; hasGain: boolean } {
   const gains = repository.latestPeriodGains;
   const candidatePeriods: Period[] = [
     preferredPeriod,
@@ -101,14 +103,16 @@ function resolvePeriodGain(
       const unit = getPeriodDefinition(period).gainUnitLabel;
       return {
         valueLabel: `+${formatGainCount(value)}`,
-        titleLabel: `${unit}新增 Star`,
+        titleLabel: `${unit}增量`,
+        hasGain: true,
       };
     }
   }
 
   return {
     valueLabel: "—",
-    titleLabel: `${getPeriodDefinition(preferredPeriod).gainUnitLabel}新增 Star`,
+    titleLabel: `${getPeriodDefinition(preferredPeriod).gainUnitLabel}增量`,
+    hasGain: false,
   };
 }
 
@@ -128,6 +132,7 @@ Page<DetailPageData, DetailPageCustom>({
     url: "",
     primaryLanguage: "",
     license: "",
+    heroMetaLine: "",
     description: "",
     brief: null,
     isBookmarked: false,
@@ -135,7 +140,8 @@ Page<DetailPageData, DetailPageCustom>({
     totalStarsLabel: "",
     forksLabel: "",
     periodGainValueLabel: "—",
-    periodGainTitleLabel: "今日新增 Star",
+    hasPeriodGain: false,
+    periodGainTitleLabel: "今日增量",
     latestRankedLabel: "",
     chartMetric: "stars",
     trajectoryPointCount: 0,
@@ -303,14 +309,19 @@ Page<DetailPageData, DetailPageCustom>({
       const series = projectTrajectorySeries(repository.trajectory, today);
       this.trajectorySeries = series;
 
-      const { valueLabel, titleLabel } = resolvePeriodGain(
+      const { valueLabel, titleLabel, hasGain } = resolvePeriodGain(
         repository,
         this.activePeriod,
       );
       const rankedTimestamp = repository.latestRankedAt ?? repository.updatedAt;
+      const heroMetaParts = [
+        repository.primaryLanguage ?? "",
+        repository.license ?? "",
+        "已读",
+      ].filter(Boolean);
       const trajectorySummary =
         series.points.length > 0
-          ? `仅展示有上榜记录的 ${series.points.length} 天 · 最高第 ${series.bestRank} 名`
+          ? `近 30 天共 ${series.points.length} 天在榜 · 最高 #${series.bestRank}`
           : "";
 
       wx.setNavigationBarTitle({ title: repository.name });
@@ -324,12 +335,14 @@ Page<DetailPageData, DetailPageCustom>({
           url: repository.url,
           primaryLanguage: repository.primaryLanguage ?? "",
           license: repository.license ?? "",
+          heroMetaLine: heroMetaParts.join(" · "),
           description: repository.description ?? "",
           brief: repository.brief ?? null,
           markedAsRead: true,
           totalStarsLabel: formatCompactNumber(repository.totalStars),
           forksLabel: formatCompactNumber(repository.forks),
           periodGainValueLabel: valueLabel,
+          hasPeriodGain: hasGain,
           periodGainTitleLabel: titleLabel,
           latestRankedLabel: formatUtc8DateTime(rankedTimestamp),
           trajectoryPointCount: series.points.length,

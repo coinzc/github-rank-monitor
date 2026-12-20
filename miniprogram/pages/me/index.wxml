@@ -1,6 +1,6 @@
 <view class="me-page">
   <!-- Section 1: Pinned Language Scopes -->
-  <view class="section-card">
+  <view class="sheet section-panel">
     <view class="section-header">
       <view>
         <text class="section-title">置顶语言管理</text>
@@ -9,6 +9,7 @@
       <view
         class="text-action"
         wx:if="{{preferencesReady && !isDefaultPinned}}"
+        hover-class="press-chip"
         bind:tap="onResetDefaultLanguages"
       >
         恢复默认
@@ -34,32 +35,35 @@
           wx:key="scope"
         >
           <view class="pinned-info">
-            <text class="pinned-order">{{index + 1}}</text>
+            <text class="num pinned-order">{{index + 1}}</text>
             <text class="pinned-label">{{item.label}}</text>
           </view>
           <view class="pinned-actions">
             <view
-              class="row-action {{index === 0 ? 'row-action--disabled' : ''}}"
+              class="icon-action {{index === 0 ? 'icon-action--disabled' : ''}}"
+              hover-class="{{index === 0 ? '' : 'press'}}"
               data-scope="{{item.scope}}"
               data-direction="up"
               bind:tap="onMovePinnedScope"
             >
-              上移
+              ↑
             </view>
             <view
-              class="row-action {{index === pinnedScopes.length - 1 ? 'row-action--disabled' : ''}}"
+              class="icon-action {{index === pinnedScopes.length - 1 ? 'icon-action--disabled' : ''}}"
+              hover-class="{{index === pinnedScopes.length - 1 ? '' : 'press'}}"
               data-scope="{{item.scope}}"
               data-direction="down"
               bind:tap="onMovePinnedScope"
             >
-              下移
+              ↓
             </view>
             <view
-              class="row-action row-action--danger"
+              class="icon-action icon-action--remove"
+              hover-class="press-danger"
               data-scope="{{item.scope}}"
               bind:tap="onToggleLanguageScope"
             >
-              取消置顶
+              ×
             </view>
           </view>
         </view>
@@ -74,6 +78,7 @@
         <view class="scope-pool">
           <view
             class="scope-chip"
+            hover-class="press-chip"
             wx:for="{{unpinnedScopes}}"
             wx:key="scope"
             data-scope="{{item.scope}}"
@@ -87,17 +92,11 @@
   </view>
 
   <!-- Section 2: Read Marker History & Clear All -->
-  <view class="section-card">
+  <view class="sheet section-panel">
     <view class="section-header">
       <view>
         <text class="section-title">已读记录管理</text>
         <text class="section-subtitle">{{readCountLabel}} · 7 天后新上榜将自动恢复未读</text>
-      </view>
-      <view
-        class="clear-action {{totalReadCount === 0 || isClearingReadMarkers ? 'clear-action--disabled' : ''}}"
-        bind:tap="onClearAllReadMarkers"
-      >
-        {{isClearingReadMarkers ? '清空中...' : '清空全部已读'}}
       </view>
     </view>
 
@@ -116,33 +115,47 @@
       <text class="empty-inline-text">暂无已读记录，浏览仓库详情或在榜单页点击「标为已读」后会记录于此</text>
     </view>
 
-    <view class="history-list" wx:else>
-      <view
-        class="history-row"
-        wx:for="{{visibleReadMarkers}}"
-        wx:key="slug"
-        data-slug="{{item.slug}}"
-        bind:tap="onTapReadMarker"
-      >
-        <view class="history-identity">
-          <text class="history-owner" wx:if="{{item.owner}}">{{item.owner}}/</text>
-          <text class="history-name">{{item.name}}</text>
+    <block wx:else>
+      <view class="history-list">
+        <view
+          class="history-row"
+          hover-class="press"
+          wx:for="{{visibleReadMarkers}}"
+          wx:key="slug"
+          data-slug="{{item.slug}}"
+          bind:tap="onTapReadMarker"
+        >
+          <view class="history-identity">
+            <text class="eyebrow" wx:if="{{item.owner}}">{{item.owner}}/</text>
+            <text class="history-name">{{item.name}}</text>
+          </view>
+          <text class="num history-time">{{item.lastReadAtLabel}}</text>
         </view>
-        <text class="history-time">{{item.lastReadAtLabel}}</text>
       </view>
 
       <view
         class="expand-toggle"
         wx:if="{{hasMoreReadMarkers}}"
+        hover-class="press-chip"
         bind:tap="onShowMoreReadMarkers"
       >
         展开更多（剩余 {{totalReadCount - visibleReadMarkers.length}} 条）
       </view>
-    </view>
+
+      <view class="danger-footer">
+        <view
+          class="clear-danger-btn {{isClearingReadMarkers ? 'clear-danger-btn--disabled' : ''}}"
+          hover-class="press-danger"
+          bind:tap="onClearAllReadMarkers"
+        >
+          {{isClearingReadMarkers ? '正在清空已读记录...' : '清空全部已读记录'}}
+        </view>
+      </view>
+    </block>
   </view>
 
-  <!-- Section 3: About & Data Cadence -->
-  <view class="section-card">
+  <!-- Section 3: About & Scan Timeline -->
+  <view class="sheet section-panel">
     <view class="section-header section-header--compact">
       <text class="section-title">关于与数据说明</text>
     </view>
@@ -152,14 +165,35 @@
         <text class="about-key">数据来源</text>
         <text class="about-value">数据采集自 GitHub Trending 官方日榜、周榜、月榜及对应公开仓库元数据，并整理为结构化的中文「项目速览」，方便在移动端快速筛选与了解开源项目。</text>
       </view>
+
       <view class="about-entry">
-        <text class="about-key">更新频率</text>
-        <text class="about-value">后台每日 08:00 与 20:00（北京时间）自动采集一次最新榜单快照，榜单页顶部展示的时间为最近一次采集的北京时间（UTC+8）。</text>
+        <text class="about-key">每日扫描与归档（北京时间 UTC+8）</text>
+        <view class="scan-timeline">
+          <view class="timeline-step">
+            <text class="num timeline-time">08:00</text>
+            <view class="timeline-track">
+              <view class="timeline-dot" />
+              <view class="timeline-line" />
+            </view>
+            <view class="timeline-body">
+              <text class="timeline-title">早间扫描最新榜单</text>
+              <text class="timeline-desc">同步当日日榜、周榜与月榜快照并更新顶部扫描时间</text>
+            </view>
+          </view>
+
+          <view class="timeline-step">
+            <text class="num timeline-time">20:00</text>
+            <view class="timeline-track">
+              <view class="timeline-dot timeline-dot--star" />
+            </view>
+            <view class="timeline-body">
+              <text class="timeline-title">晚间扫描并定稿当日归档</text>
+              <text class="timeline-desc">最近 7 天保留每次采集快照，更早日期自动保留每日一份永久历史归档供按日期回看</text>
+            </view>
+          </view>
+        </view>
       </view>
-      <view class="about-entry">
-        <text class="about-key">归档与留存</text>
-        <text class="about-value">每日以北京时间（UTC+8）20:00 采集结果作为当日日终归档；最近 7 天保留每次采集快照，超过 7 天自动保留每日一份永久历史归档，可在榜单页按历史日期回看。</text>
-      </view>
+
       <view class="about-entry">
         <text class="about-key">状态同步</text>
         <text class="about-value">置顶语言偏好、收藏列表与已读记录均按当前微信账号静默隔离存储于云端，跨设备自动同步。</text>
