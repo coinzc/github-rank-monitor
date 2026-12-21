@@ -1,60 +1,106 @@
 .search-page {
   min-height: 100vh;
-  padding: var(--sp-4) var(--gutter) var(--sp-6);
+  padding-bottom: var(--sp-6);
 }
 
-.search-header {
-  margin-bottom: var(--sp-4);
+.search-console {
+  padding: var(--sp-3) var(--gutter) 22rpx;
+  background-color: var(--astral-deck);
+  background-image: linear-gradient(180deg, #0d1629 0%, #0b1222 100%);
+  border-bottom: 1rpx solid var(--rim-subtle);
+}
+
+.search-console-box {
+  border-color: var(--rim-cobalt);
+  box-shadow: 0 0 24rpx -12rpx rgba(78, 149, 255, 0.55);
 }
 
 .idle-panel {
-  padding: var(--sp-3) 4rpx;
+  padding: var(--sp-4) var(--gutter) 0;
 }
 
 .idle-title {
   display: block;
   font-size: var(--fs-title);
   font-weight: 700;
-  color: var(--text-primary);
+  color: var(--ink-primary);
   margin-bottom: var(--sp-1);
 }
 
 .idle-subtitle {
   display: block;
   font-size: var(--fs-meta);
-  color: var(--text-secondary);
-  margin-bottom: var(--sp-5);
+  color: var(--ink-muted);
+  margin-bottom: var(--sp-4);
   line-height: 1.5;
 }
 
 .suggestion-groups {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: 20rpx;
 }
 
-.suggestion-group-label {
-  margin-bottom: var(--sp-2);
+.suggestion-card {
+  padding: 24rpx;
+}
+
+.suggestion-head {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.suggestion-code {
+  font-size: 20rpx;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.suggestion-code--cobalt {
+  color: var(--signal-cyan);
+}
+
+.suggestion-code--gold {
+  color: var(--beacon-gold);
+}
+
+.suggestion-group-title {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--ink-primary);
 }
 
 .suggestion-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: 12rpx;
 }
 
 .suggestion-chip {
   padding: 10rpx 24rpx;
-  border-radius: 999rpx;
-  border: 1rpx solid var(--hairline);
-  background-color: var(--sheet);
-  color: var(--text-primary);
+  border-radius: var(--r-control);
+  border: 1rpx solid var(--rim-subtle);
+  background-color: var(--astral-elevated);
+  color: var(--ink-primary);
   font-size: var(--fs-meta);
   font-weight: 500;
 }
 
-.result-entry {
-  padding: var(--sp-4);
+/* Results */
+.results-section {
+  padding: var(--sp-4) var(--gutter) 0;
+}
+
+.result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.result-card {
+  padding: 24rpx;
 }
 
 .result-top {
@@ -64,13 +110,13 @@
 .result-desc {
   display: block;
   font-size: var(--fs-body);
-  line-height: 1.55;
-  color: var(--text-primary);
-  margin-bottom: var(--sp-2);
+  line-height: 1.56;
+  color: var(--ink-secondary);
+  margin-bottom: 14rpx;
 }
 
 .result-desc--fallback {
-  color: var(--text-secondary);
+  color: var(--ink-muted);
 }
 
 .result-meta {
@@ -80,10 +126,16 @@
   gap: var(--sp-2);
 }
 
-.result-meta-line {
-  font-size: 23rpx;
-  color: var(--text-muted);
+.result-meta-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
   flex-shrink: 0;
+}
+
+.result-meta-line {
+  font-size: 22rpx;
+  color: var(--ink-muted);
 }
 
 .result-tags {
@@ -97,9 +149,10 @@
 .mini-tag {
   padding: 4rpx 12rpx;
   border-radius: var(--r-tag);
-  background-color: var(--subtle);
-  color: var(--text-secondary);
-  font-size: var(--fs-micro);
+  background-color: var(--astral-elevated);
+  border: 1rpx solid var(--rim-subtle);
+  color: var(--signal-cyan);
+  font-size: 19rpx;
   font-weight: 500;
 }
 
@@ -111,11 +164,11 @@
 }
 
 .load-more-btn {
-  padding: 14rpx 44rpx;
+  padding: 14rpx 48rpx;
   border-radius: var(--r-control);
-  border: 1rpx solid var(--hairline);
-  background-color: var(--sheet);
-  color: var(--text-primary);
+  border: 1rpx solid var(--rim-strong);
+  background-color: var(--astral-elevated);
+  color: var(--ink-primary);
   font-size: var(--fs-meta);
   font-weight: 600;
 }
@@ -130,11 +183,11 @@
 .footer-rule {
   flex: 1;
   height: 1rpx;
-  background-color: var(--hairline);
+  background-color: var(--rim-subtle);
 }
 
 .footer-end {
-  font-size: 22rpx;
-  color: var(--text-muted);
+  font-size: 21rpx;
+  color: var(--ink-dim);
   flex-shrink: 0;
 }

@@ -1,6 +1,7 @@
 {
-  "navigationBarTitleText": "搜索已收录仓库",
-  "backgroundTextStyle": "dark",
+  "navigationBarTitleText": "全频段信号检索",
+  "backgroundColor": "#090E1A",
+  "backgroundTextStyle": "light",
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-empty": "tdesign-miniprogram/empty/empty",

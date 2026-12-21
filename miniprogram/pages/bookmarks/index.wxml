@@ -1,29 +1,57 @@
 <view class="bookmarks-page">
-  <view class="bookmarks-toolbar" wx:if="{{status === 'ready' && totalCount > 0}}">
-    <view class="search-input-box bookmarks-search">
-      <view class="icon-search" />
-      <input
-        class="search-input"
-        type="text"
-        value="{{keyword}}"
-        placeholder="筛选收藏：仓库名 / 语言 / 标签 / 速览"
-        confirm-type="search"
-        bindinput="onKeywordInput"
-      />
-      <view
-        class="search-clear"
-        wx:if="{{keyword}}"
-        hover-class="press-chip"
-        bind:tap="onClearKeyword"
-      >
-        清空
+  <!-- Seamless Polar Masthead -->
+  <view
+    class="polar-masthead bookmarks-masthead"
+    style="padding-top: {{navTopPx}}px;"
+  >
+    <view
+      class="masthead-bar bookmarks-nav-bar"
+      style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
+    >
+      <view class="masthead-brand">
+        <text class="masthead-title">星标收藏舱</text>
       </view>
+      <text
+        wx:if="{{status === 'ready' && rankedCount > 0}}"
+        class="num masthead-badge masthead-badge--gold"
+      >
+        ● {{rankedCount}} 颗在榜
+      </text>
+      <text
+        wx:elif="{{status === 'ready' && totalCount > 0}}"
+        class="num masthead-badge"
+      >
+        {{totalCount}} 颗锁定
+      </text>
     </view>
-    <text class="num bookmark-count">{{totalCount}} 个收藏</text>
+
+    <view class="bookmarks-toolbar" wx:if="{{status === 'ready' && totalCount > 0}}">
+      <view class="search-input-box bookmarks-search">
+        <view class="icon-search" />
+        <input
+          class="search-input"
+          type="text"
+          value="{{keyword}}"
+          placeholder="筛选已锁定仓库：名称 / 语言 / 速览"
+          placeholder-class="search-placeholder"
+          confirm-type="search"
+          bindinput="onKeywordInput"
+        />
+        <view
+          class="search-clear"
+          wx:if="{{keyword}}"
+          hover-class="press-chip"
+          bind:tap="onClearKeyword"
+        >
+          清空
+        </view>
+      </view>
+      <text class="num bookmark-count">{{totalCount}} 颗</text>
+    </view>
   </view>
 
   <view class="state-container" wx:if="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在加载收藏..." layout="vertical" />
+    <t-loading theme="circular" size="48rpx" text="正在同步收藏舱..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
@@ -34,7 +62,7 @@
   </view>
 
   <view class="state-container" wx:elif="{{totalCount === 0}}">
-    <t-empty icon="info-circle" description="还没有收藏任何仓库，去榜单页看看今天的新星" />
+    <t-empty icon="info-circle" description="还没有锁定任何星标仓库，去榜单页发现今日新星" />
   </view>
 
   <view class="state-container" wx:elif="{{bookmarks.length === 0}}">
@@ -44,9 +72,9 @@
     </view>
   </view>
 
-  <view class="sheet bookmark-sheet" wx:else>
+  <view class="bookmark-list" wx:else>
     <view
-      class="sheet-row bookmark-entry"
+      class="astral-card bookmark-card {{item.isCurrentlyRanked ? 'bookmark-card--ranked' : ''}}"
       hover-class="press"
       wx:for="{{bookmarks}}"
       wx:key="slug"
@@ -85,8 +113,17 @@
         </text>
 
         <view class="bookmark-meta">
-          <text class="bookmark-meta-line">{{item.metaLine}}</text>
-          <text class="num saved-time">收藏于 {{item.bookmarkedAtLabel}}</text>
+          <view class="bookmark-meta-cluster">
+            <view
+              wx:if="{{item.primaryLanguage}}"
+              class="lang-dot"
+              style="background-color: {{item.languageColor}};"
+            />
+            <text class="bookmark-meta-line">
+              {{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}
+            </text>
+          </view>
+          <text class="num saved-time">锁定于 {{item.bookmarkedAtLabel}}</text>
         </view>
       </view>
     </view>

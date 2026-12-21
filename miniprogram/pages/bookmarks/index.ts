@@ -10,6 +10,8 @@ import {
   removeBookmark,
 } from "../../services/bookmark-service";
 import { formatCompactNumber, formatUtc8DateTime } from "../../utils/format";
+import { getLanguageColor } from "../../utils/language-colors";
+import { getNavMetrics } from "../../utils/nav-metrics";
 
 type PageStatus = "loading" | "ready" | "error";
 
@@ -18,7 +20,7 @@ interface DisplayBookmark extends EnrichedBookmark {
   readonly briefOneLineText: string;
   readonly displaySummary: string;
   readonly hasBrief: boolean;
-  readonly metaLine: string;
+  readonly languageColor: string;
   readonly bookmarkedAtLabel: string;
 }
 
@@ -29,9 +31,13 @@ interface LoadBookmarksOptions {
 }
 
 interface BookmarksPageData {
+  navTopPx: number;
+  navHeightPx: number;
+  capsuleRightPx: number;
   status: PageStatus;
   keyword: string;
   totalCount: number;
+  rankedCount: number;
   bookmarks: DisplayBookmark[];
   errorMessage: string;
 }
@@ -62,10 +68,6 @@ function toDisplayBookmarks(
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     const fallbackDesc =
       typeof entry.description === "string" ? entry.description.trim() : "";
-    const metaParts = [
-      entry.primaryLanguage ?? "",
-      `★ ${totalStarsLabel}`,
-    ].filter(Boolean);
 
     return {
       ...entry,
@@ -73,11 +75,20 @@ function toDisplayBookmarks(
       briefOneLineText,
       displaySummary: briefOneLineText || fallbackDesc,
       hasBrief: Boolean(briefOneLineText),
-      metaLine: metaParts.join(" · "),
+      languageColor: getLanguageColor(entry.primaryLanguage),
       bookmarkedAtLabel: formatUtc8DateTime(entry.bookmarkedAt),
     };
   });
 }
+
+function countCurrentlyRanked(bookmarks: readonly EnrichedBookmark[]): number {
+  return bookmarks.reduce(
+    (count, entry) => (entry.isCurrentlyRanked ? count + 1 : count),
+    0,
+  );
+}
+
+const initialNavMetrics = getNavMetrics();
 
 Page<BookmarksPageData, BookmarksPageCustom>({
   requestSequence: 0,
@@ -85,11 +96,24 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   removingDocIds: new Set<string>(),
 
   data: {
+    navTopPx: initialNavMetrics.navTopPx,
+    navHeightPx: initialNavMetrics.navHeightPx,
+    capsuleRightPx: initialNavMetrics.capsuleRightPx,
     status: "loading",
     keyword: "",
     totalCount: 0,
+    rankedCount: 0,
     bookmarks: [],
     errorMessage: "",
+  },
+
+  onLoad() {
+    const metrics = getNavMetrics();
+    this.setData({
+      navTopPx: metrics.navTopPx,
+      navHeightPx: metrics.navHeightPx,
+      capsuleRightPx: metrics.capsuleRightPx,
+    });
   },
 
   onShow() {
@@ -190,6 +214,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     this.setData({
       keyword: nextKeyword,
       totalCount: this.allBookmarks.length,
+      rankedCount: countCurrentlyRanked(this.allBookmarks),
       bookmarks: toDisplayBookmarks(filtered),
     });
   },
@@ -213,6 +238,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
         status: "ready",
         keyword: nextKeyword,
         totalCount: this.allBookmarks.length,
+        rankedCount: countCurrentlyRanked(this.allBookmarks),
         bookmarks: toDisplayBookmarks(filtered),
       });
     } catch (error) {

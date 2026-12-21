@@ -1,58 +1,58 @@
 page {
-  /* Light Editorial Radar palette (aligned with avatar-editorial-radar.jpg) */
-  --ink: #182232;
-  --ink-elevated: #243247;
-  --mist: #f4f7fb;
-  --sheet: #ffffff;
-  --subtle: #eef2f8;
-  --signal: #1a5cff;
-  --signal-active: #1449cc;
-  --signal-soft: #eaf0ff;
-  --star: #e89a1c;
-  --star-ink: #b06500;
-  --star-soft: #fff4df;
-  --fall: #c2452d;
-  --fall-soft: #fcebe7;
-  --hairline: #e3e9f2;
+  /* Deep Astral Telemetry palette (aligned with avatar-obsidian-orbit.jpg) */
+  --astral-abyss: #090e1a;
+  --astral-deck: #0d1526;
+  --astral-deck-deep: #0b1120;
+  --astral-card: #131d31;
+  --astral-card-top: #16223a;
+  --astral-elevated: #1b2945;
+  --astral-well: #090f1c;
 
-  /* Light radar watermark tokens */
-  --radar-ring: rgba(26, 92, 255, 0.065);
-  --radar-sweep-beam: rgba(26, 92, 255, 0.11);
+  /* Dual-beacon instrument accents */
+  --beacon-gold: #ffb547;
+  --beacon-gold-strong: #ffca73;
+  --beacon-gold-soft: rgba(255, 181, 71, 0.16);
+  --beacon-silver: #cbd7ec;
+  --beacon-bronze: #e59a6d;
+  --signal-cobalt: #4e95ff;
+  --signal-cobalt-deep: #2a6af5;
+  --signal-cyan: #7cc4ff;
+  --signal-cobalt-soft: rgba(78, 149, 255, 0.16);
+  --redshift-coral: #ff6b5b;
+  --redshift-soft: rgba(255, 107, 91, 0.16);
 
-  /* Semantic text & compatibility aliases */
-  --bg-page: var(--mist);
-  --bg-card: var(--sheet);
-  --bg-subtle: var(--subtle);
-  --text-primary: #182232;
-  --text-secondary: #4a5668;
-  --text-muted: #687486;
-  --border-subtle: var(--hairline);
-  --accent-primary: var(--signal);
-  --accent-soft: var(--signal-soft);
-  --star-color: var(--star);
-  --gain-bg: var(--star-soft);
-  --gain-text: var(--star-ink);
-  --delta-up-bg: var(--signal-soft);
-  --delta-up-text: var(--signal);
-  --delta-down-bg: var(--fall-soft);
-  --delta-down-text: var(--fall);
-  --new-bg: var(--star-soft);
-  --new-text: var(--star-ink);
-  --banner-bg: var(--star-soft);
-  --banner-border: var(--star);
-  --banner-text: var(--star-ink);
-  --rank-top-bg: var(--star-soft);
-  --rank-top-text: var(--star-ink);
+  /* Specular borders & polar radar coordinate lines */
+  --rim-subtle: rgba(148, 179, 230, 0.14);
+  --rim-strong: rgba(148, 179, 230, 0.26);
+  --rim-gold: rgba(255, 181, 71, 0.38);
+  --rim-cobalt: rgba(78, 149, 255, 0.45);
+  --radar-ring: rgba(78, 149, 255, 0.11);
+  --radar-sweep-beam: rgba(78, 149, 255, 0.24);
 
-  /* Cross-platform sans & geometric tabular numerals (never falls back to Windows SimSun/NSimSun) */
+  /* Starlight ink hierarchy (WCAG AA on Deep Astral surfaces) */
+  --ink-primary: #ecf2ff;
+  --ink-secondary: #a5b5d0;
+  --ink-muted: #7588aa;
+  --ink-dim: #586a8a;
+
+  /* Compatibility aliases */
+  --bg-page: var(--astral-abyss);
+  --bg-card: var(--astral-card);
+  --bg-subtle: var(--astral-elevated);
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+  --border-subtle: var(--rim-subtle);
+
+  /* Cross-platform sans & geometric tabular numerals */
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Helvetica Neue", sans-serif;
   --font-num: "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Microsoft YaHei", sans-serif;
-  --fs-numeral: 44rpx;
+  --fs-numeral: 42rpx;
   --fs-display: 40rpx;
   --fs-title: 32rpx;
-  --fs-body: 27rpx;
-  --fs-meta: 24rpx;
+  --fs-body: 26rpx;
+  --fs-meta: 23rpx;
   --fs-micro: 20rpx;
 
   /* 8rpx spacing grid, radii, elevation, and motion */
@@ -63,30 +63,46 @@ page {
   --sp-5: 32rpx;
   --sp-6: 48rpx;
   --gutter: 28rpx;
-  --r-panel: 20rpx;
-  --r-control: 12rpx;
-  --r-tag: 6rpx;
-  --shadow-panel: 0 2rpx 8rpx rgba(24, 34, 50, 0.04), 0 12rpx 28rpx -16rpx rgba(24, 34, 50, 0.12);
+  --r-panel: 24rpx;
+  --r-card: 20rpx;
+  --r-control: 14rpx;
+  --r-tag: 8rpx;
+  --shadow-card: 0 10rpx 28rpx -16rpx rgba(2, 6, 16, 0.72);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-press: 120ms;
   --dur-reveal: 340ms;
-  --dur-sweep: 1200ms;
+  --dur-sweep: 1250ms;
 
-  /* TDesign theme alignment */
-  --td-brand-color: var(--signal);
-  --td-brand-color-active: var(--signal-active);
-  --td-brand-color-light: var(--signal-soft);
-  --td-text-color-primary: var(--text-primary);
-  --td-text-color-secondary: var(--text-secondary);
-  --td-text-color-placeholder: var(--text-muted);
+  /* TDesign dark theme alignment */
+  --td-brand-color: var(--signal-cobalt);
+  --td-brand-color-active: var(--signal-cobalt-deep);
+  --td-brand-color-light: var(--signal-cobalt-soft);
+  --td-bg-color-page: var(--astral-abyss);
+  --td-bg-color-container: var(--astral-card);
+  --td-bg-color-secondarycontainer: var(--astral-elevated);
+  --td-bg-color-component: var(--astral-elevated);
+  --td-text-color-primary: var(--ink-primary);
+  --td-text-color-secondary: var(--ink-secondary);
+  --td-text-color-placeholder: var(--ink-muted);
+  --td-font-gray-1: var(--ink-primary);
+  --td-font-gray-2: var(--ink-secondary);
+  --td-font-gray-3: var(--ink-muted);
+  --td-border-level-1-color: var(--rim-subtle);
   --td-font-family: var(--font-sans);
   --td-radius-default: var(--r-control);
-  --td-success-color: var(--signal);
-  --td-warning-color: var(--star);
-  --td-error-color: var(--fall);
+  --td-success-color: var(--signal-cobalt);
+  --td-warning-color: var(--beacon-gold);
+  --td-error-color: var(--redshift-coral);
+  --td-empty-description-color: var(--ink-secondary);
+  --td-empty-icon-color: var(--ink-muted);
+  --td-loading-color: var(--signal-cyan);
+  --td-loading-text-color: var(--ink-secondary);
+  --td-button-light-bg-color: var(--astral-elevated);
+  --td-button-light-color: var(--ink-primary);
+  --td-button-light-border-color: var(--rim-strong);
 
-  background-color: var(--bg-page);
-  color: var(--text-primary);
+  background-color: var(--astral-abyss);
+  color: var(--ink-primary);
   font-family: var(--font-sans);
   font-size: var(--fs-body);
   line-height: 1.55;
@@ -98,40 +114,151 @@ text {
   box-sizing: border-box;
 }
 
-/* Shared readout sheet & dividers */
-.sheet {
-  background-color: var(--sheet);
-  border-radius: var(--r-panel);
-  border: 1rpx solid rgba(227, 233, 242, 0.85);
-  box-shadow: var(--shadow-panel);
+/* Seamless Polar Observatory Masthead (capsule-aligned) */
+.polar-masthead {
+  position: relative;
   overflow: hidden;
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+  padding-bottom: 20rpx;
+  background-color: var(--astral-deck);
+  background-image:
+    repeating-radial-gradient(
+      circle at 88% 18%,
+      transparent 0 64rpx,
+      var(--radar-ring) 64rpx 66rpx
+    ),
+    linear-gradient(180deg, #101b32 0%, #0c1425 100%);
+  border-bottom: 1rpx solid var(--rim-subtle);
 }
 
-.sheet-row {
+.masthead-bar {
   position: relative;
-  background-color: var(--sheet);
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 20rpx;
+}
+
+.masthead-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.masthead-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink-primary);
+  line-height: 1.15;
+  flex-shrink: 0;
+}
+
+.radar-live-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background-color: var(--beacon-gold);
+  box-shadow: 0 0 14rpx rgba(255, 181, 71, 0.72);
+  flex-shrink: 0;
+  animation: beacon-pulse 2.4s ease-in-out infinite;
+}
+
+.masthead-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 12rpx;
+  border-radius: var(--r-tag);
+  background-color: var(--signal-cobalt-soft);
+  border: 1rpx solid rgba(78, 149, 255, 0.28);
+  color: var(--signal-cyan);
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.masthead-badge--gold {
+  background-color: var(--beacon-gold-soft);
+  border-color: var(--rim-gold);
+  color: var(--beacon-gold);
+}
+
+/* Elevated Astral Slate Card & Recessed Instrument Well */
+.astral-card {
+  background-color: var(--astral-card);
+  background-image: linear-gradient(
+    180deg,
+    var(--astral-card-top) 0%,
+    var(--astral-card) 100%
+  );
+  border-radius: var(--r-card);
+  border: 1rpx solid var(--rim-subtle);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
   transition:
     background-color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out),
     transform var(--dur-press) var(--ease-out);
 }
 
-.sheet-row + .sheet-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: var(--sp-5);
-  right: 0;
-  height: 1rpx;
-  background-color: var(--hairline);
+.astral-well {
+  background-color: var(--astral-well);
+  border: 1rpx solid var(--rim-subtle);
+  border-radius: var(--r-control);
 }
 
-/* Tabular instrument numerals */
+/* Tabular instrument numerals & mono coordinates */
 .num {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
-/* Pure CSS geometric search magnifying glass (zero font glyph variance) */
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Language chromatic dot */
+.lang-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+/* Star Velocity Meter */
+.velocity-track {
+  width: 100%;
+  height: 6rpx;
+  border-radius: 999rpx;
+  background-color: rgba(148, 179, 230, 0.12);
+  overflow: hidden;
+}
+
+.velocity-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background-image: linear-gradient(
+    90deg,
+    var(--signal-cobalt) 0%,
+    var(--beacon-gold) 100%
+  );
+}
+
+.velocity-fill--muted {
+  background-image: linear-gradient(
+    90deg,
+    rgba(78, 149, 255, 0.4) 0%,
+    rgba(117, 136, 170, 0.45) 100%
+  );
+}
+
+/* Pure CSS geometric search magnifying glass */
 .icon-search {
   position: relative;
   width: 24rpx;
@@ -146,7 +273,7 @@ text {
   left: 2rpx;
   width: 15rpx;
   height: 15rpx;
-  border: 2.5rpx solid var(--text-muted);
+  border: 2.5rpx solid var(--ink-muted);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -159,7 +286,7 @@ text {
   width: 8rpx;
   height: 2.5rpx;
   border-radius: 2rpx;
-  background-color: var(--text-muted);
+  background-color: var(--ink-muted);
   transform: rotate(45deg);
 }
 
@@ -171,27 +298,28 @@ text {
   font-weight: 500;
   line-height: 1.35;
   letter-spacing: 0.01em;
-  color: var(--text-muted);
+  color: var(--ink-muted);
 }
 
 .repo-title {
   display: block;
   font-family: var(--font-sans);
   font-size: var(--fs-title);
-  font-weight: 600;
-  line-height: 1.32;
-  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink-primary);
   word-break: break-word;
 }
 
 /* Tactile press states */
 .press {
-  background-color: rgba(26, 92, 255, 0.035) !important;
-  transform: scale(0.992);
+  border-color: var(--rim-strong) !important;
+  background-color: var(--astral-elevated) !important;
+  transform: scale(0.99);
 }
 
 .press-chip {
-  opacity: 0.76;
+  opacity: 0.78;
   transform: scale(0.97);
 }
 
@@ -207,50 +335,54 @@ text {
   font-size: var(--fs-micro);
   font-weight: 700;
   line-height: 1.3;
+  flex-shrink: 0;
 }
 
 .signal-glyph--new {
-  background-color: var(--star-soft);
-  color: var(--star-ink);
+  background-color: var(--beacon-gold-soft);
+  color: var(--beacon-gold);
 }
 
 .signal-glyph--up {
-  background-color: var(--signal-soft);
-  color: var(--signal);
+  background-color: var(--signal-cobalt-soft);
+  color: var(--signal-cyan);
 }
 
 .signal-glyph--down {
-  background-color: var(--fall-soft);
-  color: var(--fall);
+  background-color: var(--redshift-soft);
+  color: var(--redshift-coral);
 }
 
 .signal-glyph--flat {
   padding: 0;
-  color: #9aa4b4;
+  color: var(--ink-dim);
 }
 
-/* Shared search input & page state containers */
+/* Shared dark search input & state containers */
 .search-input-box {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   padding: 14rpx 22rpx;
   border-radius: var(--r-control);
-  border: 1rpx solid var(--hairline);
-  background-color: var(--sheet);
-  box-shadow: var(--shadow-panel);
+  border: 1rpx solid var(--rim-strong);
+  background-color: var(--astral-well);
 }
 
 .search-input {
   flex: 1;
   font-size: 26rpx;
-  color: var(--text-primary);
+  color: var(--ink-primary);
+}
+
+.search-placeholder {
+  color: var(--ink-muted);
 }
 
 .search-clear {
-  padding: 4rpx 10rpx;
+  padding: 4rpx 12rpx;
   font-size: var(--fs-meta);
-  color: var(--signal);
+  color: var(--signal-cyan);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -267,7 +399,7 @@ text {
   margin-top: 28rpx;
 }
 
-/* Orchestrated radar sweep & signal reveal */
+/* Orchestrated radar sweep, beacon pulse & signal reveal */
 @keyframes radar-sweep {
   0% {
     transform: rotate(-60deg);
@@ -279,6 +411,18 @@ text {
   100% {
     transform: rotate(300deg);
     opacity: 0;
+  }
+}
+
+@keyframes beacon-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.84);
   }
 }
 
@@ -294,8 +438,9 @@ text {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .radar-live-dot,
   .scope__sweep,
-  .board-list--revealing .rank-entry {
+  .board-feed--revealing .reveal-item {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

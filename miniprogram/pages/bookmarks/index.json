@@ -1,7 +1,8 @@
 {
-  "navigationBarTitleText": "我的收藏",
+  "navigationStyle": "custom",
   "enablePullDownRefresh": true,
-  "backgroundTextStyle": "dark",
+  "backgroundColor": "#090E1A",
+  "backgroundTextStyle": "light",
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-empty": "tdesign-miniprogram/empty/empty",

@@ -22,8 +22,15 @@ import {
   listRecentReadMarkers,
 } from "../../services/read-marker-service";
 import { formatUtc8DateTime } from "../../utils/format";
+import { getLanguageColor } from "../../utils/language-colors";
+import { getNavMetrics } from "../../utils/nav-metrics";
 
 const READ_MARKER_PAGE_STEP = 20;
+
+type DisplayLanguageSlot = LanguageScopeDefinition & {
+  readonly channelCode: string;
+  readonly dotColor: string;
+};
 
 interface DisplayReadMarker {
   readonly slug: RepositorySlug;
@@ -33,11 +40,14 @@ interface DisplayReadMarker {
 }
 
 interface MePageData {
+  navTopPx: number;
+  navHeightPx: number;
+  capsuleRightPx: number;
   preferencesReady: boolean;
   isLoadingPreferences: boolean;
   preferencesLoadError: string;
-  pinnedScopes: readonly LanguageScopeDefinition[];
-  unpinnedScopes: readonly LanguageScopeDefinition[];
+  pinnedScopes: readonly DisplayLanguageSlot[];
+  unpinnedScopes: readonly DisplayLanguageSlot[];
   isDefaultPinned: boolean;
   isLoadingReadMarkers: boolean;
   readMarkerLoadError: string;
@@ -76,6 +86,16 @@ interface MePageCustom {
   executeClearAllReadMarkers(): Promise<void>;
 }
 
+function toLanguageSlots(
+  items: readonly LanguageScopeDefinition[],
+): DisplayLanguageSlot[] {
+  return items.map((item, index) => ({
+    ...item,
+    channelCode: `CH.${String(index + 1).padStart(2, "0")}`,
+    dotColor: getLanguageColor(item.scope),
+  }));
+}
+
 function isMatchingDefaultPinned(
   pinnedScopes: readonly LanguageScopeDefinition[],
 ): boolean {
@@ -108,6 +128,7 @@ function toDisplayReadMarker(marker: ReadMarker): DisplayReadMarker {
   };
 }
 
+const initialNavMetrics = getNavMetrics();
 const initialPartition = partitionLanguageScopes(
   getCachedPinnedLanguageScopes(),
 );
@@ -117,11 +138,14 @@ Page<MePageData, MePageCustom>({
   preferenceSaveSequence: 0,
 
   data: {
+    navTopPx: initialNavMetrics.navTopPx,
+    navHeightPx: initialNavMetrics.navHeightPx,
+    capsuleRightPx: initialNavMetrics.capsuleRightPx,
     preferencesReady: isPreferencesHydrated(),
     isLoadingPreferences: false,
     preferencesLoadError: "",
-    pinnedScopes: initialPartition.pinned,
-    unpinnedScopes: initialPartition.unpinned,
+    pinnedScopes: toLanguageSlots(initialPartition.pinned),
+    unpinnedScopes: toLanguageSlots(initialPartition.unpinned),
     isDefaultPinned: isMatchingDefaultPinned(initialPartition.pinned),
     isLoadingReadMarkers: false,
     readMarkerLoadError: "",
@@ -133,6 +157,12 @@ Page<MePageData, MePageCustom>({
   },
 
   onLoad() {
+    const metrics = getNavMetrics();
+    this.setData({
+      navTopPx: metrics.navTopPx,
+      navHeightPx: metrics.navHeightPx,
+      capsuleRightPx: metrics.capsuleRightPx,
+    });
     this.visibleReadLimit = READ_MARKER_PAGE_STEP;
     this.preferenceSaveSequence = 0;
     this.refreshLanguageView();
@@ -167,8 +197,8 @@ Page<MePageData, MePageCustom>({
       getCachedPinnedLanguageScopes(),
     );
     this.setData({
-      pinnedScopes: pinned,
-      unpinnedScopes: unpinned,
+      pinnedScopes: toLanguageSlots(pinned),
+      unpinnedScopes: toLanguageSlots(unpinned),
       isDefaultPinned: isMatchingDefaultPinned(pinned),
     });
   },
@@ -347,7 +377,7 @@ Page<MePageData, MePageCustom>({
       content:
         "清空后，榜单页中所有已读仓库将立即恢复为未读状态，且该操作不可恢复。",
       confirmText: "确认清空",
-      confirmColor: "#cf222e",
+      confirmColor: "#FF6B5B",
       cancelText: "取消",
       success: (res) => {
         if (res.confirm) {

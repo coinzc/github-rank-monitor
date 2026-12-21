@@ -1,6 +1,7 @@
 {
-  "navigationBarTitleText": "仓库详情",
-  "backgroundTextStyle": "dark",
+  "navigationStyle": "custom",
+  "backgroundColor": "#090E1A",
+  "backgroundTextStyle": "light",
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-empty": "tdesign-miniprogram/empty/empty",

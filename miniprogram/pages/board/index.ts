@@ -36,11 +36,18 @@ import {
   formatGainCount,
   formatUtc8DateTime,
 } from "../../utils/format";
+import { getLanguageColor } from "../../utils/language-colors";
+import { getNavMetrics } from "../../utils/nav-metrics";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
+type PodiumTier = "gold" | "silver" | "bronze" | "";
 
 const RADAR_SWEEP_RESET_MS = 1350;
+
+type DisplayLanguageOption = LanguageScopeDefinition & {
+  readonly dotColor: string;
+};
 
 interface DisplayRankEntry extends RankEntry {
   readonly isRead: boolean;
@@ -50,13 +57,19 @@ interface DisplayRankEntry extends RankEntry {
   readonly briefOneLineText: string;
   readonly displaySummary: string;
   readonly hasBrief: boolean;
-  readonly metaLine: string;
+  readonly languageColor: string;
+  readonly metaSecondary: string;
   readonly movementTone: MovementTone;
   readonly movementLabel: string;
   readonly streakLabel: string;
+  readonly velocityPercent: number;
+  readonly podiumTier: PodiumTier;
 }
 
 interface BoardPageData {
+  navTopPx: number;
+  navHeightPx: number;
+  capsuleRightPx: number;
   status: PageStatus;
   activePeriod: Period;
   activeLanguageScope: LanguageScope;
@@ -64,7 +77,7 @@ interface BoardPageData {
   activeLanguageLabel: string;
   gainUnitLabel: string;
   periodOptions: readonly PeriodDefinition[];
-  languageOptions: readonly LanguageScopeDefinition[];
+  languageOptions: readonly DisplayLanguageOption[];
   newOnly: boolean;
   hideRead: boolean;
   todayDateKey: DateKey;
@@ -72,6 +85,12 @@ interface BoardPageData {
   pickerDateValue: DateKey;
   isColdStart: boolean;
   isSweeping: boolean;
+  totalEntryCount: number;
+  newEntryCount: number;
+  usePodium: boolean;
+  podiumHero: DisplayRankEntry | null;
+  podiumPair: DisplayRankEntry[];
+  streamEntries: DisplayRankEntry[];
   entries: DisplayRankEntry[];
   updatedLabel: string;
   emptyMessage: string;
@@ -92,6 +111,12 @@ interface BoardPageCustom {
   ensurePreferencesSynced(): void;
   ensureReadMarkersSynced(): void;
   buildFilteredView(isColdStart?: boolean): {
+    totalEntryCount: number;
+    newEntryCount: number;
+    usePodium: boolean;
+    podiumHero: DisplayRankEntry | null;
+    podiumPair: DisplayRankEntry[];
+    streamEntries: DisplayRankEntry[];
     entries: DisplayRankEntry[];
     filteredEmptyMessage: string;
   };
@@ -116,6 +141,15 @@ interface BoardPageCustom {
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): Promise<void>;
   onRetry(): void;
+}
+
+function toDisplayLanguageOptions(
+  ordered: readonly LanguageScopeDefinition[],
+): DisplayLanguageOption[] {
+  return ordered.map((item) => ({
+    ...item,
+    dotColor: getLanguageColor(item.scope),
+  }));
 }
 
 function formatScopeHeadingLabel(scope: LanguageScope): string {
@@ -160,6 +194,13 @@ function describeStreak(entry: RankEntry): string {
   return "";
 }
 
+function resolvePodiumTier(rank: number): PodiumTier {
+  if (rank === 1) return "gold";
+  if (rank === 2) return "silver";
+  if (rank === 3) return "bronze";
+  return "";
+}
+
 function describeFilteredEmpty(
   newOnly: boolean,
   hideRead: boolean,
@@ -180,6 +221,7 @@ function describeFilteredEmpty(
 function toDisplayEntries(
   projectedEntries: readonly ProjectedRankEntry[],
   isColdStart: boolean,
+  maxStarsGained: number,
 ): DisplayRankEntry[] {
   return projectedEntries.map(({ entry, isRead }) => {
     const { movementTone, movementLabel } = describeMovement(
@@ -192,14 +234,18 @@ function toDisplayEntries(
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     const fallbackDesc =
       typeof entry.description === "string" ? entry.description.trim() : "";
-    const metaParts: string[] = [];
-    if (entry.primaryLanguage) {
-      metaParts.push(entry.primaryLanguage);
-    }
-    metaParts.push(`★ ${totalStarsLabel}`);
+    const secondaryParts: string[] = [`★ ${totalStarsLabel}`];
     if (streakLabel) {
-      metaParts.push(streakLabel);
+      secondaryParts.push(streakLabel);
     }
+
+    const velocityPercent =
+      maxStarsGained > 0 && entry.starsGained > 0
+        ? Math.max(
+            8,
+            Math.min(100, Math.round((entry.starsGained / maxStarsGained) * 100)),
+          )
+        : 0;
 
     return {
       ...entry,
@@ -210,14 +256,18 @@ function toDisplayEntries(
       briefOneLineText,
       displaySummary: briefOneLineText || fallbackDesc,
       hasBrief: Boolean(briefOneLineText),
-      metaLine: metaParts.join(" · "),
+      languageColor: getLanguageColor(entry.primaryLanguage),
+      metaSecondary: secondaryParts.join(" · "),
       movementTone,
       movementLabel,
       streakLabel,
+      velocityPercent,
+      podiumTier: resolvePodiumTier(entry.rank),
     };
   });
 }
 
+const initialNavMetrics = getNavMetrics();
 const initialToday = toUtc8DateKey(new Date());
 const initialPeriodDef = getPeriodDefinition(DAILY_ALL_BOARD.period);
 
@@ -229,6 +279,9 @@ Page<BoardPageData, BoardPageCustom>({
   sweepTimer: null,
 
   data: {
+    navTopPx: initialNavMetrics.navTopPx,
+    navHeightPx: initialNavMetrics.navHeightPx,
+    capsuleRightPx: initialNavMetrics.capsuleRightPx,
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
@@ -236,7 +289,9 @@ Page<BoardPageData, BoardPageCustom>({
     activeLanguageLabel: formatScopeHeadingLabel(DAILY_ALL_BOARD.languageScope),
     gainUnitLabel: initialPeriodDef.gainUnitLabel,
     periodOptions: PERIOD_DEFINITIONS,
-    languageOptions: orderLanguageScopes(getCachedPinnedLanguageScopes()),
+    languageOptions: toDisplayLanguageOptions(
+      orderLanguageScopes(getCachedPinnedLanguageScopes()),
+    ),
     newOnly: false,
     hideRead: false,
     todayDateKey: initialToday,
@@ -244,6 +299,12 @@ Page<BoardPageData, BoardPageCustom>({
     pickerDateValue: initialToday,
     isColdStart: false,
     isSweeping: false,
+    totalEntryCount: 0,
+    newEntryCount: 0,
+    usePodium: false,
+    podiumHero: null,
+    podiumPair: [],
+    streamEntries: [],
     entries: [],
     updatedLabel: "",
     emptyMessage: "该榜单暂无数据，等待同步",
@@ -252,6 +313,12 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onLoad() {
+    const metrics = getNavMetrics();
+    this.setData({
+      navTopPx: metrics.navTopPx,
+      navHeightPx: metrics.navHeightPx,
+      capsuleRightPx: metrics.capsuleRightPx,
+    });
     this.hasPlayedInitialSweep = false;
     this.sweepTimer = null;
     this.syncLanguageOptions();
@@ -441,7 +508,7 @@ Page<BoardPageData, BoardPageCustom>({
         (definition, index) => definition.scope === ordered[index]?.scope,
       );
     if (!isSameOrder) {
-      this.setData({ languageOptions: ordered });
+      this.setData({ languageOptions: toDisplayLanguageOptions(ordered) });
     }
   },
 
@@ -473,14 +540,44 @@ Page<BoardPageData, BoardPageCustom>({
         ? new Date(parsedCaptureMs)
         : new Date();
 
+    const maxStarsGained = this.allEntries.reduce(
+      (max, entry) => Math.max(max, entry.starsGained),
+      0,
+    );
+    const totalEntryCount = this.allEntries.length;
+    const newEntryCount = isColdStart
+      ? 0
+      : this.allEntries.filter((entry) => entry.isNewEntry).length;
+
     const projected = projectBoardRankEntries(this.allEntries, {
       newOnly: this.data.newOnly,
       hideRead: this.data.hideRead,
       readMarkersByDocId: getCachedReadMarkers(),
       referenceTime,
     });
+    const entries = toDisplayEntries(projected, isColdStart, maxStarsGained);
+
+    const usePodium =
+      !this.data.newOnly &&
+      !this.data.hideRead &&
+      entries.length >= 3 &&
+      entries[0]?.rank === 1 &&
+      entries[1]?.rank === 2 &&
+      entries[2]?.rank === 3;
+
+    const podiumHero = usePodium ? (entries[0] ?? null) : null;
+    const podiumPair =
+      usePodium && entries[1] && entries[2] ? [entries[1], entries[2]] : [];
+    const streamEntries = usePodium ? entries.slice(3) : entries;
+
     return {
-      entries: toDisplayEntries(projected, isColdStart),
+      totalEntryCount,
+      newEntryCount,
+      usePodium,
+      podiumHero,
+      podiumPair,
+      streamEntries,
+      entries,
       filteredEmptyMessage: describeFilteredEmpty(
         this.data.newOnly,
         this.data.hideRead,
@@ -509,6 +606,12 @@ Page<BoardPageData, BoardPageCustom>({
         status: "loading",
         todayDateKey: today,
         pickerDateValue,
+        totalEntryCount: 0,
+        newEntryCount: 0,
+        usePodium: false,
+        podiumHero: null,
+        podiumPair: [],
+        streamEntries: [],
         entries: [],
         updatedLabel: "",
         errorMessage: "",
@@ -532,6 +635,12 @@ Page<BoardPageData, BoardPageCustom>({
           todayDateKey: today,
           pickerDateValue,
           isColdStart: false,
+          totalEntryCount: 0,
+          newEntryCount: 0,
+          usePodium: false,
+          podiumHero: null,
+          podiumPair: [],
+          streamEntries: [],
           entries: [],
           updatedLabel: boardCapture
             ? formatUtc8DateTime(boardCapture.capturedAt)
@@ -583,6 +692,13 @@ Page<BoardPageData, BoardPageCustom>({
         status: "error",
         todayDateKey: today,
         pickerDateValue,
+        totalEntryCount: 0,
+        newEntryCount: 0,
+        usePodium: false,
+        podiumHero: null,
+        podiumPair: [],
+        streamEntries: [],
+        entries: [],
         updatedLabel: "",
         errorMessage: "榜单加载失败，请下拉或点击重试",
       });

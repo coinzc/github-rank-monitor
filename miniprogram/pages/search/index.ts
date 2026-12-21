@@ -6,23 +6,31 @@ import {
 } from "@github-rank-monitor/shared";
 import { searchCollectedRepositories } from "../../services/search-service";
 import { formatCompactNumber } from "../../utils/format";
+import { getLanguageColor } from "../../utils/language-colors";
 
 type SearchStatus = "idle" | "loading" | "ready" | "empty" | "error";
 
 const SEARCH_DEBOUNCE_MS = 350;
+
 interface SuggestionGroup {
+  readonly code: string;
   readonly label: string;
+  readonly tone: "cobalt" | "gold";
   readonly keywords: readonly string[];
 }
 
 const SUGGESTION_GROUPS: readonly SuggestionGroup[] = [
   {
-    label: "语言",
-    keywords: ["TypeScript", "Python", "Rust", "Go"],
+    code: "FREQ.01",
+    label: "热门语言频段",
+    tone: "cobalt",
+    keywords: ["TypeScript", "Python", "Rust", "Go", "C++", "Vue"],
   },
   {
-    label: "主题",
-    keywords: ["Agent", "CLI"],
+    code: "FREQ.02",
+    label: "技术方向与场景",
+    tone: "gold",
+    keywords: ["Agent", "CLI", "终端", "知识库", "自动化", "3D"],
   },
 ];
 
@@ -31,12 +39,12 @@ interface DisplaySearchResult {
   readonly owner: string;
   readonly name: string;
   readonly primaryLanguage: string;
+  readonly languageColor: string;
   readonly totalStarsLabel: string;
   readonly description: string;
   readonly briefOneLineText: string;
   readonly displaySummary: string;
   readonly hasBrief: boolean;
-  readonly metaLine: string;
   readonly displayTags: readonly string[];
 }
 
@@ -86,22 +94,18 @@ function toDisplayResult(repository: Repository): DisplaySearchResult {
   const tags = repository.brief?.technologyTags?.length
     ? repository.brief.technologyTags
     : repository.topics;
-  const metaParts = [
-    repository.primaryLanguage ?? "",
-    `★ ${totalStarsLabel}`,
-  ].filter(Boolean);
 
   return {
     slug: repository.slug,
     owner: repository.owner,
     name: repository.name,
     primaryLanguage: repository.primaryLanguage ?? "",
+    languageColor: getLanguageColor(repository.primaryLanguage),
     totalStarsLabel,
     description: fallbackDesc,
     briefOneLineText,
     displaySummary: briefOneLineText || fallbackDesc,
     hasBrief: Boolean(briefOneLineText),
-    metaLine: metaParts.join(" · "),
     displayTags: tags.slice(0, 3),
   };
 }

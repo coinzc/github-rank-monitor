@@ -22,6 +22,8 @@ import {
   formatGainCount,
   formatUtc8DateTime,
 } from "../../utils/format";
+import { getLanguageColor } from "../../utils/language-colors";
+import { getNavMetrics } from "../../utils/nav-metrics";
 import {
   drawTrajectoryChart,
   type TrajectoryChartMetric,
@@ -30,14 +32,18 @@ import {
 type DetailStatus = "loading" | "ready" | "empty" | "error";
 
 interface DetailPageData {
+  navTopPx: number;
+  navHeightPx: number;
+  capsuleRightPx: number;
+  canNavigateBack: boolean;
   status: DetailStatus;
   slug: string;
   owner: string;
   name: string;
   url: string;
   primaryLanguage: string;
+  languageColor: string;
   license: string;
-  heroMetaLine: string;
   description: string;
   brief: Brief | null;
   isBookmarked: boolean;
@@ -63,6 +69,7 @@ interface DetailPageCustom {
   trajectorySeries: TrajectoryChartSeries | null;
   loadRepository(): Promise<void>;
   renderTrajectoryCanvas(): void;
+  onNavigateBack(): void;
   onSelectChartMetric(
     event: WechatMiniprogram.TouchEvent<{ metric?: TrajectoryChartMetric }>,
   ): void;
@@ -116,6 +123,8 @@ function resolvePeriodGain(
   };
 }
 
+const initialNavMetrics = getNavMetrics();
+
 Page<DetailPageData, DetailPageCustom>({
   activePeriod: "daily",
   targetSlug: "",
@@ -125,14 +134,18 @@ Page<DetailPageData, DetailPageCustom>({
   trajectorySeries: null,
 
   data: {
+    navTopPx: initialNavMetrics.navTopPx,
+    navHeightPx: initialNavMetrics.navHeightPx,
+    capsuleRightPx: initialNavMetrics.capsuleRightPx,
+    canNavigateBack: true,
     status: "loading",
     slug: "",
     owner: "",
     name: "",
     url: "",
     primaryLanguage: "",
+    languageColor: getLanguageColor(null),
     license: "",
-    heroMetaLine: "",
     description: "",
     brief: null,
     isBookmarked: false,
@@ -150,8 +163,17 @@ Page<DetailPageData, DetailPageCustom>({
   },
 
   onLoad(options) {
+    const metrics = getNavMetrics();
+    const canNavigateBack = getCurrentPages().length > 1;
     const decodedSlug = options.slug ? decodeURIComponent(options.slug) : "";
     this.activePeriod = parsePeriod(options.period);
+
+    this.setData({
+      navTopPx: metrics.navTopPx,
+      navHeightPx: metrics.navHeightPx,
+      capsuleRightPx: metrics.capsuleRightPx,
+      canNavigateBack,
+    });
 
     if (!isValidSlug(decodedSlug)) {
       this.setData({ status: "empty" });
@@ -167,6 +189,16 @@ Page<DetailPageData, DetailPageCustom>({
     if (this.targetSlug && !this.bookmarkSyncInFlight) {
       this.setData({ isBookmarked: isBookmarkedInCache(this.targetSlug) });
     }
+  },
+
+  onNavigateBack() {
+    if (getCurrentPages().length > 1) {
+      wx.navigateBack();
+      return;
+    }
+    wx.switchTab({
+      url: "/pages/board/index",
+    });
   },
 
   onRetry() {
@@ -215,7 +247,7 @@ Page<DetailPageData, DetailPageCustom>({
     try {
       if (next) {
         await addBookmark(this.loadedRepository);
-        wx.showToast({ title: "已加入收藏", icon: "success" });
+        wx.showToast({ title: "已锁定星标", icon: "success" });
       } else {
         await removeBookmark(this.loadedRepository.slug);
         wx.showToast({ title: "已取消收藏", icon: "none" });
@@ -314,17 +346,10 @@ Page<DetailPageData, DetailPageCustom>({
         this.activePeriod,
       );
       const rankedTimestamp = repository.latestRankedAt ?? repository.updatedAt;
-      const heroMetaParts = [
-        repository.primaryLanguage ?? "",
-        repository.license ?? "",
-        "已读",
-      ].filter(Boolean);
       const trajectorySummary =
         series.points.length > 0
           ? `近 30 天共 ${series.points.length} 天在榜 · 最高 #${series.bestRank}`
           : "";
-
-      wx.setNavigationBarTitle({ title: repository.name });
 
       this.setData(
         {
@@ -334,8 +359,8 @@ Page<DetailPageData, DetailPageCustom>({
           name: repository.name,
           url: repository.url,
           primaryLanguage: repository.primaryLanguage ?? "",
+          languageColor: getLanguageColor(repository.primaryLanguage),
           license: repository.license ?? "",
-          heroMetaLine: heroMetaParts.join(" · "),
           description: repository.description ?? "",
           brief: repository.brief ?? null,
           markedAsRead: true,

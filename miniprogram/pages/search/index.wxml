@@ -1,6 +1,7 @@
 <view class="search-page">
-  <view class="search-header">
-    <view class="search-input-box">
+  <!-- Focused Deep-Space Search Console -->
+  <view class="search-console">
+    <view class="search-input-box search-console-box">
       <view class="icon-search" />
       <input
         class="search-input"
@@ -8,6 +9,7 @@
         focus="{{true}}"
         value="{{query}}"
         placeholder="搜索仓库名、语言、标签或中文速览"
+        placeholder-class="search-placeholder"
         confirm-type="search"
         bindinput="onQueryInput"
         bindconfirm="onConfirmSearch"
@@ -23,17 +25,21 @@
     </view>
   </view>
 
+  <!-- Idle Frequency Matrix Panels -->
   <view class="idle-panel" wx:if="{{status === 'idle'}}">
-    <text class="idle-title">在已收录的仓库里找</text>
-    <text class="idle-subtitle">支持按 owner/name、编程语言、技术标签或中文速览关键词组合搜索</text>
+    <text class="idle-title">在已收录的星图库里检索</text>
+    <text class="idle-subtitle">支持按 owner/name、编程语言、技术标签或中文速览关键词实时匹配</text>
 
     <view class="suggestion-groups">
       <view
-        class="suggestion-group"
+        class="astral-card suggestion-card"
         wx:for="{{suggestionGroups}}"
-        wx:key="label"
+        wx:key="code"
       >
-        <text class="eyebrow suggestion-group-label">{{item.label}}</text>
+        <view class="suggestion-head">
+          <text class="mono suggestion-code suggestion-code--{{item.tone}}">{{item.code}}</text>
+          <text class="suggestion-group-title">{{item.label}}</text>
+        </view>
         <view class="suggestion-list">
           <view
             class="suggestion-chip"
@@ -52,7 +58,7 @@
   </view>
 
   <view class="state-container" wx:elif="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在搜索已收录仓库..." layout="vertical" />
+    <t-loading theme="circular" size="48rpx" text="正在扫描星图索引..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
@@ -66,10 +72,11 @@
     <t-empty icon="search" description="未找到匹配的已收录仓库" />
   </view>
 
+  <!-- Search Result Cards -->
   <view class="results-section" wx:else>
-    <view class="sheet result-sheet">
+    <view class="result-list">
       <view
-        class="sheet-row result-entry"
+        class="astral-card result-card"
         hover-class="press"
         wx:for="{{results}}"
         wx:key="slug"
@@ -86,10 +93,19 @@
         </text>
 
         <view class="result-meta">
-          <text class="result-meta-line">{{item.metaLine}}</text>
+          <view class="result-meta-cluster">
+            <view
+              wx:if="{{item.primaryLanguage}}"
+              class="lang-dot"
+              style="background-color: {{item.languageColor}};"
+            />
+            <text class="num result-meta-line">
+              {{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}
+            </text>
+          </view>
           <view class="result-tags" wx:if="{{item.displayTags.length > 0}}">
             <text
-              class="mini-tag"
+              class="mono mini-tag"
               wx:for="{{item.displayTags}}"
               wx:for-item="tag"
               wx:key="*this"

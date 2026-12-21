@@ -7,19 +7,19 @@
     "pages/search/index"
   ],
   "window": {
-    "backgroundTextStyle": "dark",
-    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#090E1A",
     "navigationBarTitleText": "星标雷达",
-    "navigationBarTextStyle": "black",
-    "backgroundColor": "#F4F7FB",
-    "backgroundColorTop": "#ffffff",
-    "backgroundColorBottom": "#F4F7FB"
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#090E1A",
+    "backgroundColorTop": "#090E1A",
+    "backgroundColorBottom": "#090E1A"
   },
   "tabBar": {
-    "color": "#687384",
-    "selectedColor": "#1A5CFF",
-    "backgroundColor": "#ffffff",
-    "borderStyle": "white",
+    "color": "#677A9C",
+    "selectedColor": "#FFB547",
+    "backgroundColor": "#0C1322",
+    "borderStyle": "black",
     "list": [
       {
         "pagePath": "pages/board/index",
