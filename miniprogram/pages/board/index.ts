@@ -38,6 +38,10 @@ import {
 } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import { getNavMetrics } from "../../utils/nav-metrics";
+import {
+  buildSignalSpectrum,
+  type SignalSpectrumBar,
+} from "../../utils/signal-spectrum";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
@@ -62,8 +66,8 @@ interface DisplayRankEntry extends RankEntry {
   readonly movementTone: MovementTone;
   readonly movementLabel: string;
   readonly streakLabel: string;
-  readonly velocityPercent: number;
   readonly podiumTier: PodiumTier;
+  readonly spectrumBars: readonly SignalSpectrumBar[];
 }
 
 interface BoardPageData {
@@ -218,10 +222,21 @@ function describeFilteredEmpty(
   return "当前榜单暂无新上榜仓库";
 }
 
+function resolveSpectrumBarCount(rank: number, usePodium: boolean): number {
+  if (usePodium && rank === 1) {
+    return 12;
+  }
+  if (usePodium && (rank === 2 || rank === 3)) {
+    return 8;
+  }
+  return 10;
+}
+
 function toDisplayEntries(
   projectedEntries: readonly ProjectedRankEntry[],
   isColdStart: boolean,
   maxStarsGained: number,
+  usePodium: boolean,
 ): DisplayRankEntry[] {
   return projectedEntries.map(({ entry, isRead }) => {
     const { movementTone, movementLabel } = describeMovement(
@@ -239,13 +254,12 @@ function toDisplayEntries(
       secondaryParts.push(streakLabel);
     }
 
-    const velocityPercent =
-      maxStarsGained > 0 && entry.starsGained > 0
-        ? Math.max(
-            8,
-            Math.min(100, Math.round((entry.starsGained / maxStarsGained) * 100)),
-          )
-        : 0;
+    const barCount = resolveSpectrumBarCount(entry.rank, usePodium);
+    const spectrumBars = buildSignalSpectrum(
+      entry.starsGained,
+      maxStarsGained,
+      barCount,
+    );
 
     return {
       ...entry,
@@ -261,8 +275,8 @@ function toDisplayEntries(
       movementTone,
       movementLabel,
       streakLabel,
-      velocityPercent,
       podiumTier: resolvePodiumTier(entry.rank),
+      spectrumBars,
     };
   });
 }
@@ -555,15 +569,21 @@ Page<BoardPageData, BoardPageCustom>({
       readMarkersByDocId: getCachedReadMarkers(),
       referenceTime,
     });
-    const entries = toDisplayEntries(projected, isColdStart, maxStarsGained);
 
     const usePodium =
       !this.data.newOnly &&
       !this.data.hideRead &&
-      entries.length >= 3 &&
-      entries[0]?.rank === 1 &&
-      entries[1]?.rank === 2 &&
-      entries[2]?.rank === 3;
+      projected.length >= 3 &&
+      projected[0]?.entry.rank === 1 &&
+      projected[1]?.entry.rank === 2 &&
+      projected[2]?.entry.rank === 3;
+
+    const entries = toDisplayEntries(
+      projected,
+      isColdStart,
+      maxStarsGained,
+      usePodium,
+    );
 
     const podiumHero = usePodium ? (entries[0] ?? null) : null;
     const podiumPair =

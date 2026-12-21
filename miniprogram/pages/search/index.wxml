@@ -88,9 +88,7 @@
           <text class="repo-title">{{item.name}}</text>
         </view>
 
-        <text class="result-desc {{item.hasBrief ? '' : 'result-desc--fallback'}}">
-          {{item.displaySummary || '暂无仓库简介'}}
-        </text>
+        <text class="result-desc {{item.hasBrief ? '' : 'result-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
         <view class="result-meta">
           <view class="result-meta-cluster">
@@ -99,9 +97,7 @@
               class="lang-dot"
               style="background-color: {{item.languageColor}};"
             />
-            <text class="num result-meta-line">
-              {{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}
-            </text>
+            <text class="num result-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
           </view>
           <view class="result-tags" wx:if="{{item.displayTags.length > 0}}">
             <text
@@ -109,9 +105,7 @@
               wx:for="{{item.displayTags}}"
               wx:for-item="tag"
               wx:key="*this"
-            >
-              {{tag}}
-            </text>
+            >{{tag}}</text>
           </view>
         </view>
       </view>

@@ -15,9 +15,7 @@
 
     <view class="me-status-row">
       <text class="me-status-desc">个人观测偏好 · 微信云端静默隔离同步</text>
-      <text class="mono num me-status-metrics">
-        {{pinnedScopes.length}} 频段 · {{totalReadCount}} 已读
-      </text>
+      <text class="mono num me-status-metrics">{{pinnedScopes.length}} 频段 · {{totalReadCount}} 已读</text>
     </view>
   </view>
 

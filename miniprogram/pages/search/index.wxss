@@ -6,7 +6,7 @@
 .search-console {
   padding: var(--sp-3) var(--gutter) 22rpx;
   background-color: var(--astral-deck);
-  background-image: linear-gradient(180deg, #0d1629 0%, #0b1222 100%);
+  background-image: linear-gradient(180deg, #080f1f 0%, #060a14 100%);
   border-bottom: 1rpx solid var(--rim-subtle);
 }
 

@@ -1,6 +1,6 @@
 {
   "navigationStyle": "custom",
-  "backgroundColor": "#090E1A",
+  "backgroundColor": "#04070E",
   "backgroundTextStyle": "light",
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",

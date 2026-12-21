@@ -7,18 +7,18 @@ import { formatCompactNumber, formatGainCount } from "./format";
 export type TrajectoryChartMetric = "stars" | "rank";
 
 const CHART_THEME = {
-  gridColor: "rgba(148, 179, 230, 0.16)",
-  labelColor: "#7588AA",
-  labelHighlightColor: "#FFB547",
-  haloColor: "#131D31",
-  starMarkerColor: "#FFB547",
-  starGlowColor: "rgba(255, 181, 71, 0.28)",
-  cobaltStartColor: "#4E95FF",
-  cobaltEndColor: "#7CC4FF",
-  starsFillTop: "rgba(255, 181, 71, 0.24)",
-  starsFillBottom: "rgba(78, 149, 255, 0.0)",
-  rankFillTop: "rgba(78, 149, 255, 0.2)",
-  rankFillBottom: "rgba(78, 149, 255, 0.0)",
+  gridColor: "rgba(155, 190, 245, 0.16)",
+  labelColor: "#768BAD",
+  labelHighlightColor: "#FFC145",
+  haloColor: "#0C1322",
+  starMarkerColor: "#FFC145",
+  starGlowColor: "rgba(255, 193, 69, 0.32)",
+  cobaltStartColor: "#3B8BFF",
+  cobaltEndColor: "#6CC7FF",
+  starsFillTop: "rgba(255, 193, 69, 0.26)",
+  starsFillBottom: "rgba(59, 139, 255, 0.0)",
+  rankFillTop: "rgba(59, 139, 255, 0.22)",
+  rankFillBottom: "rgba(59, 139, 255, 0.0)",
   axisFont:
     '600 11px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif',
   calloutFont:

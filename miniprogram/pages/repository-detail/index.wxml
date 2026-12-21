@@ -42,9 +42,7 @@
           <text class="mono hero-chip" wx:if="{{license}}">{{license}}</text>
           <text class="hero-chip hero-chip--muted" wx:if="{{markedAsRead}}">已读</text>
         </view>
-        <text class="num hero-ranked-time" wx:if="{{latestRankedLabel}}">
-          最近上榜 {{latestRankedLabel}}
-        </text>
+        <text class="num hero-ranked-time" wx:if="{{latestRankedLabel}}">最近上榜 {{latestRankedLabel}}</text>
       </view>
     </block>
   </view>
@@ -76,12 +74,8 @@
         <text class="metric-label">Forks</text>
       </view>
       <view class="astral-well metric-cell {{hasPeriodGain ? 'metric-cell--gain' : ''}}">
-        <text class="num metric-value {{hasPeriodGain ? 'metric-value--gain' : ''}}">
-          {{periodGainValueLabel}}
-        </text>
-        <text class="metric-label {{hasPeriodGain ? 'metric-label--gain' : ''}}">
-          {{periodGainTitleLabel}}
-        </text>
+        <text class="num metric-value {{hasPeriodGain ? 'metric-value--gain' : ''}}">{{periodGainValueLabel}}</text>
+        <text class="metric-label {{hasPeriodGain ? 'metric-label--gain' : ''}}">{{periodGainTitleLabel}}</text>
       </view>
     </view>
 
@@ -126,9 +120,7 @@
             class="mono tech-tag"
             wx:for="{{brief.technologyTags}}"
             wx:key="*this"
-          >
-            {{item}}
-          </text>
+          >{{item}}</text>
         </view>
       </block>
 
@@ -170,9 +162,7 @@
           class="trajectory-canvas"
         />
       </block>
-      <text class="fallback-desc fallback-desc--muted" wx:else>
-        暂无近 30 天在榜记录
-      </text>
+      <text class="fallback-desc fallback-desc--muted" wx:else>暂无近 30 天在榜记录</text>
     </view>
   </view>
 

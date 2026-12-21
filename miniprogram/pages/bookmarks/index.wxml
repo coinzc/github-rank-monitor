@@ -14,15 +14,11 @@
       <text
         wx:if="{{status === 'ready' && rankedCount > 0}}"
         class="num masthead-badge masthead-badge--gold"
-      >
-        ● {{rankedCount}} 颗在榜
-      </text>
+      >● {{rankedCount}} 颗在榜</text>
       <text
         wx:elif="{{status === 'ready' && totalCount > 0}}"
         class="num masthead-badge"
-      >
-        {{totalCount}} 颗锁定
-      </text>
+      >{{totalCount}} 颗锁定</text>
     </view>
 
     <view class="bookmarks-toolbar" wx:if="{{status === 'ready' && totalCount > 0}}">
@@ -108,9 +104,7 @@
           </view>
         </view>
 
-        <text class="bookmark-desc {{item.hasBrief ? '' : 'bookmark-desc--fallback'}}">
-          {{item.displaySummary || '暂无仓库简介'}}
-        </text>
+        <text class="bookmark-desc {{item.hasBrief ? '' : 'bookmark-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
         <view class="bookmark-meta">
           <view class="bookmark-meta-cluster">
@@ -119,9 +113,7 @@
               class="lang-dot"
               style="background-color: {{item.languageColor}};"
             />
-            <text class="bookmark-meta-line">
-              {{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}
-            </text>
+            <text class="bookmark-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
           </view>
           <text class="num saved-time">锁定于 {{item.bookmarkedAtLabel}}</text>
         </view>

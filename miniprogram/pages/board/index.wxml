@@ -1,12 +1,12 @@
 <view class="board-page">
-  <!-- Seamless Polar Observatory Masthead (capsule-aligned, zero native seam) -->
+  <!-- Seamless Deep Obsidian Polar Masthead -->
   <view
     class="polar-masthead scope {{isSweeping ? 'scope--sweeping' : ''}}"
     style="padding-top: {{navTopPx}}px;"
   >
     <view class="scope__sweep" />
 
-    <!-- Row 1: Capsule-aligned brand lockup + live scan telemetry -->
+    <!-- Row 1: Pure, uncluttered brand lockup aligned with WeChat capsule -->
     <view
       class="masthead-bar"
       style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
@@ -14,16 +14,8 @@
       <view class="masthead-brand">
         <view class="radar-live-dot" />
         <text class="masthead-title">星标雷达</text>
+        <text wx:if="{{selectedDate}}" class="masthead-archive-note">· 归档</text>
       </view>
-      <text
-        wx:if="{{selectedDate}}"
-        class="num masthead-badge masthead-badge--gold"
-      >
-        归档 · {{selectedDate}}
-      </text>
-      <text wx:elif="{{updatedLabel}}" class="num masthead-badge">
-        {{updatedLabel}} 扫描
-      </text>
     </view>
 
     <!-- Row 2: Recessed 3-way period rocker + dark search trigger -->
@@ -36,9 +28,7 @@
           hover-class="{{activePeriod === item.period ? '' : 'press-chip'}}"
           data-period="{{item.period}}"
           bind:tap="onSelectPeriod"
-        >
-          {{item.label}}
-        </view>
+        >{{item.label}}</view>
       </view>
 
       <view
@@ -86,23 +76,17 @@
         class="num filter-pill {{!newOnly && !hideRead ? 'filter-pill--active' : ''}}"
         hover-class="press-chip"
         bind:tap="onResetFilters"
-      >
-        全部{{totalEntryCount > 0 ? ' ' + totalEntryCount : ''}}
-      </view>
+      >全部{{totalEntryCount > 0 ? ' ' + totalEntryCount : ''}}</view>
       <view
         class="num filter-pill filter-pill--new {{newOnly ? 'filter-pill--new-active' : ''}}"
         hover-class="press-chip"
         bind:tap="onToggleNewOnly"
-      >
-        ✦ 新星{{newEntryCount > 0 ? ' ' + newEntryCount : ''}}
-      </view>
+      >✦ 新星{{newEntryCount > 0 ? ' ' + newEntryCount : ''}}</view>
       <view
         class="filter-pill {{hideRead ? 'filter-pill--active' : ''}}"
         hover-class="press-chip"
         bind:tap="onToggleHideRead"
-      >
-        隐已读
-      </view>
+      >隐已读</view>
     </view>
 
     <picker
@@ -123,15 +107,22 @@
   <!-- Historical archive return strip -->
   <view class="history-banner-wrap" wx:if="{{selectedDate}}">
     <view class="history-banner">
-      <text class="num history-banner-text">✦ 历史归档快照 · {{selectedDate}} · {{activePeriodLabel}} · {{activeLanguageLabel}}</text>
+      <text class="num history-banner-text">✦ 历史归档 · {{selectedDate}} · {{activePeriodLabel}} · {{activeLanguageLabel}}</text>
       <view
         class="history-return-btn"
         hover-class="press-chip"
         bind:tap="onReturnToToday"
-      >
-        返回今日
-      </view>
+      >返回今日</view>
     </view>
+  </view>
+
+  <!-- Quiet, borderless 1-line Observatory Telemetry Readout -->
+  <view
+    class="telemetry-strip"
+    wx:if="{{status === 'ready' || updatedLabel}}"
+  >
+    <text class="telemetry-strip__scope">{{activePeriodLabel}} · {{activeLanguageLabel}}</text>
+    <text class="num telemetry-strip__time" wx:if="{{updatedLabel}}">✦ {{updatedLabel}} 扫描</text>
   </view>
 
   <!-- Loading / Error / Empty states -->
@@ -194,9 +185,7 @@
             hover-stop-propagation="{{true}}"
             data-slug="{{podiumHero.slug}}"
             catch:tap="onMarkAsRead"
-          >
-            标为已读
-          </view>
+          >标为已读</view>
         </view>
 
         <view class="podium-hero__identity">
@@ -204,9 +193,7 @@
           <text class="podium-hero__name">{{podiumHero.name}}</text>
         </view>
 
-        <text class="entry-desc {{podiumHero.hasBrief ? '' : 'entry-desc--fallback'}}">
-          {{podiumHero.displaySummary || '暂无仓库简介'}}
-        </text>
+        <text class="entry-desc {{podiumHero.hasBrief ? '' : 'entry-desc--fallback'}}">{{podiumHero.displaySummary || '暂无仓库简介'}}</text>
 
         <view class="entry-meta">
           <view class="meta-cluster">
@@ -215,22 +202,29 @@
               class="lang-dot"
               style="background-color: {{podiumHero.languageColor}};"
             />
-            <text class="meta-line">
-              {{podiumHero.primaryLanguage ? podiumHero.primaryLanguage + ' · ' : ''}}{{podiumHero.metaSecondary}}
-            </text>
+            <text class="meta-line">{{podiumHero.primaryLanguage ? podiumHero.primaryLanguage + ' · ' : ''}}{{podiumHero.metaSecondary}}</text>
+          </view>
+        </view>
+
+        <!-- 12-Bar Astral Signal Spectrum Dock -->
+        <view class="hero-spectrum-dock">
+          <view class="hero-spectrum-left">
+            <text class="mono hero-spectrum-label">星速频谱</text>
+            <view class="spectrum spectrum--hero {{podiumHero.isRead ? 'spectrum--muted' : ''}}">
+              <view
+                wx:for="{{podiumHero.spectrumBars}}"
+                wx:for-item="bar"
+                wx:key="index"
+                class="spectrum-bar {{bar.isPeak ? 'spectrum-bar--peak' : ''}}"
+                style="height: {{bar.heightPct}}%;{{bar.lit ? ' background-color: ' + bar.color + ';' : ''}}"
+              />
+            </view>
           </view>
           <view class="gain-wrap">
             <text class="gain-star">★</text>
             <text class="num gain-num">+{{podiumHero.starsGainedLabel}}</text>
             <text class="gain-unit">{{gainUnitLabel}}</text>
           </view>
-        </view>
-
-        <view class="velocity-track velocity-track--spaced" wx:if="{{podiumHero.velocityPercent > 0}}">
-          <view
-            class="velocity-fill {{podiumHero.isRead ? 'velocity-fill--muted' : ''}}"
-            style="width: {{podiumHero.velocityPercent}}%;"
-          />
         </view>
       </view>
 
@@ -261,9 +255,7 @@
               hover-stop-propagation="{{true}}"
               data-slug="{{item.slug}}"
               catch:tap="onMarkAsRead"
-            >
-              已读
-            </view>
+            >已读</view>
           </view>
 
           <view class="wingman-identity">
@@ -271,9 +263,7 @@
             <text class="wingman-name">{{item.name}}</text>
           </view>
 
-          <text class="wingman-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">
-            {{item.displaySummary || '暂无仓库简介'}}
-          </text>
+          <text class="wingman-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
           <view class="wingman-footer">
             <view class="wingman-meta">
@@ -290,10 +280,15 @@
                 <text class="num gain-num gain-num--compact">+{{item.starsGainedLabel}}</text>
               </view>
             </view>
-            <view class="velocity-track" wx:if="{{item.velocityPercent > 0}}">
+
+            <!-- 8-Bar Wingman Signal Spectrum -->
+            <view class="spectrum spectrum--wingman {{item.isRead ? 'spectrum--muted' : ''}}">
               <view
-                class="velocity-fill {{item.isRead ? 'velocity-fill--muted' : ''}}"
-                style="width: {{item.velocityPercent}}%;"
+                wx:for="{{item.spectrumBars}}"
+                wx:for-item="bar"
+                wx:key="index"
+                class="spectrum-bar {{bar.isPeak ? 'spectrum-bar--peak' : ''}}"
+                style="height: {{bar.heightPct}}%;{{bar.lit ? ' background-color: ' + bar.color + ';' : ''}}"
               />
             </view>
           </view>
@@ -304,7 +299,6 @@
       <view class="stream-divider" wx:if="{{streamEntries.length > 0}}">
         <text class="mono num stream-divider__label">星轨电报流 · 04 — {{totalEntryCount}}</text>
         <view class="stream-divider__rule" />
-        <text class="stream-divider__scope">{{activePeriodLabel}} · {{activeLanguageLabel}}</text>
       </view>
     </block>
 
@@ -320,9 +314,7 @@
         bind:tap="onTapRankEntry"
       >
         <view class="rank-col">
-          <text class="num rank-numeral {{item.rank <= 3 ? 'rank-numeral--top' : ''}}">
-            {{item.rankLabel}}
-          </text>
+          <text class="num rank-numeral {{item.rank <= 3 ? 'rank-numeral--top' : ''}}">{{item.rankLabel}}</text>
           <text
             wx:if="{{item.movementTone}}"
             class="signal-glyph signal-glyph--{{item.movementTone}}"
@@ -343,14 +335,10 @@
               hover-stop-propagation="{{true}}"
               data-slug="{{item.slug}}"
               catch:tap="onMarkAsRead"
-            >
-              标为已读
-            </view>
+            >标为已读</view>
           </view>
 
-          <text class="entry-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">
-            {{item.displaySummary || '暂无仓库简介'}}
-          </text>
+          <text class="entry-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
           <view class="entry-meta">
             <view class="meta-cluster">
@@ -359,22 +347,23 @@
                 class="lang-dot"
                 style="background-color: {{item.languageColor}};"
               />
-              <text class="meta-line">
-                {{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}{{item.metaSecondary}}
-              </text>
+              <text class="meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}{{item.metaSecondary}}</text>
             </view>
-            <view class="gain-wrap">
-              <text class="gain-star">★</text>
-              <text class="num gain-num">+{{item.starsGainedLabel}}</text>
-              <text class="gain-unit">{{gainUnitLabel}}</text>
+            <view class="stream-gain-cluster">
+              <view class="spectrum spectrum--stream {{item.isRead ? 'spectrum--muted' : ''}}">
+                <view
+                  wx:for="{{item.spectrumBars}}"
+                  wx:for-item="bar"
+                  wx:key="index"
+                  class="spectrum-bar {{bar.isPeak ? 'spectrum-bar--peak' : ''}}"
+                  style="height: {{bar.heightPct}}%;{{bar.lit ? ' background-color: ' + bar.color + ';' : ''}}"
+                />
+              </view>
+              <view class="gain-wrap">
+                <text class="gain-star">★</text>
+                <text class="num gain-num">+{{item.starsGainedLabel}}</text>
+              </view>
             </view>
-          </view>
-
-          <view class="velocity-track velocity-track--spaced" wx:if="{{item.velocityPercent > 0}}">
-            <view
-              class="velocity-fill {{item.isRead ? 'velocity-fill--muted' : ''}}"
-              style="width: {{item.velocityPercent}}%;"
-            />
           </view>
         </view>
       </view>

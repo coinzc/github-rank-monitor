@@ -1,6 +1,6 @@
 {
   "navigationBarTitleText": "全频段信号检索",
-  "backgroundColor": "#090E1A",
+  "backgroundColor": "#04070E",
   "backgroundTextStyle": "light",
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
