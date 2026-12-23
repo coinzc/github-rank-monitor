@@ -41,9 +41,9 @@ import {
 } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import {
-  DEFAULT_NAV_METRICS,
-  getNavMetrics,
-  pickNavMetricsPatch,
+  DEFAULT_NAV_METRICS_DATA,
+  getNavMetricsData,
+  syncPageNavMetrics,
 } from "../../utils/nav-metrics";
 import {
   buildSignalSpectrum,
@@ -318,9 +318,7 @@ Page<BoardPageData, BoardPageCustom>({
   sweepTimer: null,
 
   data: {
-    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
-    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
-    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
+    ...DEFAULT_NAV_METRICS_DATA,
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
@@ -353,7 +351,6 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onLoad(options?: Record<string, string | undefined>) {
-    const metrics = getNavMetrics();
     const requestedPeriod = safeDecodeParam(options?.period);
     const requestedScope = safeDecodeParam(options?.scope);
     const initialPeriod =
@@ -369,9 +366,7 @@ Page<BoardPageData, BoardPageCustom>({
     const periodDef = getPeriodDefinition(initialPeriod);
 
     this.setData({
-      navTopPx: metrics.navTopPx,
-      navHeightPx: metrics.navHeightPx,
-      capsuleRightPx: metrics.capsuleRightPx,
+      ...getNavMetricsData(),
       activePeriod: initialPeriod,
       activeLanguageScope: initialScope,
       activePeriodLabel: periodDef.label,
@@ -391,10 +386,7 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onShow() {
-    const navPatch = pickNavMetricsPatch(this.data);
-    if (navPatch) {
-      this.setData(navPatch);
-    }
+    syncPageNavMetrics(this);
     this.syncLanguageOptions();
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();

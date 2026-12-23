@@ -1,6 +1,7 @@
 import {
+  NEWBORN_REPOSITORY_MAX_AGE_DAYS,
   computeRepositoryAgeDays,
-  isNewbornRepository,
+  normalizeIsoTimestamp,
 } from "@github-rank-monitor/shared";
 
 const MS_PER_MINUTE = 60 * 1000;
@@ -28,20 +29,6 @@ export function formatUtc8DateTime(isoTimestamp: string): string {
   return `${pad(utc8.getUTCMonth() + 1)}-${pad(utc8.getUTCDate())} ${pad(utc8.getUTCHours())}:${pad(utc8.getUTCMinutes())}`;
 }
 
-export function formatNewbornBadge(
-  createdAt: string | null | undefined,
-  referenceTime: Date | string,
-): string {
-  if (!isNewbornRepository(createdAt, referenceTime)) {
-    return "";
-  }
-  const ageDays = computeRepositoryAgeDays(createdAt, referenceTime);
-  if (ageDays === null) {
-    return "";
-  }
-  return `✦ 建仓 ${ageDays} 天`;
-}
-
 export function formatRepositoryAgePill(
   createdAt: string | null | undefined,
   referenceTime: Date | string,
@@ -50,30 +37,38 @@ export function formatRepositoryAgePill(
   if (ageDays === null) {
     return { label: "", isNewborn: false };
   }
-  if (isNewbornRepository(createdAt, referenceTime)) {
+  if (ageDays <= NEWBORN_REPOSITORY_MAX_AGE_DAYS) {
     return { label: `✦ 建仓 ${ageDays} 天`, isNewborn: true };
   }
   if (ageDays < 60) {
     return { label: `建仓 ${ageDays} 天`, isNewborn: false };
   }
   if (ageDays < 365) {
-    return { label: `建仓 ${Math.floor(ageDays / 30)} 个月`, isNewborn: false };
+    return {
+      label: `建仓 ${Math.min(11, Math.floor(ageDays / 30))} 个月`,
+      isNewborn: false,
+    };
   }
   return { label: `建仓 ${Math.floor(ageDays / 365)} 年`, isNewborn: false };
+}
+
+export function formatNewbornBadge(
+  createdAt: string | null | undefined,
+  referenceTime: Date | string,
+): string {
+  const pill = formatRepositoryAgePill(createdAt, referenceTime);
+  return pill.isNewborn ? pill.label : "";
 }
 
 export function formatPushFreshness(
   pushedAt: string | null | undefined,
   referenceTime: Date | string,
 ): string {
-  if (typeof pushedAt !== "string") {
+  const normalizedPushedAt = normalizeIsoTimestamp(pushedAt);
+  if (!normalizedPushedAt) {
     return "";
   }
-  const trimmed = pushedAt.trim();
-  if (!trimmed) {
-    return "";
-  }
-  const pushedMs = Date.parse(trimmed);
+  const pushedMs = Date.parse(normalizedPushedAt);
   const referenceMs =
     referenceTime instanceof Date
       ? referenceTime.getTime()
@@ -97,7 +92,7 @@ export function formatPushFreshness(
     return `${days} 天前推送`;
   }
   if (days < 365) {
-    return `${Math.floor(days / 30)} 个月前推送`;
+    return `${Math.min(11, Math.floor(days / 30))} 个月前推送`;
   }
   return `${Math.floor(days / 365)} 年前推送`;
 }

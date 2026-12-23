@@ -12,9 +12,8 @@ import {
 import { formatCompactNumber, formatUtc8DateTime } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import {
-  DEFAULT_NAV_METRICS,
-  getNavMetrics,
-  pickNavMetricsPatch,
+  DEFAULT_NAV_METRICS_DATA,
+  syncPageNavMetrics,
 } from "../../utils/nav-metrics";
 
 type PageStatus = "loading" | "ready" | "error";
@@ -98,9 +97,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   removingDocIds: new Set<string>(),
 
   data: {
-    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
-    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
-    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
+    ...DEFAULT_NAV_METRICS_DATA,
     status: "loading",
     keyword: "",
     totalCount: 0,
@@ -110,19 +107,11 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   onLoad() {
-    const metrics = getNavMetrics();
-    this.setData({
-      navTopPx: metrics.navTopPx,
-      navHeightPx: metrics.navHeightPx,
-      capsuleRightPx: metrics.capsuleRightPx,
-    });
+    syncPageNavMetrics(this);
   },
 
   onShow() {
-    const navPatch = pickNavMetricsPatch(this.data);
-    if (navPatch) {
-      this.setData(navPatch);
-    }
+    syncPageNavMetrics(this);
     void this.loadBookmarks({
       forceRefresh: false,
       showLoading: this.allBookmarks.length === 0,

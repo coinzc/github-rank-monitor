@@ -1,4 +1,5 @@
 import {
+  normalizeIsoTimestamp,
   sanitizeHomepageUrl,
   type Board,
   type LanguageScope,
@@ -67,17 +68,6 @@ function normalizeLicense(
     return license.spdx_id;
   }
   return license.name ?? null;
-}
-
-function normalizeIsoTimestamp(value: unknown): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0 || Number.isNaN(Date.parse(trimmed))) {
-    return null;
-  }
-  return trimmed;
 }
 
 export function createGitHubHttpDataSource(

@@ -10,28 +10,39 @@ export type NavMetricsData = Pick<
   "navTopPx" | "navHeightPx" | "capsuleRightPx"
 >;
 
-export interface NavWindowInfoLike {
+interface NavWindowInfoLike {
   readonly statusBarHeight?: number;
   readonly windowWidth?: number;
 }
 
-export interface MenuButtonRectLike {
+interface MenuButtonRectLike {
   readonly top: number;
   readonly height: number;
   readonly left: number;
 }
 
-export const DEFAULT_NAV_METRICS: NavMetrics = {
+interface NavMetricsPageLike {
+  readonly data: NavMetricsData;
+  setData(patch: Partial<NavMetricsData>): void;
+}
+
+const DEFAULT_NAV_METRICS: NavMetrics = {
   statusBarHeightPx: 24,
   navTopPx: 30,
   navHeightPx: 32,
   capsuleRightPx: 104,
 };
 
+export const DEFAULT_NAV_METRICS_DATA: NavMetricsData = {
+  navTopPx: DEFAULT_NAV_METRICS.navTopPx,
+  navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
+  capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
+};
+
 const DEFAULT_WINDOW_WIDTH_PX = 375;
 const STATUS_BAR_CLEARANCE_PX = 4;
 
-export function resolveNavMetrics(
+function resolveNavMetrics(
   windowInfo: NavWindowInfoLike | null | undefined,
   rect: MenuButtonRectLike | null | undefined,
 ): NavMetrics {
@@ -52,7 +63,10 @@ export function resolveNavMetrics(
   if (rect && rect.height > 0) {
     navHeightPx = rect.height;
     if (rect.top > 0) {
-      navTopPx = Math.max(rect.top, statusBarHeightPx + STATUS_BAR_CLEARANCE_PX);
+      navTopPx =
+        rect.top < statusBarHeightPx
+          ? Math.max(rect.top, statusBarHeightPx + STATUS_BAR_CLEARANCE_PX)
+          : rect.top;
     }
   }
   if (rect && rect.left > 0 && rect.left < windowWidth) {
@@ -84,20 +98,23 @@ export function getNavMetrics(): NavMetrics {
   }
 }
 
-export function pickNavMetricsPatch(
-  current: NavMetricsData,
-  next: NavMetrics = getNavMetrics(),
-): NavMetricsData | null {
-  if (
-    current.navTopPx === next.navTopPx &&
-    current.navHeightPx === next.navHeightPx &&
-    current.capsuleRightPx === next.capsuleRightPx
-  ) {
-    return null;
-  }
+export function getNavMetricsData(): NavMetricsData {
+  const metrics = getNavMetrics();
   return {
-    navTopPx: next.navTopPx,
-    navHeightPx: next.navHeightPx,
-    capsuleRightPx: next.capsuleRightPx,
+    navTopPx: metrics.navTopPx,
+    navHeightPx: metrics.navHeightPx,
+    capsuleRightPx: metrics.capsuleRightPx,
   };
+}
+
+export function syncPageNavMetrics(page: NavMetricsPageLike): void {
+  const next = getNavMetricsData();
+  if (
+    page.data.navTopPx === next.navTopPx &&
+    page.data.navHeightPx === next.navHeightPx &&
+    page.data.capsuleRightPx === next.capsuleRightPx
+  ) {
+    return;
+  }
+  page.setData(next);
 }

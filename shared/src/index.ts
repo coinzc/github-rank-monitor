@@ -70,8 +70,9 @@ export {
   NEWBORN_REPOSITORY_MAX_AGE_DAYS,
   computeRepositoryAgeDays,
   isNewbornRepository,
+  normalizeIsoTimestamp,
   sanitizeHomepageUrl,
-} from "./repository-age";
+} from "./repository-lifecycle";
 
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";

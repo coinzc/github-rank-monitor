@@ -5,6 +5,7 @@ import {
   getBaselineDateRange,
   isBriefFresh,
   makeBoardKey,
+  normalizeIsoTimestamp,
   repositoryDocId,
   repositoryUrlFromSlug,
   sanitizeHomepageUrl,
@@ -256,8 +257,10 @@ async function resolveRepositoryRecord(
     const existing = await deps.store.getRepository(parsed.slug);
     const license = metadata?.license ?? existing?.license ?? null;
     const topics = metadata?.topics ?? existing?.topics ?? [];
-    const createdAt = metadata?.createdAt ?? existing?.createdAt ?? null;
-    const pushedAt = metadata?.pushedAt ?? existing?.pushedAt ?? null;
+    const createdAt =
+      normalizeIsoTimestamp(metadata?.createdAt) ?? existing?.createdAt ?? null;
+    const pushedAt =
+      normalizeIsoTimestamp(metadata?.pushedAt) ?? existing?.pushedAt ?? null;
     const homepage =
       metadata && metadata.homepage !== undefined
         ? sanitizeHomepageUrl(metadata.homepage)

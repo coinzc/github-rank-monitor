@@ -24,9 +24,8 @@ import {
 import { formatUtc8DateTime } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import {
-  DEFAULT_NAV_METRICS,
-  getNavMetrics,
-  pickNavMetricsPatch,
+  DEFAULT_NAV_METRICS_DATA,
+  syncPageNavMetrics,
 } from "../../utils/nav-metrics";
 
 const READ_MARKER_PAGE_STEP = 20;
@@ -141,9 +140,7 @@ Page<MePageData, MePageCustom>({
   preferenceSaveSequence: 0,
 
   data: {
-    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
-    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
-    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
+    ...DEFAULT_NAV_METRICS_DATA,
     preferencesReady: isPreferencesHydrated(),
     isLoadingPreferences: false,
     preferencesLoadError: "",
@@ -160,12 +157,7 @@ Page<MePageData, MePageCustom>({
   },
 
   onLoad() {
-    const metrics = getNavMetrics();
-    this.setData({
-      navTopPx: metrics.navTopPx,
-      navHeightPx: metrics.navHeightPx,
-      capsuleRightPx: metrics.capsuleRightPx,
-    });
+    syncPageNavMetrics(this);
     this.visibleReadLimit = READ_MARKER_PAGE_STEP;
     this.preferenceSaveSequence = 0;
     this.refreshLanguageView();
@@ -175,10 +167,7 @@ Page<MePageData, MePageCustom>({
   },
 
   onShow() {
-    const navPatch = pickNavMetricsPatch(this.data);
-    if (navPatch) {
-      this.setData(navPatch);
-    }
+    syncPageNavMetrics(this);
     this.refreshLanguageView();
     this.refreshReadMarkerView();
     if (!isPreferencesHydrated()) {
