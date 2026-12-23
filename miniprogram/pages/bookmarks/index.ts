@@ -25,11 +25,7 @@ import {
   removeBookmark,
   updateBookmarkShelf,
 } from "../../services/bookmark-service";
-import {
-  formatCompactNumber,
-  formatUtc8DateTime,
-  formatUtc8MonthDay,
-} from "../../utils/format";
+import { formatCompactNumber, formatUtc8MonthDay } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import {
   DEFAULT_NAV_METRICS_DATA,
@@ -37,6 +33,8 @@ import {
 } from "../../utils/nav-metrics";
 
 type PageStatus = "loading" | "ready" | "error";
+
+const REMOVE_UNDO_DURATION_MS = 5000;
 
 interface ShelfFilterTab {
   readonly value: BookmarkShelfFilter;
@@ -57,6 +55,12 @@ interface DisplayBookmark extends EnrichedBookmark {
   readonly lastRankedNotice: string;
   readonly shelfIconName: BookmarkShelfIconName;
   readonly shelfLabel: string;
+}
+
+interface PendingBookmarkRemoval {
+  readonly entry: EnrichedBookmark;
+  readonly docId: string;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 interface LoadBookmarksOptions {
@@ -83,6 +87,8 @@ interface BookmarksPageData {
   totalWitnessedStarsDelta: number;
   totalWitnessedDeltaLabel: string;
   bookmarks: DisplayBookmark[];
+  undoVisible: boolean;
+  undoMessage: string;
   sheetVisible: boolean;
   sheetSlug: RepositorySlug | "";
   sheetCurrentShelf: BookmarkShelf;
@@ -90,14 +96,19 @@ interface BookmarksPageData {
 }
 
 interface BookmarksPageCustom {
+  pageActive: boolean;
   requestSequence: number;
   shelfMutationSequence: number;
   allBookmarks: EnrichedBookmark[];
+  pendingRemoval: PendingBookmarkRemoval | null;
   removingDocIds: Set<string>;
   updatingShelfDocIds: Set<string>;
   shelfMutationTokenByDocId: Map<string, number>;
   loadBookmarks(options: LoadBookmarksOptions): Promise<void>;
   applyFilter(): void;
+  flushPendingRemoval(): void;
+  commitRemoval(entry: EnrichedBookmark, docId: string): Promise<void>;
+  onGoToBoard(): void;
   onKeywordInput(event: WechatMiniprogram.Input): void;
   onClearKeyword(): void;
   onResetFilters(): void;
@@ -119,7 +130,8 @@ interface BookmarksPageCustom {
   ): void;
   onRemoveBookmark(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
-  ): Promise<void>;
+  ): void;
+  onUndoRemoveBookmark(): void;
   onRetry(): void;
 }
 
@@ -155,7 +167,7 @@ function toDisplayBookmarks(
       ? ""
       : formatUtc8MonthDay(entry.latestRankedAt);
     const lastRankedNotice = latestRankedDate
-      ? `截至最近上榜 ${latestRankedDate}`
+      ? `最近上榜 ${latestRankedDate}`
       : "";
     const shelf = normalizeBookmarkShelf(entry.shelf);
     const shelfDef = getBookmarkShelfDefinition(shelf);
@@ -168,7 +180,7 @@ function toDisplayBookmarks(
       displaySummary: briefOneLineText || fallbackDesc,
       hasBrief: Boolean(briefOneLineText),
       languageColor: getLanguageColor(entry.primaryLanguage),
-      bookmarkedAtLabel: formatUtc8DateTime(entry.bookmarkedAt),
+      bookmarkedAtLabel: formatUtc8MonthDay(entry.bookmarkedAt),
       hasStarGain,
       starGainBadgeText,
       lastRankedNotice,
@@ -211,7 +223,10 @@ function patchBookmarkShelf(
 function resolveEmptyFilterCopy(
   hasShelfFilter: boolean,
   hasKeyword: boolean,
-): Pick<BookmarksPageData, "emptyFilterDescription" | "emptyFilterActionLabel"> {
+): Pick<
+  BookmarksPageData,
+  "emptyFilterDescription" | "emptyFilterActionLabel"
+> {
   if (hasShelfFilter && hasKeyword) {
     return {
       emptyFilterDescription: "当前分组下没有匹配的收藏仓库",
@@ -280,9 +295,11 @@ function buildPortfolioViewData(
 }
 
 Page<BookmarksPageData, BookmarksPageCustom>({
+  pageActive: false,
   requestSequence: 0,
   shelfMutationSequence: 0,
   allBookmarks: [],
+  pendingRemoval: null,
   removingDocIds: new Set<string>(),
   updatingShelfDocIds: new Set<string>(),
   shelfMutationTokenByDocId: new Map<string, number>(),
@@ -293,6 +310,8 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     sortMode: "recent",
     sortOptions: BOOKMARK_SORT_MODE_DEFINITIONS,
     ...buildPortfolioViewData([], "", "all", "recent"),
+    undoVisible: false,
+    undoMessage: "",
     sheetVisible: false,
     sheetSlug: "",
     sheetCurrentShelf: DEFAULT_BOOKMARK_SHELF,
@@ -304,16 +323,24 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   onShow() {
+    this.pageActive = true;
     syncPageNavMetrics(this);
     void this.loadBookmarks({
       forceRefresh: false,
-      showLoading: this.allBookmarks.length === 0,
+      showLoading: this.allBookmarks.length === 0 && !this.pendingRemoval,
       stopPullDown: false,
     });
   },
 
   onHide() {
+    this.pageActive = false;
     this.onCloseShelfSheet();
+    this.flushPendingRemoval();
+  },
+
+  onUnload() {
+    this.pageActive = false;
+    this.flushPendingRemoval();
   },
 
   onPullDownRefresh() {
@@ -337,6 +364,10 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       title: "星标雷达 · 发现热门开源仓库",
       path: "/pages/board/index",
     };
+  },
+
+  onGoToBoard() {
+    wx.switchTab({ url: "/pages/board/index" });
   },
 
   onKeywordInput(event) {
@@ -477,13 +508,16 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     });
   },
 
-  async onRemoveBookmark(event) {
+  onRemoveBookmark(event) {
     const slug = event.currentTarget.dataset.slug;
     if (!slug) {
       return;
     }
     const docId = repositoryDocId(slug);
-    if (this.removingDocIds.has(docId)) {
+    if (
+      this.removingDocIds.has(docId) ||
+      this.updatingShelfDocIds.has(docId)
+    ) {
       return;
     }
 
@@ -494,32 +528,113 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       return;
     }
 
-    this.removingDocIds.add(docId);
+    // Commit any previously staged pending deletion before staging the next one.
+    this.flushPendingRemoval();
+
     this.shelfMutationTokenByDocId.set(docId, ++this.shelfMutationSequence);
     if (this.data.sheetVisible && this.data.sheetSlug === removedEntry.slug) {
       this.setData({ sheetVisible: false });
     }
+
     this.allBookmarks = this.allBookmarks.filter(
       (entry) => repositoryDocId(entry.slug) !== docId,
     );
-    this.applyFilter();
 
-    try {
-      await removeBookmark(slug);
-      wx.showToast({ title: "已取消收藏", icon: "none" });
-    } catch (error) {
-      console.error("Failed to remove bookmark:", slug, error);
-      const stillMissing = !this.allBookmarks.some(
-        (entry) => repositoryDocId(entry.slug) === docId,
-      );
-      if (stillMissing) {
-        this.allBookmarks = sortBookmarksNewestFirst([
-          ...this.allBookmarks,
-          removedEntry,
-        ]);
-        this.applyFilter();
+    const timer = setTimeout(() => {
+      this.flushPendingRemoval();
+    }, REMOVE_UNDO_DURATION_MS);
+
+    this.pendingRemoval = {
+      entry: removedEntry,
+      docId,
+      timer,
+    };
+
+    this.setData({
+      ...buildPortfolioViewData(
+        this.allBookmarks,
+        this.data.keyword,
+        this.data.selectedShelf,
+        this.data.sortMode,
+      ),
+      undoVisible: true,
+      undoMessage: `已移除 ${removedEntry.slug}`,
+    });
+  },
+
+  onUndoRemoveBookmark() {
+    const pending = this.pendingRemoval;
+    if (!pending) {
+      if (this.data.undoVisible) {
+        this.setData({ undoVisible: false, undoMessage: "" });
       }
-      wx.showToast({ title: "取消收藏失败，请重试", icon: "none" });
+      return;
+    }
+
+    clearTimeout(pending.timer);
+    this.pendingRemoval = null;
+
+    const alreadyPresent = this.allBookmarks.some(
+      (entry) => repositoryDocId(entry.slug) === pending.docId,
+    );
+    if (!alreadyPresent) {
+      this.allBookmarks = sortBookmarksNewestFirst([
+        ...this.allBookmarks,
+        pending.entry,
+      ]);
+    }
+
+    this.setData({
+      ...buildPortfolioViewData(
+        this.allBookmarks,
+        this.data.keyword,
+        this.data.selectedShelf,
+        this.data.sortMode,
+      ),
+      undoVisible: false,
+      undoMessage: "",
+    });
+  },
+
+  flushPendingRemoval() {
+    const pending = this.pendingRemoval;
+    if (!pending) {
+      return;
+    }
+
+    clearTimeout(pending.timer);
+    this.pendingRemoval = null;
+
+    if (this.data.undoVisible) {
+      this.setData({ undoVisible: false, undoMessage: "" });
+    }
+
+    void this.commitRemoval(pending.entry, pending.docId);
+  },
+
+  async commitRemoval(entry, docId) {
+    if (this.removingDocIds.has(docId)) {
+      return;
+    }
+
+    this.removingDocIds.add(docId);
+    try {
+      await removeBookmark(entry.slug);
+    } catch (error) {
+      console.error("Failed to remove bookmark:", entry.slug, error);
+      if (this.pageActive) {
+        const stillMissing = !this.allBookmarks.some(
+          (candidate) => repositoryDocId(candidate.slug) === docId,
+        );
+        if (stillMissing) {
+          this.allBookmarks = sortBookmarksNewestFirst([
+            ...this.allBookmarks,
+            entry,
+          ]);
+          this.applyFilter();
+        }
+        wx.showToast({ title: "取消收藏失败，请重试", icon: "none" });
+      }
     } finally {
       this.removingDocIds.delete(docId);
     }
@@ -548,9 +663,11 @@ Page<BookmarksPageData, BookmarksPageCustom>({
         return;
       }
 
-      this.allBookmarks = enriched.filter(
-        (entry) => !this.removingDocIds.has(repositoryDocId(entry.slug)),
-      );
+      const pendingDocId = this.pendingRemoval?.docId ?? null;
+      this.allBookmarks = enriched.filter((entry) => {
+        const docId = repositoryDocId(entry.slug);
+        return !this.removingDocIds.has(docId) && docId !== pendingDocId;
+      });
       this.setData({
         status: "ready",
         ...buildPortfolioViewData(

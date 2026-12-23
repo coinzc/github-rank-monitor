@@ -459,6 +459,172 @@ describe("mergeBookmarksWithRepositories", () => {
       ["astral-sh/ruff", "in-use"],
     ]);
   });
+
+  test("derives cycle-verified topPlacementLabel from fresh activePlacements and clears stale, empty, or missing placements", () => {
+    const watermark = "2026-12-23T12:00:00.000Z";
+    const dailyAllBookmark = makeBookmark({
+      slug: "astral-sh/uv",
+      owner: "astral-sh",
+      name: "uv",
+      bookmarkedAt: "2026-12-22T10:00:00.000Z",
+    });
+    const weeklyPythonBookmark = makeBookmark({
+      slug: "astral-sh/ruff",
+      owner: "astral-sh",
+      name: "ruff",
+      bookmarkedAt: "2026-12-22T09:00:00.000Z",
+    });
+    const staleBookmark = makeBookmark({
+      slug: "vercel/next.js",
+      bookmarkedAt: "2026-12-22T08:00:00.000Z",
+    });
+    const offBoardClearedBookmark = makeBookmark({
+      slug: "oven-sh/bun",
+      owner: "oven-sh",
+      name: "bun",
+      bookmarkedAt: "2026-12-22T07:00:00.000Z",
+    });
+    const missingRepoBookmark = makeBookmark({
+      slug: "owner/missing",
+      owner: "owner",
+      name: "missing",
+      bookmarkedAt: "2026-12-22T06:00:00.000Z",
+    });
+
+    const repositories = new Map<string, Repository>([
+      [
+        repositoryDocId("astral-sh/uv"),
+        makeRepository({
+          slug: "astral-sh/uv",
+          owner: "astral-sh",
+          name: "uv",
+          latestRankedAt: watermark,
+          activePlacementsCapturedAt: watermark,
+          activePlacements: [
+            {
+              boardKey: "weekly:python",
+              period: "weekly",
+              languageScope: "python",
+              rank: 1,
+            },
+            {
+              boardKey: "daily:all",
+              period: "daily",
+              languageScope: "all",
+              rank: 4,
+            },
+          ],
+        }),
+      ],
+      [
+        repositoryDocId("astral-sh/ruff"),
+        makeRepository({
+          slug: "astral-sh/ruff",
+          owner: "astral-sh",
+          name: "ruff",
+          latestRankedAt: undefined,
+          activePlacementsCapturedAt: "2026-12-23T12:05:00.000Z",
+          activePlacements: [
+            {
+              boardKey: "monthly:all",
+              period: "monthly",
+              languageScope: "all",
+              rank: 1,
+            },
+            {
+              boardKey: "weekly:python",
+              period: "weekly",
+              languageScope: "python",
+              rank: 2,
+            },
+          ],
+        }),
+      ],
+      [
+        repositoryDocId("vercel/next.js"),
+        makeRepository({
+          slug: "vercel/next.js",
+          latestRankedAt: "2026-12-23T00:00:00.000Z",
+          activePlacementsCapturedAt: "2026-12-23T00:00:00.000Z",
+          activePlacements: [
+            {
+              boardKey: "daily:all",
+              period: "daily",
+              languageScope: "all",
+              rank: 1,
+            },
+          ],
+        }),
+      ],
+      [
+        repositoryDocId("oven-sh/bun"),
+        makeRepository({
+          slug: "oven-sh/bun",
+          owner: "oven-sh",
+          name: "bun",
+          latestRankedAt: "2026-12-22T12:00:00.000Z",
+          activePlacementsCapturedAt: watermark,
+          activePlacements: [],
+        }),
+      ],
+    ]);
+
+    const merged = mergeBookmarksWithRepositories(
+      [
+        dailyAllBookmark,
+        weeklyPythonBookmark,
+        staleBookmark,
+        offBoardClearedBookmark,
+        missingRepoBookmark,
+      ],
+      repositories,
+      watermark,
+    );
+
+    expect(
+      merged.map((entry) => ({
+        slug: entry.slug,
+        isCurrentlyRanked: entry.isCurrentlyRanked,
+        topPlacementLabel: entry.topPlacementLabel,
+      })),
+    ).toEqual([
+      {
+        slug: "astral-sh/uv",
+        isCurrentlyRanked: true,
+        topPlacementLabel: "日榜 #04",
+      },
+      {
+        slug: "astral-sh/ruff",
+        isCurrentlyRanked: true,
+        topPlacementLabel: "Python 周榜 #02",
+      },
+      {
+        slug: "vercel/next.js",
+        isCurrentlyRanked: false,
+        topPlacementLabel: "",
+      },
+      {
+        slug: "oven-sh/bun",
+        isCurrentlyRanked: false,
+        topPlacementLabel: "",
+      },
+      {
+        slug: "owner/missing",
+        isCurrentlyRanked: false,
+        topPlacementLabel: "",
+      },
+    ]);
+
+    const withoutWatermark = mergeBookmarksWithRepositories(
+      [dailyAllBookmark],
+      repositories,
+      null,
+    );
+    expect(withoutWatermark[0]).toMatchObject({
+      isCurrentlyRanked: false,
+      topPlacementLabel: "",
+    });
+  });
 });
 
 describe("filterBookmarks", () => {

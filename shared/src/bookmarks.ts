@@ -1,4 +1,8 @@
 import {
+  formatActivePlacementLabel,
+  getFreshActivePlacements,
+} from "./active-placements";
+import {
   isNonNegativeFiniteNumber,
   normalizeNonNegativeMetric,
 } from "./board-projection";
@@ -123,6 +127,7 @@ export interface Bookmark {
 
 export interface EnrichedBookmark extends Bookmark {
   readonly isCurrentlyRanked: boolean;
+  readonly topPlacementLabel: string;
   readonly initialStars: number;
   readonly shelf: BookmarkShelf;
   readonly starsDeltaSinceBookmark: number;
@@ -267,15 +272,28 @@ export function mergeBookmarksWithRepositories(
       ? createBookmarkFromRepository(repository, bookmark.bookmarkedAt, shelf)
       : bookmark;
 
+    const freshPlacements = getFreshActivePlacements(
+      repository,
+      latestCycleCapturedAt,
+    );
+    const topPlacement = freshPlacements[0];
+    const topPlacementLabel = topPlacement
+      ? formatActivePlacementLabel(topPlacement)
+      : "";
+    const isCurrentlyRanked =
+      freshPlacements.length > 0 ||
+      isRepositoryCurrentlyRanked(
+        repository?.latestRankedAt,
+        latestCycleCapturedAt,
+      );
+
     merged.push({
       ...base,
       totalStars: latestStars,
       initialStars: baselineStars,
       shelf,
-      isCurrentlyRanked: isRepositoryCurrentlyRanked(
-        repository?.latestRankedAt,
-        latestCycleCapturedAt,
-      ),
+      isCurrentlyRanked,
+      topPlacementLabel,
       starsDeltaSinceBookmark,
       starsGrowthPct,
       latestRankedAt,

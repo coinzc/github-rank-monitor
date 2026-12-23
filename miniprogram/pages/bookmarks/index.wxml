@@ -1,4 +1,4 @@
-<view class="bookmarks-page">
+<view class="bookmarks-page {{undoVisible ? 'bookmarks-page--has-undo' : ''}}">
   <!-- Seamless Polar Masthead -->
   <view
     class="polar-masthead bookmarks-masthead"
@@ -9,12 +9,12 @@
       style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
     >
       <view class="masthead-brand">
-        <text class="masthead-title">星标收藏舱</text>
+        <text class="masthead-title">我的收藏</text>
       </view>
       <text
         wx:if="{{status === 'ready' && rankedCount > 0}}"
         class="num masthead-badge masthead-badge--gold"
-      >● {{rankedCount}} 颗在榜</text>
+      >● {{rankedCount}} 个在榜</text>
     </view>
 
     <!-- 3-Cell Recessed Portfolio Telemetry Deck -->
@@ -24,7 +24,7 @@
     >
       <view class="astral-well portfolio-cell">
         <text class="num portfolio-value">{{totalCount}}</text>
-        <text class="portfolio-label">已锁定星标</text>
+        <text class="portfolio-label">已收藏仓库</text>
       </view>
       <view
         class="astral-well portfolio-cell {{rankedCount > 0 ? 'portfolio-cell--ranked' : ''}}"
@@ -32,7 +32,7 @@
         <text
           class="num portfolio-value {{rankedCount > 0 ? 'portfolio-value--cobalt' : ''}}"
         >{{rankedCount}}</text>
-        <text class="portfolio-label">今日在榜</text>
+        <text class="portfolio-label">当前在榜</text>
       </view>
       <view
         class="astral-well portfolio-cell {{totalWitnessedStarsDelta > 0 ? 'portfolio-cell--gain' : ''}}"
@@ -51,7 +51,7 @@
           class="search-input"
           type="text"
           value="{{keyword}}"
-          placeholder="筛选已锁定仓库：名称 / 语言 / 速览"
+          placeholder="筛选已收藏仓库：名称 / 语言 / 速览"
           placeholder-class="search-placeholder"
           confirm-type="search"
           bindinput="onKeywordInput"
@@ -95,7 +95,7 @@
 
   <!-- Flush Bookmark 3-Way Sort HUD Bar -->
   <view class="bookmark-sort-bar" wx:if="{{status === 'ready' && totalCount > 0}}">
-    <text class="bookmark-sort-label">排序维度</text>
+    <text class="bookmark-sort-label">排序方式</text>
     <view class="astral-well bookmark-sort-seg">
       <view
         wx:for="{{sortOptions}}"
@@ -111,7 +111,7 @@
   </view>
 
   <view class="state-container" wx:if="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在同步收藏舱..." layout="vertical" />
+    <t-loading theme="circular" size="48rpx" text="正在加载我的收藏..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
@@ -121,8 +121,58 @@
     </view>
   </view>
 
-  <view class="state-container" wx:elif="{{totalCount === 0}}">
-    <t-empty icon="info-circle" description="还没有锁定任何星标仓库，去榜单页发现今日新星" />
+  <!-- Guided Value-Preview Empty State -->
+  <view class="empty-guide-wrap" wx:elif="{{totalCount === 0}}">
+    <view class="astral-card empty-guide-card">
+      <view class="empty-guide-header">
+        <view class="empty-guide-emblem">
+          <view class="ui-icon ui-icon--lg ui-icon--bookmark empty-guide-emblem__icon" />
+        </view>
+        <text class="empty-guide-title">收藏你关注的开源仓库</text>
+        <text class="empty-guide-subtitle">在榜单或详情页点击「收藏」，自动开启持续追踪</text>
+      </view>
+
+      <view class="empty-guide-list">
+        <view class="astral-well empty-guide-item">
+          <view class="empty-guide-badge empty-guide-badge--gold">
+            <view class="ui-icon ui-icon--star empty-guide-badge__icon" />
+          </view>
+          <view class="empty-guide-copy">
+            <text class="empty-guide-item-title">见证星标涨幅</text>
+            <text class="empty-guide-item-desc">记录收藏时的初始 Star 基线，持续呈现自收藏以来的净增与涨幅</text>
+          </view>
+        </view>
+
+        <view class="astral-well empty-guide-item">
+          <view class="empty-guide-badge empty-guide-badge--cobalt">
+            <view class="ui-icon ui-icon--radar empty-guide-badge__icon" />
+          </view>
+          <view class="empty-guide-copy">
+            <text class="empty-guide-item-title">下榜后每日自动刷新</text>
+            <text class="empty-guide-item-desc">即使仓库离开热门榜单，仍按日自动更新最新 Star、Fork 与维护状态</text>
+          </view>
+        </view>
+
+        <view class="astral-well empty-guide-item">
+          <view class="empty-guide-badge empty-guide-badge--study">
+            <view class="ui-icon ui-icon--bolt empty-guide-badge__icon" />
+          </view>
+          <view class="empty-guide-copy">
+            <text class="empty-guide-item-title">四档跟进分组管理</text>
+            <text class="empty-guide-item-desc">按「待试用 / 主力在用 / 研读源码 / 持续观察」轻触归类，随时筛选</text>
+          </view>
+        </view>
+      </view>
+
+      <view
+        class="empty-guide-cta"
+        hover-class="press-chip"
+        bind:tap="onGoToBoard"
+      >
+        <text class="empty-guide-cta__text">去逛逛今日榜单</text>
+        <view class="ui-icon ui-icon--sm ui-icon--chevron-right empty-guide-cta__icon" />
+      </view>
+    </view>
   </view>
 
   <view class="state-container" wx:elif="{{bookmarks.length === 0}}">
@@ -151,37 +201,18 @@
             <text class="eyebrow">{{item.owner}}/</text>
             <text class="repo-title">{{item.name}}</text>
           </view>
-          <view class="bookmark-top-actions">
-            <view class="ranked-signal" wx:if="{{item.isCurrentlyRanked}}">
-              <text class="ranked-dot">●</text>
-              <text class="ranked-label">在榜</text>
-            </view>
-            <view
-              class="remove-btn"
-              hover-class="press-remove"
-              hover-stop-propagation="{{true}}"
-              data-slug="{{item.slug}}"
-              catch:tap="onRemoveBookmark"
-            >
-              移除
-            </view>
+          <view class="ranked-signal" wx:if="{{item.isCurrentlyRanked}}">
+            <view class="ranked-dot" />
+            <text class="num ranked-label">{{item.topPlacementLabel || '当前在榜'}}</text>
           </view>
         </view>
 
         <text class="bookmark-desc {{item.hasBrief ? '' : 'bookmark-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
-        <view class="bookmark-telemetry">
-          <view
-            class="shelf-chip shelf-chip--{{item.shelf}}"
-            hover-class="press-chip"
-            hover-stop-propagation="{{true}}"
-            data-slug="{{item.slug}}"
-            catch:tap="onOpenShelfSheet"
-          >
-            <view class="ui-icon ui-icon--{{item.shelfIconName}} shelf-chip__icon" />
-            <text class="shelf-chip__text">{{item.shelfLabel}}</text>
-            <text class="shelf-chip__caret">▾</text>
-          </view>
+        <view
+          class="bookmark-telemetry"
+          wx:if="{{item.hasStarGain || item.lastRankedNotice}}"
+        >
           <text
             wx:if="{{item.hasStarGain}}"
             class="num bookmark-delta-badge"
@@ -201,10 +232,44 @@
             />
             <text class="bookmark-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
           </view>
-          <text class="num saved-time">锁定于 {{item.bookmarkedAtLabel}}</text>
+          <text wx:if="{{item.bookmarkedAtLabel}}" class="num saved-time">收藏于 {{item.bookmarkedAtLabel}}</text>
+        </view>
+
+        <view class="bookmark-actions">
+          <view
+            class="shelf-chip bookmark-shelf-chip shelf-chip--{{item.shelf}}"
+            hover-class="press-chip"
+            hover-stop-propagation="{{true}}"
+            data-slug="{{item.slug}}"
+            catch:tap="onOpenShelfSheet"
+          >
+            <view class="ui-icon ui-icon--{{item.shelfIconName}} shelf-chip__icon" />
+            <text class="shelf-chip__text">{{item.shelfLabel}}</text>
+            <text class="shelf-chip__caret">▾</text>
+          </view>
+
+          <view
+            class="remove-btn"
+            hover-class="press-remove"
+            hover-stop-propagation="{{true}}"
+            data-slug="{{item.slug}}"
+            catch:tap="onRemoveBookmark"
+          >
+            移除
+          </view>
         </view>
       </view>
     </view>
+  </view>
+
+  <!-- 5-Second Bottom Undo Snackbar for Deferred Bookmark Removal -->
+  <view class="undo-bar" wx:if="{{undoVisible}}">
+    <text class="undo-bar__message">{{undoMessage}}</text>
+    <view
+      class="undo-bar__action"
+      hover-class="press-chip"
+      bind:tap="onUndoRemoveBookmark"
+    >撤销</view>
   </view>
 
   <!-- Frosted 2x2 Tap-Only Preset Tactical Shelf Bottom Action Sheet -->
