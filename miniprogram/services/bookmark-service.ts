@@ -28,12 +28,24 @@ let hydrationSequence = 0;
 const pendingOverlays = new Map<string, Bookmark | null>();
 
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
+  const totalStars =
+    typeof doc.totalStars === "number" &&
+    Number.isFinite(doc.totalStars) &&
+    doc.totalStars >= 0
+      ? doc.totalStars
+      : 0;
+  const hasInitialStars =
+    typeof doc.initialStars === "number" &&
+    Number.isFinite(doc.initialStars) &&
+    doc.initialStars >= 0;
+
   return {
     slug: doc.slug,
     owner: doc.owner,
     name: doc.name,
     primaryLanguage: doc.primaryLanguage ?? null,
-    totalStars: typeof doc.totalStars === "number" ? doc.totalStars : 0,
+    totalStars,
+    ...(hasInitialStars ? { initialStars: doc.initialStars } : {}),
     description: doc.description ?? null,
     briefOneLine: doc.briefOneLine ?? null,
     technologyTags: Array.isArray(doc.technologyTags) ? doc.technologyTags : [],

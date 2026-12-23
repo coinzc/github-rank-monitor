@@ -1,8 +1,10 @@
+import { normalizeNonNegativeMetric } from "./board-projection";
 import {
   repositoryDocId,
   type Repository,
   type RepositorySlug,
 } from "./index";
+import { normalizeIsoTimestamp } from "./repository-lifecycle";
 
 export interface Bookmark {
   readonly slug: RepositorySlug;
@@ -10,6 +12,7 @@ export interface Bookmark {
   readonly name: string;
   readonly primaryLanguage: string | null;
   readonly totalStars: number;
+  readonly initialStars?: number;
   readonly description: string | null;
   readonly briefOneLine: string | null;
   readonly technologyTags: readonly string[];
@@ -18,18 +21,43 @@ export interface Bookmark {
 
 export interface EnrichedBookmark extends Bookmark {
   readonly isCurrentlyRanked: boolean;
+  readonly initialStars: number;
+  readonly starsDeltaSinceBookmark: number;
+  readonly starsGrowthPct: number | null;
+  readonly latestRankedAt: string | null;
+}
+
+export interface BookmarkPortfolioSummary {
+  readonly totalCount: number;
+  readonly rankedCount: number;
+  readonly totalWitnessedStarsDelta: number;
+}
+
+function resolveBookmarkInitialStars(
+  bookmark: Pick<Bookmark, "initialStars" | "totalStars">,
+): number {
+  if (
+    typeof bookmark.initialStars === "number" &&
+    Number.isFinite(bookmark.initialStars) &&
+    bookmark.initialStars >= 0
+  ) {
+    return bookmark.initialStars;
+  }
+  return normalizeNonNegativeMetric(bookmark.totalStars);
 }
 
 export function createBookmarkFromRepository(
   repository: Repository,
   bookmarkedAt: string,
 ): Bookmark {
+  const safeTotalStars = normalizeNonNegativeMetric(repository.totalStars);
   return {
     slug: repository.slug,
     owner: repository.owner,
     name: repository.name,
     primaryLanguage: repository.primaryLanguage,
-    totalStars: repository.totalStars,
+    totalStars: safeTotalStars,
+    initialStars: safeTotalStars,
     description: repository.description,
     briefOneLine: repository.brief?.oneLinePositioning ?? null,
     technologyTags: repository.brief?.technologyTags ?? [],
@@ -82,16 +110,29 @@ export function mergeBookmarksWithRepositories(
   const merged: EnrichedBookmark[] = [];
   for (const [docId, bookmark] of dedupedByDocId.entries()) {
     const repository = repositoriesByDocId.get(docId);
+    const baselineStars = resolveBookmarkInitialStars(bookmark);
+    const latestStars = normalizeNonNegativeMetric(
+      repository ? repository.totalStars : bookmark.totalStars,
+    );
+    const starsDeltaSinceBookmark = Math.max(0, latestStars - baselineStars);
+    const starsGrowthPct =
+      baselineStars > 0 ? (starsDeltaSinceBookmark / baselineStars) * 100 : null;
+    const latestRankedAt = normalizeIsoTimestamp(repository?.latestRankedAt);
     const base = repository
       ? createBookmarkFromRepository(repository, bookmark.bookmarkedAt)
       : bookmark;
 
     merged.push({
       ...base,
+      totalStars: latestStars,
+      initialStars: baselineStars,
       isCurrentlyRanked: isRepositoryCurrentlyRanked(
         repository?.latestRankedAt,
         latestCycleCapturedAt,
       ),
+      starsDeltaSinceBookmark,
+      starsGrowthPct,
+      latestRankedAt,
     });
   }
 
@@ -125,4 +166,45 @@ export function filterBookmarks(
 
     return tokens.every((token) => haystack.includes(token));
   });
+}
+
+export function formatBookmarkGrowthPct(
+  starsGrowthPct: number | null,
+): string {
+  if (
+    starsGrowthPct === null ||
+    !Number.isFinite(starsGrowthPct) ||
+    starsGrowthPct <= 0
+  ) {
+    return "";
+  }
+  if (starsGrowthPct < 0.1) {
+    return "<0.1%";
+  }
+  if (starsGrowthPct < 9.95) {
+    return `+${starsGrowthPct.toFixed(1)}%`;
+  }
+  return `+${Math.round(starsGrowthPct).toLocaleString("en-US")}%`;
+}
+
+export function summarizeBookmarkPortfolio(
+  bookmarks: readonly EnrichedBookmark[],
+): BookmarkPortfolioSummary {
+  let rankedCount = 0;
+  let totalWitnessedStarsDelta = 0;
+
+  for (const bookmark of bookmarks) {
+    if (bookmark.isCurrentlyRanked) {
+      rankedCount += 1;
+    }
+    totalWitnessedStarsDelta += normalizeNonNegativeMetric(
+      bookmark.starsDeltaSinceBookmark,
+    );
+  }
+
+  return {
+    totalCount: bookmarks.length,
+    rankedCount,
+    totalWitnessedStarsDelta,
+  };
 }

@@ -26,10 +26,13 @@ export {
 export {
   createBookmarkFromRepository,
   filterBookmarks,
+  formatBookmarkGrowthPct,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
   sortBookmarksNewestFirst,
+  summarizeBookmarkPortfolio,
   type Bookmark,
+  type BookmarkPortfolioSummary,
   type EnrichedBookmark,
 } from "./bookmarks";
 

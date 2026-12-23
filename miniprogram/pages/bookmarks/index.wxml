@@ -21,6 +21,33 @@
       >{{totalCount}} 颗锁定</text>
     </view>
 
+    <!-- 3-Cell Recessed Portfolio Telemetry Deck -->
+    <view
+      class="portfolio-deck"
+      wx:if="{{status === 'ready' && totalCount > 0}}"
+    >
+      <view class="astral-well portfolio-cell">
+        <text class="num portfolio-value">{{totalCount}}</text>
+        <text class="portfolio-label">已锁定星标</text>
+      </view>
+      <view
+        class="astral-well portfolio-cell {{rankedCount > 0 ? 'portfolio-cell--ranked' : ''}}"
+      >
+        <text
+          class="num portfolio-value {{rankedCount > 0 ? 'portfolio-value--cobalt' : ''}}"
+        >{{rankedCount}}</text>
+        <text class="portfolio-label">今日在榜</text>
+      </view>
+      <view
+        class="astral-well portfolio-cell {{totalWitnessedStarsDelta > 0 ? 'portfolio-cell--gain' : ''}}"
+      >
+        <text
+          class="num portfolio-value {{totalWitnessedStarsDelta > 0 ? 'portfolio-value--gold' : ''}}"
+        >{{totalWitnessedDeltaLabel}}</text>
+        <text class="portfolio-label">累计见证涨星</text>
+      </view>
+    </view>
+
     <view class="bookmarks-toolbar" wx:if="{{status === 'ready' && totalCount > 0}}">
       <view class="search-input-box bookmarks-search">
         <view class="icon-search" />
@@ -105,6 +132,17 @@
         </view>
 
         <text class="bookmark-desc {{item.hasBrief ? '' : 'bookmark-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
+
+        <view class="bookmark-telemetry" wx:if="{{item.showTelemetryRow}}">
+          <text
+            wx:if="{{item.hasStarGain}}"
+            class="num bookmark-delta-badge"
+          >{{item.starGainBadgeText}}</text>
+          <text
+            wx:if="{{item.lastRankedNotice}}"
+            class="num bookmark-freshness"
+          >{{item.lastRankedNotice}}</text>
+        </view>
 
         <view class="bookmark-meta">
           <view class="bookmark-meta-cluster">

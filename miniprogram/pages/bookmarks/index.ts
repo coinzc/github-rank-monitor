@@ -1,7 +1,9 @@
 import {
   filterBookmarks,
+  formatBookmarkGrowthPct,
   repositoryDocId,
   sortBookmarksNewestFirst,
+  summarizeBookmarkPortfolio,
   type EnrichedBookmark,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
@@ -9,7 +11,11 @@ import {
   loadEnrichedBookmarks,
   removeBookmark,
 } from "../../services/bookmark-service";
-import { formatCompactNumber, formatUtc8DateTime } from "../../utils/format";
+import {
+  formatCompactNumber,
+  formatUtc8DateTime,
+  formatUtc8MonthDay,
+} from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import {
   DEFAULT_NAV_METRICS_DATA,
@@ -25,6 +31,10 @@ interface DisplayBookmark extends EnrichedBookmark {
   readonly hasBrief: boolean;
   readonly languageColor: string;
   readonly bookmarkedAtLabel: string;
+  readonly hasStarGain: boolean;
+  readonly starGainBadgeText: string;
+  readonly lastRankedNotice: string;
+  readonly showTelemetryRow: boolean;
 }
 
 interface LoadBookmarksOptions {
@@ -41,6 +51,8 @@ interface BookmarksPageData {
   keyword: string;
   totalCount: number;
   rankedCount: number;
+  totalWitnessedStarsDelta: number;
+  totalWitnessedDeltaLabel: string;
   bookmarks: DisplayBookmark[];
   errorMessage: string;
 }
@@ -62,6 +74,20 @@ interface BookmarksPageCustom {
   onRetry(): void;
 }
 
+function formatStarGainBadge(
+  starsDelta: number,
+  starsGrowthPct: number | null,
+): string {
+  if (starsDelta <= 0) {
+    return "";
+  }
+  const deltaLabel = `+${formatCompactNumber(starsDelta)}`;
+  const pctLabel = formatBookmarkGrowthPct(starsGrowthPct);
+  return pctLabel
+    ? `自收藏 ▲ ${deltaLabel} (${pctLabel})`
+    : `自收藏 ▲ ${deltaLabel}`;
+}
+
 function toDisplayBookmarks(
   bookmarks: readonly EnrichedBookmark[],
 ): DisplayBookmark[] {
@@ -71,6 +97,17 @@ function toDisplayBookmarks(
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     const fallbackDesc =
       typeof entry.description === "string" ? entry.description.trim() : "";
+    const starGainBadgeText = formatStarGainBadge(
+      entry.starsDeltaSinceBookmark,
+      entry.starsGrowthPct,
+    );
+    const hasStarGain = starGainBadgeText.length > 0;
+    const latestRankedDate = entry.isCurrentlyRanked
+      ? ""
+      : formatUtc8MonthDay(entry.latestRankedAt);
+    const lastRankedNotice = latestRankedDate
+      ? `截至最近上榜 ${latestRankedDate}`
+      : "";
 
     return {
       ...entry,
@@ -80,15 +117,42 @@ function toDisplayBookmarks(
       hasBrief: Boolean(briefOneLineText),
       languageColor: getLanguageColor(entry.primaryLanguage),
       bookmarkedAtLabel: formatUtc8DateTime(entry.bookmarkedAt),
+      hasStarGain,
+      starGainBadgeText,
+      lastRankedNotice,
+      showTelemetryRow: hasStarGain || Boolean(lastRankedNotice),
     };
   });
 }
 
-function countCurrentlyRanked(bookmarks: readonly EnrichedBookmark[]): number {
-  return bookmarks.reduce(
-    (count, entry) => (entry.isCurrentlyRanked ? count + 1 : count),
-    0,
-  );
+function buildPortfolioViewData(
+  allBookmarks: readonly EnrichedBookmark[],
+  keyword: string,
+): Pick<
+  BookmarksPageData,
+  | "keyword"
+  | "totalCount"
+  | "rankedCount"
+  | "totalWitnessedStarsDelta"
+  | "totalWitnessedDeltaLabel"
+  | "bookmarks"
+> {
+  const nextKeyword = allBookmarks.length === 0 ? "" : keyword;
+  const summary = summarizeBookmarkPortfolio(allBookmarks);
+  const filtered = filterBookmarks(allBookmarks, nextKeyword);
+  const totalWitnessedDeltaLabel =
+    summary.totalWitnessedStarsDelta > 0
+      ? `+${formatCompactNumber(summary.totalWitnessedStarsDelta)}`
+      : "0";
+
+  return {
+    keyword: nextKeyword,
+    totalCount: summary.totalCount,
+    rankedCount: summary.rankedCount,
+    totalWitnessedStarsDelta: summary.totalWitnessedStarsDelta,
+    totalWitnessedDeltaLabel,
+    bookmarks: toDisplayBookmarks(filtered),
+  };
 }
 
 Page<BookmarksPageData, BookmarksPageCustom>({
@@ -102,6 +166,8 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     keyword: "",
     totalCount: 0,
     rankedCount: 0,
+    totalWitnessedStarsDelta: 0,
+    totalWitnessedDeltaLabel: "0",
     bookmarks: [],
     errorMessage: "",
   },
@@ -210,15 +276,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   applyFilter() {
-    const nextKeyword =
-      this.allBookmarks.length === 0 ? "" : this.data.keyword;
-    const filtered = filterBookmarks(this.allBookmarks, nextKeyword);
-    this.setData({
-      keyword: nextKeyword,
-      totalCount: this.allBookmarks.length,
-      rankedCount: countCurrentlyRanked(this.allBookmarks),
-      bookmarks: toDisplayBookmarks(filtered),
-    });
+    this.setData(buildPortfolioViewData(this.allBookmarks, this.data.keyword));
   },
 
   async loadBookmarks(options) {
@@ -234,14 +292,9 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       }
 
       this.allBookmarks = enriched;
-      const nextKeyword = enriched.length === 0 ? "" : this.data.keyword;
-      const filtered = filterBookmarks(this.allBookmarks, nextKeyword);
       this.setData({
         status: "ready",
-        keyword: nextKeyword,
-        totalCount: this.allBookmarks.length,
-        rankedCount: countCurrentlyRanked(this.allBookmarks),
-        bookmarks: toDisplayBookmarks(filtered),
+        ...buildPortfolioViewData(this.allBookmarks, this.data.keyword),
       });
     } catch (error) {
       if (requestId !== this.requestSequence) {

@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  createBookmarkFromRepository,
   filterBookmarks,
+  formatBookmarkGrowthPct,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
   repositoryDocId,
+  summarizeBookmarkPortfolio,
   type Bookmark,
   type Repository,
 } from "../src/index";
@@ -130,6 +133,156 @@ describe("mergeBookmarksWithRepositories", () => {
       isCurrentlyRanked: true,
     });
   });
+
+  test("captures initialStars on new Bookmarks and falls back to saved totalStars on legacy Bookmarks", () => {
+    const freshlyBookmarked = createBookmarkFromRepository(
+      makeRepository({
+        slug: "astral-sh/uv",
+        owner: "astral-sh",
+        name: "uv",
+        totalStars: 2000,
+      }),
+      "2026-12-18T10:00:00.000Z",
+    );
+    expect(freshlyBookmarked.initialStars).toBe(2000);
+
+    const legacyBookmark = makeBookmark({
+      slug: "vercel/next.js",
+      totalStars: 120000,
+      bookmarkedAt: "2026-12-17T08:00:00.000Z",
+    });
+    expect(legacyBookmark.initialStars).toBeUndefined();
+
+    const repositories = new Map<string, Repository>([
+      [
+        repositoryDocId("astral-sh/uv"),
+        makeRepository({
+          slug: "astral-sh/uv",
+          owner: "astral-sh",
+          name: "uv",
+          totalStars: 5700,
+          latestRankedAt: "2026-12-20T12:00:00.000Z",
+        }),
+      ],
+      [
+        repositoryDocId("vercel/next.js"),
+        makeRepository({
+          slug: "vercel/next.js",
+          totalStars: 126000,
+          latestRankedAt: "2026-12-19T12:00:00.000Z",
+        }),
+      ],
+    ]);
+
+    const merged = mergeBookmarksWithRepositories(
+      [legacyBookmark, freshlyBookmarked],
+      repositories,
+      "2026-12-20T12:00:00.000Z",
+    );
+
+    expect(merged[0]).toMatchObject({
+      slug: "astral-sh/uv",
+      totalStars: 5700,
+      initialStars: 2000,
+      starsDeltaSinceBookmark: 3700,
+      starsGrowthPct: 185,
+      latestRankedAt: "2026-12-20T12:00:00.000Z",
+      isCurrentlyRanked: true,
+    });
+    expect(merged[1]).toMatchObject({
+      slug: "vercel/next.js",
+      totalStars: 126000,
+      initialStars: 120000,
+      starsDeltaSinceBookmark: 6000,
+      starsGrowthPct: 5,
+      latestRankedAt: "2026-12-19T12:00:00.000Z",
+      isCurrentlyRanked: false,
+    });
+  });
+
+  test("clamps negative star dips to zero, handles zero initialStars without dividing by zero, and handles missing repositories", () => {
+    const dipped = makeBookmark({
+      slug: "owner/dipped",
+      owner: "owner",
+      name: "dipped",
+      totalStars: 5000,
+      initialStars: 5200,
+      bookmarkedAt: "2026-12-18T11:00:00.000Z",
+    });
+    const zeroBaseline = makeBookmark({
+      slug: "owner/brand-new",
+      owner: "owner",
+      name: "brand-new",
+      totalStars: 300,
+      initialStars: 0,
+      bookmarkedAt: "2026-12-18T10:00:00.000Z",
+    });
+    const uncached = makeBookmark({
+      slug: "owner/missing-repo",
+      owner: "owner",
+      name: "missing-repo",
+      totalStars: 800,
+      initialStars: 600,
+      bookmarkedAt: "2026-12-18T09:00:00.000Z",
+    });
+
+    const repositories = new Map<string, Repository>([
+      [
+        repositoryDocId("owner/dipped"),
+        makeRepository({
+          slug: "owner/dipped",
+          owner: "owner",
+          name: "dipped",
+          totalStars: 5150,
+          latestRankedAt: undefined,
+        }),
+      ],
+      [
+        repositoryDocId("owner/brand-new"),
+        makeRepository({
+          slug: "owner/brand-new",
+          owner: "owner",
+          name: "brand-new",
+          totalStars: 420,
+          latestRankedAt: "not-a-timestamp",
+        }),
+      ],
+    ]);
+
+    const merged = mergeBookmarksWithRepositories(
+      [dipped, zeroBaseline, uncached],
+      repositories,
+      "2026-12-20T12:00:00.000Z",
+    );
+
+    expect(merged[0]).toMatchObject({
+      slug: "owner/dipped",
+      totalStars: 5150,
+      initialStars: 5200,
+      starsDeltaSinceBookmark: 0,
+      starsGrowthPct: 0,
+      latestRankedAt: null,
+      isCurrentlyRanked: false,
+    });
+    expect(merged[1]).toMatchObject({
+      slug: "owner/brand-new",
+      totalStars: 420,
+      initialStars: 0,
+      starsDeltaSinceBookmark: 420,
+      starsGrowthPct: null,
+      latestRankedAt: null,
+      isCurrentlyRanked: false,
+    });
+    expect(merged[2]).toMatchObject({
+      slug: "owner/missing-repo",
+      totalStars: 800,
+      initialStars: 600,
+      starsDeltaSinceBookmark: 200,
+      starsGrowthPct: (200 / 600) * 100,
+      latestRankedAt: null,
+      isCurrentlyRanked: false,
+    });
+  });
 });
 
 describe("filterBookmarks", () => {
@@ -188,5 +341,96 @@ describe("filterBookmarks", () => {
       "astral-sh/ruff",
     ]);
     expect(filterBookmarks(list, "nonexistent-keyword")).toEqual([]);
+  });
+});
+
+describe("formatBookmarkGrowthPct", () => {
+  test("formats growth percentage edge cases cleanly without broken labels", () => {
+    expect(formatBookmarkGrowthPct(null)).toBe("");
+    expect(formatBookmarkGrowthPct(0)).toBe("");
+    expect(formatBookmarkGrowthPct(-12)).toBe("");
+    expect(formatBookmarkGrowthPct(Number.NaN)).toBe("");
+    expect(formatBookmarkGrowthPct(Number.POSITIVE_INFINITY)).toBe("");
+    expect(formatBookmarkGrowthPct(0.04)).toBe("<0.1%");
+    expect(formatBookmarkGrowthPct(0.099)).toBe("<0.1%");
+    expect(formatBookmarkGrowthPct(0.1)).toBe("+0.1%");
+    expect(formatBookmarkGrowthPct(3.44)).toBe("+3.4%");
+    expect(formatBookmarkGrowthPct(9.94)).toBe("+9.9%");
+    expect(formatBookmarkGrowthPct(9.95)).toBe("+10%");
+    expect(formatBookmarkGrowthPct(185)).toBe("+185%");
+    expect(formatBookmarkGrowthPct(1250.4)).toBe("+1,250%");
+  });
+});
+
+describe("summarizeBookmarkPortfolio", () => {
+  test("computes totalCount, rankedCount, and totalWitnessedStarsDelta across empty and populated portfolios", () => {
+    expect(summarizeBookmarkPortfolio([])).toEqual({
+      totalCount: 0,
+      rankedCount: 0,
+      totalWitnessedStarsDelta: 0,
+    });
+
+    const enriched = mergeBookmarksWithRepositories(
+      [
+        makeBookmark({
+          slug: "astral-sh/uv",
+          owner: "astral-sh",
+          name: "uv",
+          totalStars: 2000,
+          initialStars: 2000,
+          bookmarkedAt: "2026-12-18T10:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "vercel/next.js",
+          totalStars: 120000,
+          bookmarkedAt: "2026-12-17T08:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "owner/dipped",
+          owner: "owner",
+          name: "dipped",
+          totalStars: 4000,
+          initialStars: 4100,
+          bookmarkedAt: "2026-12-16T08:00:00.000Z",
+        }),
+      ],
+      new Map<string, Repository>([
+        [
+          repositoryDocId("astral-sh/uv"),
+          makeRepository({
+            slug: "astral-sh/uv",
+            owner: "astral-sh",
+            name: "uv",
+            totalStars: 5800,
+            latestRankedAt: "2026-12-20T12:00:00.000Z",
+          }),
+        ],
+        [
+          repositoryDocId("vercel/next.js"),
+          makeRepository({
+            slug: "vercel/next.js",
+            totalStars: 121500,
+            latestRankedAt: "2026-12-19T12:00:00.000Z",
+          }),
+        ],
+        [
+          repositoryDocId("owner/dipped"),
+          makeRepository({
+            slug: "owner/dipped",
+            owner: "owner",
+            name: "dipped",
+            totalStars: 4050,
+            latestRankedAt: "2026-12-20T12:00:00.000Z",
+          }),
+        ],
+      ]),
+      "2026-12-20T12:00:00.000Z",
+    );
+
+    expect(summarizeBookmarkPortfolio(enriched)).toEqual({
+      totalCount: 3,
+      rankedCount: 2,
+      totalWitnessedStarsDelta: 5300,
+    });
   });
 });

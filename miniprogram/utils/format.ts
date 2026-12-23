@@ -33,14 +33,38 @@ export function formatSurgeRatio(ratio: number): string {
   return `+${Math.round(pct).toLocaleString("en-US")}%`;
 }
 
-export function formatUtc8DateTime(isoTimestamp: string): string {
-  const date = new Date(isoTimestamp);
+function toUtc8Date(isoTimestamp: string | null | undefined): Date | null {
+  const normalized = normalizeIsoTimestamp(isoTimestamp);
+  if (!normalized) {
+    return null;
+  }
+  const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return new Date(date.getTime() + 8 * MS_PER_HOUR);
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function formatUtc8DateTime(isoTimestamp: string): string {
+  const utc8 = toUtc8Date(isoTimestamp);
+  if (!utc8) {
     return "";
   }
-  const utc8 = new Date(date.getTime() + 8 * 60 * 60 * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(utc8.getUTCMonth() + 1)}-${pad(utc8.getUTCDate())} ${pad(utc8.getUTCHours())}:${pad(utc8.getUTCMinutes())}`;
+  return `${pad2(utc8.getUTCMonth() + 1)}-${pad2(utc8.getUTCDate())} ${pad2(utc8.getUTCHours())}:${pad2(utc8.getUTCMinutes())}`;
+}
+
+export function formatUtc8MonthDay(
+  isoTimestamp: string | null | undefined,
+): string {
+  const utc8 = toUtc8Date(isoTimestamp);
+  if (!utc8) {
+    return "";
+  }
+  return `${pad2(utc8.getUTCMonth() + 1)}-${pad2(utc8.getUTCDate())}`;
 }
 
 export function formatRepositoryAgePill(
