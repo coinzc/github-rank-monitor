@@ -1,4 +1,5 @@
 import {
+  isNonNegativeFiniteNumber,
   normalizeIsoTimestamp,
   sanitizeHomepageUrl,
   type Board,
@@ -20,6 +21,8 @@ interface GitHubRepositoryApiPayload {
   language?: string | null;
   stargazers_count?: number;
   forks_count?: number;
+  open_issues_count?: number;
+  archived?: boolean;
   license?: { spdx_id?: string | null; name?: string | null } | null;
   topics?: string[];
   created_at?: string | null;
@@ -151,6 +154,12 @@ export function createGitHubHttpDataSource(
         primaryLanguage: payload.language ?? null,
         totalStars: payload.stargazers_count ?? 0,
         forks: payload.forks_count ?? 0,
+        ...(isNonNegativeFiniteNumber(payload.open_issues_count)
+          ? { openIssues: payload.open_issues_count }
+          : {}),
+        ...(typeof payload.archived === "boolean"
+          ? { isArchived: payload.archived }
+          : {}),
         license: normalizeLicense(payload.license),
         topics: Array.isArray(payload.topics) ? payload.topics : [],
         createdAt: normalizeIsoTimestamp(payload.created_at),

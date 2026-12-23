@@ -122,6 +122,14 @@ export {
   type ObservatorySupernovaBeacon,
 } from "./observatory-pulse";
 
+export {
+  areActivePlacementsFresh,
+  getFreshActivePlacements,
+  sortActiveBoardPlacements,
+  type ActiveBoardPlacement,
+} from "./active-placements";
+
+import type { ActiveBoardPlacement } from "./active-placements";
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
@@ -225,6 +233,8 @@ export interface Repository {
   readonly primaryLanguage: string | null;
   readonly totalStars: number;
   readonly forks: number;
+  readonly openIssues?: number;
+  readonly isArchived?: boolean;
   readonly license: string | null;
   readonly topics: readonly string[];
   readonly createdAt?: string | null;
@@ -234,6 +244,8 @@ export interface Repository {
   readonly searchText?: string;
   readonly searchTokens?: readonly string[];
   readonly latestRankedAt?: string;
+  readonly activePlacements?: readonly ActiveBoardPlacement[];
+  readonly activePlacementsCapturedAt?: string;
   readonly latestPeriodGains?: Readonly<Partial<Record<Period, number>>>;
   readonly trajectory?: readonly TrajectoryPoint[];
   readonly periodAppearances?: Readonly<

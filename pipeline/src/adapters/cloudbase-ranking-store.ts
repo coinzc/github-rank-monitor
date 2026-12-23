@@ -1,6 +1,7 @@
 import cloudbase from "@cloudbase/node-sdk";
 import {
   COLLECTIONS,
+  normalizeRepositorySlug,
   repositoryDocId,
   snapshotDailyArchiveDocId,
   snapshotFineDocId,
@@ -23,6 +24,24 @@ export interface CloudBaseStoreConfig {
 function stripDocId<T extends object>(doc: T & { _id?: unknown }): T {
   const { _id: _ignored, ...rest } = doc;
   return rest as T;
+}
+
+const BOOKMARK_SCAN_PAGE_SIZE = 100;
+
+function parseCanonicalSlug(value: unknown): RepositorySlug | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const parts = value.trim().split("/");
+  if (parts.length !== 2) {
+    return null;
+  }
+  const owner = parts[0]?.trim() ?? "";
+  const name = parts[1]?.trim() ?? "";
+  if (owner.length === 0 || name.length === 0) {
+    return null;
+  }
+  return normalizeRepositorySlug(owner, name);
 }
 
 export function createCloudBaseRankingStore(
@@ -102,6 +121,51 @@ export function createCloudBaseRankingStore(
         | (Repository & { _id?: unknown })
         | undefined;
       return doc ? stripDocId(doc) : null;
+    },
+
+    async listDistinctBookmarkedSlugs(): Promise<RepositorySlug[]> {
+      const uniqueSlugsByDocId = new Map<string, RepositorySlug>();
+      let lastId: string | null = null;
+
+      while (true) {
+        const baseQuery = db.collection(COLLECTIONS.READER_BOOKMARKS);
+        const scopedQuery = lastId
+          ? baseQuery.where({ _id: _.gt(lastId) })
+          : baseQuery;
+        const result = await scopedQuery
+          .orderBy("_id", "asc")
+          .field({ _id: true, slug: true })
+          .limit(BOOKMARK_SCAN_PAGE_SIZE)
+          .get();
+
+        const docs = result.data as Array<{ _id?: unknown; slug?: unknown }>;
+        if (docs.length === 0) {
+          break;
+        }
+
+        for (const doc of docs) {
+          const canonicalSlug = parseCanonicalSlug(doc.slug);
+          if (!canonicalSlug) {
+            continue;
+          }
+          const docId = repositoryDocId(canonicalSlug);
+          if (!uniqueSlugsByDocId.has(docId)) {
+            uniqueSlugsByDocId.set(docId, canonicalSlug);
+          }
+        }
+
+        if (docs.length < BOOKMARK_SCAN_PAGE_SIZE) {
+          break;
+        }
+
+        const tailId = docs[docs.length - 1]?._id;
+        if (typeof tailId !== "string" || tailId === lastId) {
+          break;
+        }
+        lastId = tailId;
+      }
+
+      return Array.from(uniqueSlugsByDocId.values());
     },
   };
 }

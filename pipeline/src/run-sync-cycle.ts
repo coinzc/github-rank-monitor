@@ -4,14 +4,17 @@ import {
   computeRankMetrics,
   getBaselineDateRange,
   isBriefFresh,
+  isNonNegativeFiniteNumber,
   makeBoardKey,
   normalizeIsoTimestamp,
   repositoryDocId,
   repositoryUrlFromSlug,
   sanitizeHomepageUrl,
   shiftUtc8DateKey,
+  sortActiveBoardPlacements,
   toUtc8DateKey,
   upsertTrajectoryPoint,
+  type ActiveBoardPlacement,
   type BaseRankEntry,
   type Board,
   type BoardKey,
@@ -55,10 +58,13 @@ export interface BoardProgressEvent {
   readonly reason?: string;
 }
 
+export const DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE = 150;
+
 export interface SyncCycleOptions {
   readonly boards?: readonly Board[];
   readonly repositoryConcurrency?: number;
   readonly maxBriefGenerationsPerCycle?: number;
+  readonly maxBookmarkRefreshesPerCycle?: number;
   readonly onBoardProgress?: (event: BoardProgressEvent) => void;
 }
 
@@ -79,6 +85,7 @@ export interface SyncCycleResult {
   readonly syncedBoards: readonly BoardLatest[];
   readonly failedBoards: readonly BoardSyncFailure[];
   readonly briefFailures: readonly BriefGenerationFailure[];
+  readonly refreshedBookmarkCount: number;
   readonly exceededFailureThreshold: boolean;
 }
 
@@ -99,6 +106,10 @@ interface CycleRepositoryContext {
   readonly repositoryCache: Map<string, Repository>;
   readonly bestDailyRankByDocId: Map<string, number>;
   readonly bestFallbackRankByDocId: Map<string, number>;
+  readonly activePlacementsByDocId: Map<
+    string,
+    Map<BoardKey, ActiveBoardPlacement>
+  >;
   readonly briefFailures: BriefGenerationFailure[];
   nonHomepageBriefGenerations: number;
   consecutiveBriefFailures: number;
@@ -140,6 +151,50 @@ function toErrorMessage(error: unknown): string {
     return error.message;
   }
   return String(error);
+}
+
+function resolveHealthSignals(
+  metadata: GitHubRepositoryMetadata | null | undefined,
+  existing: Pick<Repository, "openIssues" | "isArchived"> | null | undefined,
+): { readonly openIssues?: number; readonly isArchived?: boolean } {
+  const openIssues = isNonNegativeFiniteNumber(metadata?.openIssues)
+    ? metadata.openIssues
+    : isNonNegativeFiniteNumber(existing?.openIssues)
+      ? existing.openIssues
+      : undefined;
+  const isArchived =
+    typeof metadata?.isArchived === "boolean"
+      ? metadata.isArchived
+      : typeof existing?.isArchived === "boolean"
+        ? existing.isArchived
+        : undefined;
+  return {
+    ...(openIssues !== undefined ? { openIssues } : {}),
+    ...(isArchived !== undefined ? { isArchived } : {}),
+  };
+}
+
+function compareRepositoriesStalestFirst(
+  left: Repository,
+  right: Repository,
+): number {
+  const leftMs = Date.parse(left.updatedAt);
+  const rightMs = Date.parse(right.updatedAt);
+  const safeLeftMs = Number.isNaN(leftMs) ? Number.NEGATIVE_INFINITY : leftMs;
+  const safeRightMs = Number.isNaN(rightMs)
+    ? Number.NEGATIVE_INFINITY
+    : rightMs;
+  if (safeLeftMs !== safeRightMs) {
+    return safeLeftMs - safeRightMs;
+  }
+  return repositoryDocId(left.slug).localeCompare(repositoryDocId(right.slug));
+}
+
+function resolveBookmarkRefreshQuota(rawQuota: number | undefined): number {
+  if (rawQuota === undefined || !Number.isFinite(rawQuota)) {
+    return DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE;
+  }
+  return Math.max(0, Math.floor(rawQuota));
 }
 
 async function resolveRepositoryMetadata(
@@ -255,6 +310,7 @@ async function resolveRepositoryRecord(
   let cached = context.repositoryCache.get(docId);
   if (!cached) {
     const existing = await deps.store.getRepository(parsed.slug);
+    const healthSignals = resolveHealthSignals(metadata, existing);
     const license = metadata?.license ?? existing?.license ?? null;
     const topics = metadata?.topics ?? existing?.topics ?? [];
     const createdAt =
@@ -287,6 +343,7 @@ async function resolveRepositoryRecord(
       primaryLanguage,
       totalStars,
       forks,
+      ...healthSignals,
       license,
       topics,
       createdAt,
@@ -365,9 +422,18 @@ async function flushRepositoriesForBoard(
         brief: repository.brief,
       });
 
+      const placementsByBoard = context.activePlacementsByDocId.get(docId);
       const finalized: Repository = {
         ...repository,
         ...searchIndex,
+        ...(placementsByBoard
+          ? {
+              activePlacements: sortActiveBoardPlacements(
+                Array.from(placementsByBoard.values()),
+              ),
+              activePlacementsCapturedAt: context.capturedAt,
+            }
+          : {}),
         ...(bestRank !== undefined
           ? {
               trajectory: upsertTrajectoryPoint(
@@ -475,6 +541,18 @@ async function syncSingleBoard(
       rankMap.set(docId, entry.rank);
     }
 
+    let placementsByBoard = context.activePlacementsByDocId.get(docId);
+    if (!placementsByBoard) {
+      placementsByBoard = new Map<BoardKey, ActiveBoardPlacement>();
+      context.activePlacementsByDocId.set(docId, placementsByBoard);
+    }
+    placementsByBoard.set(boardKey, {
+      boardKey,
+      period: board.period,
+      languageScope: board.languageScope,
+      rank: entry.rank,
+    });
+
     const cached = context.repositoryCache.get(docId);
     if (!cached) {
       continue;
@@ -503,6 +581,100 @@ async function syncSingleBoard(
   await flushRepositoriesForBoard(deps, context, touchedDocIds);
 
   return boardLatest;
+}
+
+async function refreshOffBoardBookmarkedRepositories(
+  deps: SyncCycleDeps,
+  context: CycleRepositoryContext,
+  maxRefreshes: number,
+): Promise<number> {
+  if (maxRefreshes <= 0) {
+    return 0;
+  }
+
+  let bookmarkedSlugs: RepositorySlug[];
+  try {
+    bookmarkedSlugs = await deps.store.listDistinctBookmarkedSlugs();
+  } catch {
+    return 0;
+  }
+
+  const candidateSlugsByDocId = new Map<string, RepositorySlug>();
+  for (const slug of bookmarkedSlugs) {
+    const docId = repositoryDocId(slug);
+    if (
+      context.activePlacementsByDocId.has(docId) ||
+      candidateSlugsByDocId.has(docId)
+    ) {
+      continue;
+    }
+    candidateSlugsByDocId.set(docId, slug);
+  }
+
+  const candidateSlugs = Array.from(candidateSlugsByDocId.values());
+  if (candidateSlugs.length === 0) {
+    return 0;
+  }
+
+  const existingRecords = await mapWithConcurrency(
+    candidateSlugs,
+    context.repositoryConcurrency,
+    async (slug) => {
+      try {
+        return await deps.store.getRepository(slug);
+      } catch {
+        return null;
+      }
+    },
+  );
+
+  const selectedRepositories = existingRecords
+    .filter((repo): repo is Repository => repo !== null)
+    .sort(compareRepositoriesStalestFirst)
+    .slice(0, maxRefreshes);
+
+  if (selectedRepositories.length === 0) {
+    return 0;
+  }
+
+  const refreshOutcomes = await mapWithConcurrency(
+    selectedRepositories,
+    context.repositoryConcurrency,
+    async (existing) => {
+      try {
+        const metadata = await deps.github.fetchRepositoryMetadata(
+          existing.owner,
+          existing.name,
+        );
+        if (!metadata) {
+          return false;
+        }
+
+        const healthSignals = resolveHealthSignals(metadata, existing);
+        const pushedAt =
+          normalizeIsoTimestamp(metadata.pushedAt) ??
+          existing.pushedAt ??
+          null;
+
+        const updated: Repository = {
+          ...existing,
+          totalStars: metadata.totalStars,
+          forks: metadata.forks,
+          ...healthSignals,
+          pushedAt,
+          activePlacements: [],
+          updatedAt: context.capturedAt,
+        };
+
+        await deps.store.upsertRepository(updated);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  );
+
+  return refreshOutcomes.filter(Boolean).length;
 }
 
 export async function runSyncCycle(
@@ -545,6 +717,10 @@ export async function runSyncCycle(
     repositoryCache: new Map<string, Repository>(),
     bestDailyRankByDocId: new Map<string, number>(),
     bestFallbackRankByDocId: new Map<string, number>(),
+    activePlacementsByDocId: new Map<
+      string,
+      Map<BoardKey, ActiveBoardPlacement>
+    >(),
     briefFailures: [],
     nonHomepageBriefGenerations: 0,
     consecutiveBriefFailures: 0,
@@ -601,11 +777,24 @@ export async function runSyncCycle(
     (peakConsecutiveFailures >= MAX_CONSECUTIVE_FAILURES ||
       failureRatio > MAX_FAILURE_RATIO);
 
+  const shouldRefreshOffBoardBookmarks = !(
+    boards.length > 0 &&
+    (syncedBoards.length === 0 || exceededFailureThreshold)
+  );
+  const refreshedBookmarkCount = shouldRefreshOffBoardBookmarks
+    ? await refreshOffBoardBookmarkedRepositories(
+        deps,
+        repositoryContext,
+        resolveBookmarkRefreshQuota(options.maxBookmarkRefreshesPerCycle),
+      )
+    : 0;
+
   return {
     capturedAt,
     syncedBoards,
     failedBoards,
     briefFailures: repositoryContext.briefFailures,
+    refreshedBookmarkCount,
     exceededFailureThreshold,
   };
 }

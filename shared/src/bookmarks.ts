@@ -1,3 +1,4 @@
+import { isTimestampAtOrAfterWatermark } from "./active-placements";
 import {
   isNonNegativeFiniteNumber,
   normalizeNonNegativeMetric,
@@ -167,15 +168,7 @@ export function isRepositoryCurrentlyRanked(
   latestRankedAt: string | undefined,
   latestCycleCapturedAt: string | null,
 ): boolean {
-  if (!latestRankedAt || !latestCycleCapturedAt) {
-    return false;
-  }
-  const rankedMs = Date.parse(latestRankedAt);
-  const cycleMs = Date.parse(latestCycleCapturedAt);
-  if (Number.isNaN(rankedMs) || Number.isNaN(cycleMs)) {
-    return false;
-  }
-  return rankedMs >= cycleMs;
+  return isTimestampAtOrAfterWatermark(latestRankedAt, latestCycleCapturedAt);
 }
 
 export function sortBookmarksNewestFirst<T extends Pick<Bookmark, "slug" | "bookmarkedAt">>(

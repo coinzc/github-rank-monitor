@@ -5,7 +5,10 @@ import { createCloudBaseRankingStore } from "./adapters/cloudbase-ranking-store.
 import { createGitHubHttpDataSource } from "./adapters/github-http-data-source.js";
 import { createOpenAiCompatibleBriefGenerator } from "./adapters/openai-compatible-brief-generator.js";
 import type { BriefGenerator } from "./ports.js";
-import { runSyncCycle } from "./run-sync-cycle.js";
+import {
+  DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE,
+  runSyncCycle,
+} from "./run-sync-cycle.js";
 
 function loadOptionalRootEnv(): void {
   const envPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../.env");
@@ -81,6 +84,10 @@ async function main(): Promise<void> {
     "MAX_BRIEFS_PER_CYCLE",
     20,
   );
+  const maxBookmarkRefreshesPerCycle = parseNonNegativeIntEnv(
+    "MAX_BOOKMARK_REFRESHES_PER_CYCLE",
+    DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE,
+  );
 
   const result = await runSyncCycle(
     {
@@ -92,6 +99,7 @@ async function main(): Promise<void> {
     {
       repositoryConcurrency,
       maxBriefGenerationsPerCycle,
+      maxBookmarkRefreshesPerCycle,
       onBoardProgress(event) {
         if (event.status === "synced") {
           console.log(
@@ -107,7 +115,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips) at ${result.capturedAt}`,
+    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips, ${result.refreshedBookmarkCount} off-board bookmark refreshes) at ${result.capturedAt}`,
   );
 
   for (const failure of result.failedBoards) {

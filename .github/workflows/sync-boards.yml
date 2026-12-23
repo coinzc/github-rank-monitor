@@ -41,4 +41,5 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           MAX_BRIEFS_PER_CYCLE: ${{ vars.MAX_BRIEFS_PER_CYCLE || '20' }}
+          MAX_BOOKMARK_REFRESHES_PER_CYCLE: ${{ vars.MAX_BOOKMARK_REFRESHES_PER_CYCLE || '150' }}
         run: pnpm sync

@@ -15,6 +15,8 @@ export interface GitHubRepositoryMetadata {
   readonly primaryLanguage: string | null;
   readonly totalStars: number;
   readonly forks: number;
+  readonly openIssues?: number;
+  readonly isArchived?: boolean;
   readonly license: string | null;
   readonly topics: readonly string[];
   readonly createdAt?: string | null;
@@ -62,6 +64,7 @@ export interface RankingStore {
   ): Promise<void>;
   upsertRepository(repository: Repository): Promise<void>;
   getRepository(slug: RepositorySlug): Promise<Repository | null>;
+  listDistinctBookmarkedSlugs(): Promise<RepositorySlug[]>;
 }
 
 export interface Clock {

@@ -68,6 +68,7 @@ function buildTrendingHtml(
 }
 
 interface InMemoryRankingStore extends RankingStore {
+  seedBookmarkedSlugs(slugs: readonly RepositorySlug[]): void;
   inspectBoardLatest(boardKey: BoardKey): BoardLatest | null;
   inspectDailyArchive(boardKey: BoardKey, dateKey: DateKey): Snapshot | null;
   inspectFineSnapshots(boardKey: BoardKey): Snapshot[];
@@ -79,6 +80,7 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
   const dailyArchives = new Map<string, Snapshot>();
   const fineSnapshots = new Map<string, Snapshot>();
   const repositories = new Map<string, Repository>();
+  let bookmarkedSlugs: RepositorySlug[] = [];
 
   return {
     async saveBoardLatest(boardLatest) {
@@ -129,6 +131,12 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
     },
     async getRepository(slug: RepositorySlug) {
       return repositories.get(repositoryDocId(slug)) ?? null;
+    },
+    async listDistinctBookmarkedSlugs() {
+      return [...bookmarkedSlugs];
+    },
+    seedBookmarkedSlugs(slugs) {
+      bookmarkedSlugs = [...slugs];
     },
     inspectBoardLatest(boardKey) {
       return boards.get(boardKey) ?? null;
@@ -288,6 +296,15 @@ describe("runSyncCycle", () => {
         "nextjs",
       ],
       latestRankedAt: "2026-12-18T12:00:00.000Z",
+      activePlacements: [
+        {
+          boardKey: "daily:all",
+          period: "daily",
+          languageScope: "all",
+          rank: 1,
+        },
+      ],
+      activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
       latestPeriodGains: { daily: 1280 },
       trajectory: [
         { dateKey: "2026-12-18", bestRank: 1, totalStars: 128500 },
@@ -315,6 +332,15 @@ describe("runSyncCycle", () => {
         "sindresorhus/awesome awesome lists about all kinds of interesting topics",
       searchTokens: ["sindresorhus/awesome", "sindresorhus", "awesome"],
       latestRankedAt: "2026-12-18T12:00:00.000Z",
+      activePlacements: [
+        {
+          boardKey: "daily:all",
+          period: "daily",
+          languageScope: "all",
+          rank: 3,
+        },
+      ],
+      activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
       latestPeriodGains: { daily: 1200 },
       trajectory: [
         { dateKey: "2026-12-18", bestRank: 3, totalStars: 340500 },
@@ -1714,6 +1740,700 @@ describe("runSyncCycle", () => {
       createdAt: "2026-12-10T08:00:00Z",
       pushedAt: "2026-12-19T11:45:00Z",
       homepage: null,
+    });
+  });
+
+  test("extracts open_issues_count and archived via GitHub HTTP adapter with zero extra HTTP requests and omits missing values", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+    const requestedUrls: string[] = [];
+
+    const stubFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+
+      if (url === "https://github.com/trending?since=daily") {
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+
+      if (url === "https://api.github.com/repos/vercel/next.js") {
+        return new Response(
+          JSON.stringify({
+            description: "The React Framework",
+            language: "TypeScript",
+            stargazers_count: 128500,
+            forks_count: 27320,
+            open_issues_count: 2940,
+            archived: false,
+            license: { spdx_id: "MIT" },
+            topics: ["react", "nextjs"],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url === "https://api.github.com/repos/astral-sh/ruff") {
+        return new Response(
+          JSON.stringify({
+            description: "Fast Python linter",
+            language: "Rust",
+            stargazers_count: 34000,
+            forks_count: 1100,
+            open_issues_count: 0,
+            archived: true,
+            license: { spdx_id: "MIT" },
+            topics: ["python"],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url === "https://api.github.com/repos/sindresorhus/awesome") {
+        return new Response(
+          JSON.stringify({
+            description: "Awesome lists",
+            language: null,
+            stargazers_count: 340500,
+            forks_count: 28100,
+            license: null,
+            topics: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const github = createGitHubHttpDataSource({ fetch: stubFetch });
+
+    await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(requestedUrls).toEqual([
+      "https://github.com/trending?since=daily",
+      "https://api.github.com/repos/vercel/next.js",
+      "https://api.github.com/repos/astral-sh/ruff",
+      "https://api.github.com/repos/sindresorhus/awesome",
+    ]);
+
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      openIssues: 2940,
+      isArchived: false,
+    });
+    expect(await store.getRepository("astral-sh/ruff")).toMatchObject({
+      openIssues: 0,
+      isArchived: true,
+    });
+    const awesomeRepo = await store.getRepository("sindresorhus/awesome");
+    expect(awesomeRepo?.openIssues).toBeUndefined();
+    expect(awesomeRepo?.isArchived).toBeUndefined();
+  });
+
+  test("preserves stored openIssues and isArchived when metadata fetch fails and updates them on recovery", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html, {
+          "vercel/next.js": {
+            description: "The React Framework",
+            primaryLanguage: "TypeScript",
+            totalStars: 128500,
+            forks: 27320,
+            openIssues: 120,
+            isArchived: false,
+            license: "MIT",
+            topics: ["react"],
+          },
+        }),
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    await runSyncCycle(
+      {
+        github: {
+          async fetchTrendingHtml() {
+            return html;
+          },
+          async fetchRepositoryMetadata() {
+            throw new Error("GitHub REST 502");
+          },
+          async fetchRepositoryReadmeExcerpt() {
+            return null;
+          },
+        },
+        store,
+        clock: createFixedClock("2026-12-19T00:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      openIssues: 120,
+      isArchived: false,
+    });
+
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html, {
+          "vercel/next.js": {
+            description: "The React Framework",
+            primaryLanguage: "TypeScript",
+            totalStars: 129000,
+            forks: 27400,
+            openIssues: 0,
+            isArchived: true,
+            license: "MIT",
+            topics: ["react"],
+          },
+        }),
+        store,
+        clock: createFixedClock("2026-12-19T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      openIssues: 0,
+      isArchived: true,
+    });
+  });
+
+  test("aggregates activePlacements across synced Boards in deterministic order, excludes failed Boards, and replaces stale placements on subsequent cycles", async () => {
+    const baseStore = createInMemoryRankingStore();
+    let failWeeklyAll = true;
+    const store: RankingStore = {
+      ...baseStore,
+      async saveBoardLatest(boardLatest) {
+        if (failWeeklyAll && boardLatest.boardKey === "weekly:all") {
+          throw new Error("CloudBase timeout on weekly:all");
+        }
+        await baseStore.saveBoardLatest(boardLatest);
+      },
+    };
+
+    const htmlByBoardKey: Partial<Record<BoardKey, string>> = {
+      "monthly:all": buildTrendingHtml([
+        { owner: "astral-sh", name: "ruff", stars: 34000, gain: 4000 },
+      ]),
+      "weekly:all": buildTrendingHtml([
+        { owner: "astral-sh", name: "ruff", stars: 34000, gain: 1200 },
+      ]),
+      "weekly:python": buildTrendingHtml([
+        { owner: "other", name: "lib", stars: 5000, gain: 300 },
+        { owner: "astral-sh", name: "ruff", stars: 34000, gain: 1200 },
+      ]),
+      "daily:rust": buildTrendingHtml([
+        { owner: "astral-sh", name: "ruff", stars: 34000, gain: 250 },
+      ]),
+      "daily:python": buildTrendingHtml([
+        { owner: "astral-sh", name: "ruff", stars: 34000, gain: 250 },
+      ]),
+      "daily:all": buildTrendingHtml([
+        { owner: "alpha", name: "one", stars: 9000, gain: 600 },
+        { owner: "beta", name: "two", stars: 8000, gain: 500 },
+        { owner: "gamma", name: "three", stars: 7000, gain: 400 },
+        { owner: "astral-sh", name: "ruff", stars: 34000, gain: 250 },
+      ]),
+    };
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml(board) {
+        const html = htmlByBoardKey[makeBoardKey(board)];
+        if (!html) {
+          throw new Error(`Unexpected board ${makeBoardKey(board)}`);
+        }
+        return html;
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
+        return null;
+      },
+    };
+
+    await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      {
+        boards: [
+          { period: "monthly", languageScope: "all" },
+          { period: "weekly", languageScope: "all" },
+          { period: "weekly", languageScope: "python" },
+          { period: "daily", languageScope: "rust" },
+          { period: "daily", languageScope: "python" },
+          { period: "daily", languageScope: "all" },
+        ],
+      },
+    );
+
+    const cycle1Ruff = await baseStore.getRepository("astral-sh/ruff");
+    expect(cycle1Ruff?.activePlacementsCapturedAt).toBe(
+      "2026-12-18T12:00:00.000Z",
+    );
+    expect(cycle1Ruff?.activePlacements).toEqual([
+      { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 4 },
+      {
+        boardKey: "daily:python",
+        period: "daily",
+        languageScope: "python",
+        rank: 1,
+      },
+      {
+        boardKey: "daily:rust",
+        period: "daily",
+        languageScope: "rust",
+        rank: 1,
+      },
+      {
+        boardKey: "weekly:python",
+        period: "weekly",
+        languageScope: "python",
+        rank: 2,
+      },
+      {
+        boardKey: "monthly:all",
+        period: "monthly",
+        languageScope: "all",
+        rank: 1,
+      },
+    ]);
+
+    // Cycle 2: ruff only appears on weekly:python at rank #3 -> replaces prior placements completely
+    failWeeklyAll = false;
+    const cycle2Github: GitHubDataSource = {
+      async fetchTrendingHtml() {
+        return buildTrendingHtml([
+          { owner: "other", name: "a", stars: 6000, gain: 500 },
+          { owner: "other", name: "b", stars: 5500, gain: 400 },
+          { owner: "astral-sh", name: "ruff", stars: 34500, gain: 300 },
+        ]);
+      },
+      async fetchRepositoryMetadata() {
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
+        return null;
+      },
+    };
+
+    await runSyncCycle(
+      {
+        github: cycle2Github,
+        store,
+        clock: createFixedClock("2026-12-19T00:00:00.000Z"),
+      },
+      {
+        boards: [{ period: "weekly", languageScope: "python" }],
+      },
+    );
+
+    const cycle2Ruff = await baseStore.getRepository("astral-sh/ruff");
+    expect(cycle2Ruff?.activePlacementsCapturedAt).toBe(
+      "2026-12-19T00:00:00.000Z",
+    );
+    expect(cycle2Ruff?.activePlacements).toEqual([
+      {
+        boardKey: "weekly:python",
+        period: "weekly",
+        languageScope: "python",
+        rank: 3,
+      },
+    ]);
+  });
+
+  test("refreshes off-board bookmarked Repositories stalest-first within quota, excludes on-board repos, clears stale activePlacements, and preserves Trajectory", async () => {
+    const store = createInMemoryRankingStore();
+
+    await store.upsertRepository({
+      slug: "stale/oldest",
+      owner: "stale",
+      name: "oldest",
+      url: "https://github.com/stale/oldest",
+      description: "Oldest bookmarked repo",
+      primaryLanguage: "Go",
+      totalStars: 1000,
+      forks: 80,
+      openIssues: 12,
+      isArchived: false,
+      license: "MIT",
+      topics: ["cli"],
+      createdAt: "2025-01-01T00:00:00.000Z",
+      pushedAt: "2026-12-09T00:00:00.000Z",
+      homepage: "https://oldest.example.com",
+      brief: null,
+      latestRankedAt: "2026-12-10T00:00:00.000Z",
+      activePlacements: [
+        { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 2 },
+      ],
+      activePlacementsCapturedAt: "2026-12-10T00:00:00.000Z",
+      trajectory: [
+        { dateKey: "2026-12-10", bestRank: 2, totalStars: 1000 },
+      ],
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    await store.upsertRepository({
+      slug: "stale/middle",
+      owner: "stale",
+      name: "middle",
+      url: "https://github.com/stale/middle",
+      description: "Middle bookmarked repo",
+      primaryLanguage: "Rust",
+      totalStars: 5000,
+      forks: 200,
+      license: "Apache-2.0",
+      topics: ["rust"],
+      pushedAt: "2026-12-13T00:00:00.000Z",
+      brief: null,
+      latestRankedAt: "2026-12-14T00:00:00.000Z",
+      activePlacements: [
+        {
+          boardKey: "weekly:rust",
+          period: "weekly",
+          languageScope: "rust",
+          rank: 1,
+        },
+      ],
+      activePlacementsCapturedAt: "2026-12-14T00:00:00.000Z",
+      trajectory: [
+        { dateKey: "2026-12-14", bestRank: 1, totalStars: 5000, isDailyRank: false },
+      ],
+      updatedAt: "2026-12-14T00:00:00.000Z",
+    });
+
+    await store.upsertRepository({
+      slug: "stale/recent",
+      owner: "stale",
+      name: "recent",
+      url: "https://github.com/stale/recent",
+      description: "Most recently updated off-board repo",
+      primaryLanguage: "TypeScript",
+      totalStars: 9000,
+      forks: 300,
+      license: "MIT",
+      topics: ["ts"],
+      brief: null,
+      latestRankedAt: "2026-12-17T00:00:00.000Z",
+      activePlacements: [
+        {
+          boardKey: "daily:typescript",
+          period: "daily",
+          languageScope: "typescript",
+          rank: 5,
+        },
+      ],
+      activePlacementsCapturedAt: "2026-12-17T00:00:00.000Z",
+      trajectory: [
+        { dateKey: "2026-12-17", bestRank: 5, totalStars: 9000 },
+      ],
+      updatedAt: "2026-12-17T00:00:00.000Z",
+    });
+
+    // Includes on-board repo with different casing, duplicate slug, and missing repo
+    store.seedBookmarkedSlugs([
+      "Vercel/Next.js",
+      "stale/recent",
+      "stale/oldest",
+      "STALE/OLDEST",
+      "stale/middle",
+      "missing/repo",
+    ]);
+
+    const metadataCalls: string[] = [];
+    const html = buildTrendingHtml([
+      {
+        owner: "vercel",
+        name: "next.js",
+        stars: 130000,
+        gain: 500,
+        language: "TypeScript",
+      },
+    ]);
+
+    const metadataBySlug: Record<string, GitHubRepositoryMetadata> = {
+      "vercel/next.js": {
+        description: "The React Framework",
+        primaryLanguage: "TypeScript",
+        totalStars: 130100,
+        forks: 28000,
+        openIssues: 2500,
+        isArchived: false,
+        license: "MIT",
+        topics: ["react"],
+      },
+      "stale/oldest": {
+        description: "Oldest bookmarked repo",
+        primaryLanguage: "Go",
+        totalStars: 1450,
+        forks: 115,
+        openIssues: 24,
+        isArchived: true,
+        license: "MIT",
+        topics: ["cli"],
+        pushedAt: "2026-12-18T06:00:00.000Z",
+      },
+      "stale/middle": {
+        description: "Middle bookmarked repo",
+        primaryLanguage: "Rust",
+        totalStars: 5820,
+        forks: 260,
+        openIssues: 0,
+        isArchived: false,
+        license: "Apache-2.0",
+        topics: ["rust"],
+        pushedAt: "2026-12-18T08:30:00.000Z",
+      },
+      "stale/recent": {
+        description: "Should not be fetched due to quota=2",
+        primaryLanguage: "TypeScript",
+        totalStars: 9999,
+        forks: 350,
+        openIssues: 10,
+        isArchived: false,
+        license: "MIT",
+        topics: ["ts"],
+      },
+    };
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml() {
+        return html;
+      },
+      async fetchRepositoryMetadata(owner, name) {
+        const slug = `${owner}/${name}`;
+        metadataCalls.push(slug);
+        return metadataBySlug[slug] ?? null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
+        return null;
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      {
+        boards: [DAILY_ALL_BOARD],
+        maxBookmarkRefreshesPerCycle: 2,
+      },
+    );
+
+    expect(result.exceededFailureThreshold).toBe(false);
+    expect(result.refreshedBookmarkCount).toBe(2);
+    // On-board repo fetched once; stalest 2 off-board repos fetched; stale/recent skipped by quota
+    expect(metadataCalls).toEqual([
+      "vercel/next.js",
+      "stale/oldest",
+      "stale/middle",
+    ]);
+
+    // On-board repo retains its fresh activePlacements
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      totalStars: 130100,
+      activePlacements: [
+        { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 1 },
+      ],
+      activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
+    });
+
+    // Stalest off-board repos updated with fresh stats/health, cleared activePlacements, and untouched Trajectory & latestRankedAt
+    expect(await store.getRepository("stale/oldest")).toMatchObject({
+      totalStars: 1450,
+      forks: 115,
+      openIssues: 24,
+      isArchived: true,
+      pushedAt: "2026-12-18T06:00:00.000Z",
+      activePlacements: [],
+      activePlacementsCapturedAt: "2026-12-10T00:00:00.000Z",
+      latestRankedAt: "2026-12-10T00:00:00.000Z",
+      trajectory: [
+        { dateKey: "2026-12-10", bestRank: 2, totalStars: 1000 },
+      ],
+      updatedAt: "2026-12-18T12:00:00.000Z",
+    });
+
+    expect(await store.getRepository("stale/middle")).toMatchObject({
+      totalStars: 5820,
+      forks: 260,
+      openIssues: 0,
+      isArchived: false,
+      pushedAt: "2026-12-18T08:30:00.000Z",
+      activePlacements: [],
+      activePlacementsCapturedAt: "2026-12-14T00:00:00.000Z",
+      latestRankedAt: "2026-12-14T00:00:00.000Z",
+      trajectory: [
+        { dateKey: "2026-12-14", bestRank: 1, totalStars: 5000, isDailyRank: false },
+      ],
+      updatedAt: "2026-12-18T12:00:00.000Z",
+    });
+
+    // Third off-board repo stayed untouched because quota was 2
+    expect(await store.getRepository("stale/recent")).toMatchObject({
+      totalStars: 9000,
+      updatedAt: "2026-12-17T00:00:00.000Z",
+    });
+  });
+
+  test("tolerates individual GitHub failures during off-board Bookmark refresh, respects zero quota, and skips pass when Board sync exceeds failure threshold", async () => {
+    const store = createInMemoryRankingStore();
+
+    for (const [slug, updatedAt] of [
+      ["offboard/throws", "2026-12-10T00:00:00.000Z"],
+      ["offboard/deleted", "2026-12-11T00:00:00.000Z"],
+      ["offboard/healthy", "2026-12-12T00:00:00.000Z"],
+    ] as const) {
+      const [owner, name] = slug.split("/") as [string, string];
+      await store.upsertRepository({
+        slug,
+        owner,
+        name,
+        url: `https://github.com/${slug}`,
+        description: null,
+        primaryLanguage: "Python",
+        totalStars: 500,
+        forks: 20,
+        license: "MIT",
+        topics: [],
+        brief: null,
+        activePlacements: [
+          { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 10 },
+        ],
+        activePlacementsCapturedAt: updatedAt,
+        trajectory: [{ dateKey: "2026-12-10", bestRank: 10, totalStars: 500 }],
+        updatedAt,
+      });
+    }
+
+    store.seedBookmarkedSlugs([
+      "offboard/throws",
+      "offboard/deleted",
+      "offboard/healthy",
+    ]);
+
+    const boardHtml = buildTrendingHtml([
+      { owner: "active", name: "repo", stars: 2000, gain: 100 },
+    ]);
+
+    const github: GitHubDataSource = {
+      async fetchTrendingHtml() {
+        return boardHtml;
+      },
+      async fetchRepositoryMetadata(owner, name) {
+        const slug = `${owner}/${name}`;
+        if (slug === "offboard/throws") {
+          throw new Error("GitHub REST 503");
+        }
+        if (slug === "offboard/deleted") {
+          return null;
+        }
+        if (slug === "offboard/healthy") {
+          return {
+            description: null,
+            primaryLanguage: "Python",
+            totalStars: 777,
+            forks: 33,
+            openIssues: 5,
+            isArchived: false,
+            license: "MIT",
+            topics: [],
+            pushedAt: "2026-12-18T11:00:00.000Z",
+          };
+        }
+        return null;
+      },
+      async fetchRepositoryReadmeExcerpt() {
+        return null;
+      },
+    };
+
+    // Quota 0 disables off-board refresh completely
+    const zeroQuotaResult = await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T11:30:00.000Z"),
+      },
+      {
+        boards: [DAILY_ALL_BOARD],
+        maxBookmarkRefreshesPerCycle: 0,
+      },
+    );
+    expect(zeroQuotaResult.refreshedBookmarkCount).toBe(0);
+    expect((await store.getRepository("offboard/healthy"))?.totalStars).toBe(500);
+
+    // Outage (failed board exceeding threshold) skips off-board pass so placements are not falsely wiped
+    const outageResult = await runSyncCycle(
+      {
+        github: {
+          ...github,
+          async fetchTrendingHtml() {
+            throw new Error("GitHub Trending 500");
+          },
+        },
+        store,
+        clock: createFixedClock("2026-12-18T11:45:00.000Z"),
+      },
+      {
+        boards: [DAILY_ALL_BOARD],
+      },
+    );
+    expect(outageResult.exceededFailureThreshold).toBe(true);
+    expect(outageResult.refreshedBookmarkCount).toBe(0);
+    expect((await store.getRepository("offboard/healthy"))?.activePlacements).toHaveLength(1);
+
+    // Normal cycle tolerates thrown error + 404 null and still refreshes healthy off-board repo
+    const healthyResult = await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      {
+        boards: [DAILY_ALL_BOARD],
+      },
+    );
+
+    expect(healthyResult.exceededFailureThreshold).toBe(false);
+    expect(healthyResult.refreshedBookmarkCount).toBe(1);
+    expect(await store.getRepository("offboard/throws")).toMatchObject({
+      totalStars: 500,
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+    expect(await store.getRepository("offboard/deleted")).toMatchObject({
+      totalStars: 500,
+      updatedAt: "2026-12-11T00:00:00.000Z",
+    });
+    expect(await store.getRepository("offboard/healthy")).toMatchObject({
+      totalStars: 777,
+      forks: 33,
+      openIssues: 5,
+      isArchived: false,
+      pushedAt: "2026-12-18T11:00:00.000Z",
+      activePlacements: [],
+      trajectory: [{ dateKey: "2026-12-10", bestRank: 10, totalStars: 500 }],
+      updatedAt: "2026-12-18T12:00:00.000Z",
     });
   });
 });
