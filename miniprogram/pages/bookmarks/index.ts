@@ -1,6 +1,6 @@
 import {
   filterBookmarks,
-  formatBookmarkGrowthPct,
+  formatGrowthPercentage,
   repositoryDocId,
   sortBookmarksNewestFirst,
   summarizeBookmarkPortfolio,
@@ -78,11 +78,11 @@ function formatStarGainBadge(
   starsDelta: number,
   starsGrowthPct: number | null,
 ): string {
-  if (starsDelta <= 0) {
+  if (!Number.isFinite(starsDelta) || starsDelta <= 0) {
     return "";
   }
   const deltaLabel = `+${formatCompactNumber(starsDelta)}`;
-  const pctLabel = formatBookmarkGrowthPct(starsGrowthPct);
+  const pctLabel = formatGrowthPercentage(starsGrowthPct);
   return pctLabel
     ? `自收藏 ▲ ${deltaLabel} (${pctLabel})`
     : `自收藏 ▲ ${deltaLabel}`;

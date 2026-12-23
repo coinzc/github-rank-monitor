@@ -1,6 +1,7 @@
 import {
   NEWBORN_REPOSITORY_MAX_AGE_DAYS,
   computeRepositoryAgeDays,
+  formatGrowthPercentage,
   normalizeIsoTimestamp,
 } from "@github-rank-monitor/shared";
 
@@ -23,14 +24,7 @@ export function formatSurgeRatio(ratio: number): string {
   if (!Number.isFinite(ratio) || ratio <= 0) {
     return "+0%";
   }
-  const pct = ratio * 100;
-  if (pct < 0.1) {
-    return "<0.1%";
-  }
-  if (pct < 9.95) {
-    return `+${pct.toFixed(1)}%`;
-  }
-  return `+${Math.round(pct).toLocaleString("en-US")}%`;
+  return formatGrowthPercentage(ratio * 100) || "+0%";
 }
 
 function toUtc8Date(isoTimestamp: string | null | undefined): Date | null {

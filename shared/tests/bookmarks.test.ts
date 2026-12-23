@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   createBookmarkFromRepository,
   filterBookmarks,
-  formatBookmarkGrowthPct,
+  formatGrowthPercentage,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
   repositoryDocId,
@@ -283,6 +283,80 @@ describe("mergeBookmarksWithRepositories", () => {
       isCurrentlyRanked: false,
     });
   });
+
+  test("replaces baseline when re-bookmarked later and falls back to totalStars when initialStars is invalid", () => {
+    const earlierBookmark = makeBookmark({
+      slug: "astral-sh/uv",
+      owner: "astral-sh",
+      name: "uv",
+      totalStars: 2000,
+      initialStars: 2000,
+      bookmarkedAt: "2026-12-16T08:00:00.000Z",
+    });
+    const rebookmarked = createBookmarkFromRepository(
+      makeRepository({
+        slug: "astral-sh/uv",
+        owner: "astral-sh",
+        name: "uv",
+        totalStars: 5000,
+      }),
+      "2026-12-19T08:00:00.000Z",
+    );
+    const corruptedBaseline = makeBookmark({
+      slug: "owner/corrupted",
+      owner: "owner",
+      name: "corrupted",
+      totalStars: 1000,
+      initialStars: -50,
+      bookmarkedAt: "2026-12-18T08:00:00.000Z",
+    });
+
+    const repositories = new Map<string, Repository>([
+      [
+        repositoryDocId("astral-sh/uv"),
+        makeRepository({
+          slug: "astral-sh/uv",
+          owner: "astral-sh",
+          name: "uv",
+          totalStars: 5500,
+          latestRankedAt: "2026-12-20T12:00:00.000Z",
+        }),
+      ],
+      [
+        repositoryDocId("owner/corrupted"),
+        makeRepository({
+          slug: "owner/corrupted",
+          owner: "owner",
+          name: "corrupted",
+          totalStars: 1250,
+          latestRankedAt: "2026-12-20T12:00:00.000Z",
+        }),
+      ],
+    ]);
+
+    const merged = mergeBookmarksWithRepositories(
+      [earlierBookmark, rebookmarked, corruptedBaseline],
+      repositories,
+      "2026-12-20T12:00:00.000Z",
+    );
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0]).toMatchObject({
+      slug: "astral-sh/uv",
+      bookmarkedAt: "2026-12-19T08:00:00.000Z",
+      initialStars: 5000,
+      totalStars: 5500,
+      starsDeltaSinceBookmark: 500,
+      starsGrowthPct: 10,
+    });
+    expect(merged[1]).toMatchObject({
+      slug: "owner/corrupted",
+      initialStars: 1000,
+      totalStars: 1250,
+      starsDeltaSinceBookmark: 250,
+      starsGrowthPct: 25,
+    });
+  });
 });
 
 describe("filterBookmarks", () => {
@@ -344,21 +418,22 @@ describe("filterBookmarks", () => {
   });
 });
 
-describe("formatBookmarkGrowthPct", () => {
+describe("formatGrowthPercentage", () => {
   test("formats growth percentage edge cases cleanly without broken labels", () => {
-    expect(formatBookmarkGrowthPct(null)).toBe("");
-    expect(formatBookmarkGrowthPct(0)).toBe("");
-    expect(formatBookmarkGrowthPct(-12)).toBe("");
-    expect(formatBookmarkGrowthPct(Number.NaN)).toBe("");
-    expect(formatBookmarkGrowthPct(Number.POSITIVE_INFINITY)).toBe("");
-    expect(formatBookmarkGrowthPct(0.04)).toBe("<0.1%");
-    expect(formatBookmarkGrowthPct(0.099)).toBe("<0.1%");
-    expect(formatBookmarkGrowthPct(0.1)).toBe("+0.1%");
-    expect(formatBookmarkGrowthPct(3.44)).toBe("+3.4%");
-    expect(formatBookmarkGrowthPct(9.94)).toBe("+9.9%");
-    expect(formatBookmarkGrowthPct(9.95)).toBe("+10%");
-    expect(formatBookmarkGrowthPct(185)).toBe("+185%");
-    expect(formatBookmarkGrowthPct(1250.4)).toBe("+1,250%");
+    expect(formatGrowthPercentage(undefined)).toBe("");
+    expect(formatGrowthPercentage(null)).toBe("");
+    expect(formatGrowthPercentage(0)).toBe("");
+    expect(formatGrowthPercentage(-12)).toBe("");
+    expect(formatGrowthPercentage(Number.NaN)).toBe("");
+    expect(formatGrowthPercentage(Number.POSITIVE_INFINITY)).toBe("");
+    expect(formatGrowthPercentage(0.04)).toBe("<0.1%");
+    expect(formatGrowthPercentage(0.099)).toBe("<0.1%");
+    expect(formatGrowthPercentage(0.1)).toBe("+0.1%");
+    expect(formatGrowthPercentage(3.44)).toBe("+3.4%");
+    expect(formatGrowthPercentage(9.94)).toBe("+9.9%");
+    expect(formatGrowthPercentage(9.95)).toBe("+10%");
+    expect(formatGrowthPercentage(185)).toBe("+185%");
+    expect(formatGrowthPercentage(1250.4)).toBe("+1,250%");
   });
 });
 

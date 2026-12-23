@@ -26,7 +26,7 @@ export {
 export {
   createBookmarkFromRepository,
   filterBookmarks,
-  formatBookmarkGrowthPct,
+  formatGrowthPercentage,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
   sortBookmarksNewestFirst,
@@ -81,6 +81,7 @@ export {
   computeSurgeRatio,
   getBoardSortModeDefinition,
   isBoardSortMode,
+  isNonNegativeFiniteNumber,
   projectBoardRankEntries,
   resolveBoardFiltersForTarget,
   sortProjectedRankEntries,

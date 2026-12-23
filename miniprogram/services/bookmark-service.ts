@@ -2,6 +2,7 @@ import {
   COLLECTIONS,
   DAILY_ALL_BOARD,
   createBookmarkFromRepository,
+  isNonNegativeFiniteNumber,
   mergeBookmarksWithRepositories,
   repositoryDocId,
   sortBookmarksNewestFirst,
@@ -28,16 +29,10 @@ let hydrationSequence = 0;
 const pendingOverlays = new Map<string, Bookmark | null>();
 
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
-  const totalStars =
-    typeof doc.totalStars === "number" &&
-    Number.isFinite(doc.totalStars) &&
-    doc.totalStars >= 0
-      ? doc.totalStars
-      : 0;
-  const hasInitialStars =
-    typeof doc.initialStars === "number" &&
-    Number.isFinite(doc.initialStars) &&
-    doc.initialStars >= 0;
+  const totalStars = isNonNegativeFiniteNumber(doc.totalStars)
+    ? doc.totalStars
+    : 0;
+  const hasInitialStars = isNonNegativeFiniteNumber(doc.initialStars);
 
   return {
     slug: doc.slug,

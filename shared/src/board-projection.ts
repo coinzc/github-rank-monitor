@@ -57,8 +57,12 @@ export interface ProjectedRankEntry {
   readonly isRead: boolean;
 }
 
+export function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 export function normalizeNonNegativeMetric(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, value) : 0;
+  return isNonNegativeFiniteNumber(value) ? value : 0;
 }
 
 export function computeSurgeRatio(

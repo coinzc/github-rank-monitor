@@ -1,4 +1,7 @@
-import { normalizeNonNegativeMetric } from "./board-projection";
+import {
+  isNonNegativeFiniteNumber,
+  normalizeNonNegativeMetric,
+} from "./board-projection";
 import {
   repositoryDocId,
   type Repository,
@@ -36,11 +39,7 @@ export interface BookmarkPortfolioSummary {
 function resolveBookmarkInitialStars(
   bookmark: Pick<Bookmark, "initialStars" | "totalStars">,
 ): number {
-  if (
-    typeof bookmark.initialStars === "number" &&
-    Number.isFinite(bookmark.initialStars) &&
-    bookmark.initialStars >= 0
-  ) {
+  if (isNonNegativeFiniteNumber(bookmark.initialStars)) {
     return bookmark.initialStars;
   }
   return normalizeNonNegativeMetric(bookmark.totalStars);
@@ -168,23 +167,23 @@ export function filterBookmarks(
   });
 }
 
-export function formatBookmarkGrowthPct(
-  starsGrowthPct: number | null,
+export function formatGrowthPercentage(
+  growthPct: number | null | undefined,
 ): string {
   if (
-    starsGrowthPct === null ||
-    !Number.isFinite(starsGrowthPct) ||
-    starsGrowthPct <= 0
+    typeof growthPct !== "number" ||
+    !Number.isFinite(growthPct) ||
+    growthPct <= 0
   ) {
     return "";
   }
-  if (starsGrowthPct < 0.1) {
+  if (growthPct < 0.1) {
     return "<0.1%";
   }
-  if (starsGrowthPct < 9.95) {
-    return `+${starsGrowthPct.toFixed(1)}%`;
+  if (growthPct < 9.95) {
+    return `+${growthPct.toFixed(1)}%`;
   }
-  return `+${Math.round(starsGrowthPct).toLocaleString("en-US")}%`;
+  return `+${Math.round(growthPct).toLocaleString("en-US")}%`;
 }
 
 export function summarizeBookmarkPortfolio(

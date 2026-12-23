@@ -15,10 +15,6 @@
         wx:if="{{status === 'ready' && rankedCount > 0}}"
         class="num masthead-badge masthead-badge--gold"
       >● {{rankedCount}} 颗在榜</text>
-      <text
-        wx:elif="{{status === 'ready' && totalCount > 0}}"
-        class="num masthead-badge"
-      >{{totalCount}} 颗锁定</text>
     </view>
 
     <!-- 3-Cell Recessed Portfolio Telemetry Deck -->
@@ -69,7 +65,7 @@
           清空
         </view>
       </view>
-      <text class="num bookmark-count">{{totalCount}} 颗</text>
+      <text class="num bookmark-count" wx:if="{{keyword}}">{{bookmarks.length}}/{{totalCount}}</text>
     </view>
   </view>
 
