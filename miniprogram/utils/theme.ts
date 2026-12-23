@@ -74,6 +74,16 @@ export function initThemeListener(): AppTheme {
   return currentTheme;
 }
 
+export function syncThemeFromSystem(): AppTheme {
+  const nextTheme = readSystemTheme();
+  const previousTheme = currentTheme;
+  currentTheme = nextTheme;
+  if (previousTheme !== null && previousTheme !== nextTheme) {
+    notifyThemeListeners(nextTheme);
+  }
+  return nextTheme;
+}
+
 export function getCurrentTheme(): AppTheme {
   if (currentTheme === null) {
     currentTheme = readSystemTheme();

@@ -170,12 +170,12 @@
   background-color: var(--beacon-gold-soft);
 }
 
-.shelf-tile--try.shelf-tile--active .shelf-tile-label,
-.shelf-tile--try.shelf-tile--active .shelf-tile-active-tag {
+.shelf-tile--try.shelf-tile--active .shelf-tile-label {
   color: var(--beacon-gold);
 }
 
 .shelf-tile--try.shelf-tile--active .shelf-tile-active-tag {
+  color: var(--beacon-gold-strong);
   background-color: var(--beacon-gold-soft);
 }
 

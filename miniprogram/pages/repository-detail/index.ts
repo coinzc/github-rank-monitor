@@ -425,7 +425,7 @@ Page<DetailPageData, DetailPageCustom>({
       );
       if (this.data.isBookmarked && this.shelfMutationSequence === token) {
         this.setData(buildShelfViewState(previousShelf));
-        wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
+        wx.showToast({ title: "分组更新失败，请重试", icon: "none" });
       }
     } finally {
       if (this.shelfMutationSequence === token) {

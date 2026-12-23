@@ -128,11 +128,11 @@
 
 .shelf-filter-pill__count {
   padding: 0 10rpx;
-  height: 30rpx;
-  line-height: 30rpx;
+  height: 32rpx;
+  line-height: 32rpx;
   border-radius: 999rpx;
   background-color: rgba(255, 255, 255, 0.06);
-  font-size: 19rpx;
+  font-size: var(--fs-micro);
   font-weight: 700;
   color: var(--ink-muted);
 }

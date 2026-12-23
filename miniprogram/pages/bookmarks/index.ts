@@ -214,13 +214,13 @@ function resolveEmptyFilterCopy(
 ): Pick<BookmarksPageData, "emptyFilterDescription" | "emptyFilterActionLabel"> {
   if (hasShelfFilter && hasKeyword) {
     return {
-      emptyFilterDescription: "当前货架下没有匹配的收藏仓库",
+      emptyFilterDescription: "当前分组下没有匹配的收藏仓库",
       emptyFilterActionLabel: "清空筛选条件",
     };
   }
   if (hasShelfFilter) {
     return {
-      emptyFilterDescription: "该战术货架暂时为空",
+      emptyFilterDescription: "该跟进分组暂时为空",
       emptyFilterActionLabel: "查看全部收藏",
     };
   }
@@ -460,7 +460,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
           previousShelf,
         );
         this.applyFilter();
-        wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
+        wx.showToast({ title: "分组更新失败，请重试", icon: "none" });
       }
     } finally {
       this.updatingShelfDocIds.delete(docId);

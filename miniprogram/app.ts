@@ -2,7 +2,7 @@ import { CLOUDBASE_ENV_ID } from "./config";
 import { hydrateBookmarksSilently } from "./services/bookmark-service";
 import { hydratePreferencesSilently } from "./services/preferences-service";
 import { hydrateReadMarkersSilently } from "./services/read-marker-service";
-import { initThemeListener } from "./utils/theme";
+import { initThemeListener, syncThemeFromSystem } from "./utils/theme";
 
 App({
   onLaunch() {
@@ -21,5 +21,9 @@ App({
     hydratePreferencesSilently();
     hydrateBookmarksSilently();
     hydrateReadMarkersSilently();
+  },
+
+  onShow() {
+    syncThemeFromSystem();
   },
 });
