@@ -71,6 +71,7 @@ import {
 } from "../../utils/nav-metrics";
 import {
   clearMePinnedLanguageScopesFocus,
+  consumeBoardTabTarget,
   requestMePinnedLanguageScopesFocus,
 } from "../../utils/tab-focus";
 
@@ -590,6 +591,41 @@ Page<BoardPageData, BoardPageCustom>({
   onShow() {
     syncPageNavMetrics(this);
     this.syncLanguageOptions();
+
+    const pendingTarget = consumeBoardTabTarget();
+    if (pendingTarget) {
+      const scrollIntoView =
+        pendingTarget.languageScope !== "all"
+          ? `lang-${pendingTarget.languageScope}`
+          : "";
+      const needsSwitch =
+        pendingTarget.period !== this.data.activePeriod ||
+        pendingTarget.languageScope !== this.data.activeLanguageScope ||
+        Boolean(this.data.selectedDate);
+
+      if (needsSwitch) {
+        const periodDef = getPeriodDefinition(pendingTarget.period);
+        this.resetBoardContextForSwitch({
+          activePeriod: pendingTarget.period,
+          activePeriodLabel: periodDef.label,
+          gainUnitLabel: periodDef.gainUnitLabel,
+          archivePeriodNote: describeArchivePeriodNote(pendingTarget.period),
+          activeLanguageScope: pendingTarget.languageScope,
+          activeLanguageLabel: formatScopeHeadingLabel(
+            pendingTarget.languageScope,
+          ),
+          selectedDate: "",
+          languageScrollIntoView: scrollIntoView,
+        });
+        this.ensureReaderStoresSynced();
+        return;
+      }
+
+      if (scrollIntoView && scrollIntoView !== this.data.languageScrollIntoView) {
+        this.setData({ languageScrollIntoView: scrollIntoView });
+      }
+    }
+
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();
     }

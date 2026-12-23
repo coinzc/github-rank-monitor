@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   areActivePlacementsFresh,
+  formatActivePlacementLabel,
   getFreshActivePlacements,
+  resolveTrackedLanguageScope,
   sortActiveBoardPlacements,
   type ActiveBoardPlacement,
   type Repository,
@@ -122,5 +124,60 @@ describe("ActiveBoardPlacement sorting and freshness", () => {
     expect(getFreshActivePlacements(legacyRepository, watermark)).toEqual([]);
     expect(getFreshActivePlacements(null, watermark)).toEqual([]);
     expect(getFreshActivePlacements(freshRepository, null)).toEqual([]);
+  });
+
+  test("formats active board placements into concise Chinese labels with 2-digit rank padding", () => {
+    expect(
+      formatActivePlacementLabel({
+        boardKey: "daily:all",
+        period: "daily",
+        languageScope: "all",
+        rank: 3,
+      }),
+    ).toBe("日榜 #03");
+
+    expect(
+      formatActivePlacementLabel({
+        boardKey: "daily:python",
+        period: "daily",
+        languageScope: "python",
+        rank: 1,
+      }),
+    ).toBe("Python 日榜 #01");
+
+    expect(
+      formatActivePlacementLabel({
+        boardKey: "weekly:cpp",
+        period: "weekly",
+        languageScope: "cpp",
+        rank: 12,
+      }),
+    ).toBe("C++ 周榜 #12");
+
+    expect(
+      formatActivePlacementLabel({
+        boardKey: "monthly:jupyter-notebook",
+        period: "monthly",
+        languageScope: "jupyter-notebook",
+        rank: 4,
+      }),
+    ).toBe("Jupyter 月榜 #04");
+  });
+
+  test("resolves tracked Language Scope from primaryLanguage strings and ignores untracked or all values", () => {
+    expect(resolveTrackedLanguageScope("Python")).toBe("python");
+    expect(resolveTrackedLanguageScope("  typescript  ")).toBe("typescript");
+    expect(resolveTrackedLanguageScope("C++")).toBe("cpp");
+    expect(resolveTrackedLanguageScope("C#")).toBe("csharp");
+    expect(resolveTrackedLanguageScope("Jupyter Notebook")).toBe(
+      "jupyter-notebook",
+    );
+    expect(resolveTrackedLanguageScope("Jupyter")).toBe("jupyter-notebook");
+    expect(resolveTrackedLanguageScope("all")).toBeNull();
+    expect(resolveTrackedLanguageScope("全部")).toBeNull();
+    expect(resolveTrackedLanguageScope("Zig")).toBeNull();
+    expect(resolveTrackedLanguageScope("")).toBeNull();
+    expect(resolveTrackedLanguageScope(null)).toBeNull();
+    expect(resolveTrackedLanguageScope(undefined)).toBeNull();
   });
 });

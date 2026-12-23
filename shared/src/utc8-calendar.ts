@@ -65,6 +65,12 @@ export function shiftUtc8DateKey(dateKey: DateKey, deltaDays: number): DateKey {
   return formatUtcDateKey(new Date(midnight.getTime() + deltaDays * DAY_MS));
 }
 
+export function diffUtc8DateKeys(earlier: DateKey, later: DateKey): number {
+  const earlierMs = parseDateKeyToUtcMidnight(earlier).getTime();
+  const laterMs = parseDateKeyToUtcMidnight(later).getTime();
+  return Math.round((laterMs - earlierMs) / DAY_MS);
+}
+
 export function getPeriodBucketKey(period: Period, dateKey: DateKey): string {
   switch (period) {
     case "daily":

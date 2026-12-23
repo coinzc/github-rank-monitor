@@ -1,4 +1,8 @@
-import { shiftUtc8DateKey, type DateKey } from "./utc8-calendar";
+import {
+  diffUtc8DateKeys,
+  shiftUtc8DateKey,
+  type DateKey,
+} from "./utc8-calendar";
 
 export const TRAJECTORY_WINDOW_DAYS = 30;
 
@@ -17,6 +21,7 @@ export interface ProjectedTrajectoryPoint {
   readonly xRatio: number;
   readonly rankYRatio: number;
   readonly starsYRatio: number;
+  readonly gapDaysFromPrevious: number;
 }
 
 export interface TrajectoryChartSeries {
@@ -143,17 +148,35 @@ export function projectTrajectorySeries(
   const starSpan = maxStars - minStars;
   const rankSpan = worstRank - bestRank;
   const count = ordered.length;
+  const firstDateKey = ordered[0]!.dateKey;
+  const lastDateKey = ordered[count - 1]!.dateKey;
+  const totalDaySpan =
+    count > 1 ? diffUtc8DateKeys(firstDateKey, lastDateKey) : 0;
 
-  const points: ProjectedTrajectoryPoint[] = ordered.map((point, index) => ({
-    dateKey: point.dateKey,
-    dateLabel: point.dateKey.slice(5),
-    bestRank: point.bestRank,
-    totalStars: point.totalStars,
-    xRatio: count === 1 ? 0.5 : index / (count - 1),
-    rankYRatio: rankSpan === 0 ? 0.5 : (point.bestRank - bestRank) / rankSpan,
-    starsYRatio:
-      starSpan === 0 ? 0.5 : (maxStars - point.totalStars) / starSpan,
-  }));
+  const points: ProjectedTrajectoryPoint[] = ordered.map((point, index) => {
+    const gapDaysFromPrevious =
+      index === 0
+        ? 0
+        : Math.max(0, diffUtc8DateKeys(ordered[index - 1]!.dateKey, point.dateKey));
+    const xRatio =
+      count === 1
+        ? 0.5
+        : totalDaySpan > 0
+          ? diffUtc8DateKeys(firstDateKey, point.dateKey) / totalDaySpan
+          : index / (count - 1);
+
+    return {
+      dateKey: point.dateKey,
+      dateLabel: point.dateKey.slice(5),
+      bestRank: point.bestRank,
+      totalStars: point.totalStars,
+      xRatio,
+      rankYRatio: rankSpan === 0 ? 0.5 : (point.bestRank - bestRank) / rankSpan,
+      starsYRatio:
+        starSpan === 0 ? 0.5 : (maxStars - point.totalStars) / starSpan,
+      gapDaysFromPrevious,
+    };
+  });
 
   return {
     points,
@@ -162,4 +185,30 @@ export function projectTrajectorySeries(
     bestRank,
     worstRank,
   };
+}
+
+export function findNearestTrajectoryPointIndex(
+  points: readonly Pick<ProjectedTrajectoryPoint, "xRatio">[],
+  targetXRatio: number,
+): number {
+  if (points.length === 0) {
+    return -1;
+  }
+  if (points.length === 1 || !Number.isFinite(targetXRatio)) {
+    return 0;
+  }
+
+  const clamped = Math.min(1, Math.max(0, targetXRatio));
+  let nearestIndex = 0;
+  let nearestDistance = Math.abs(points[0]!.xRatio - clamped);
+
+  for (let index = 1; index < points.length; index += 1) {
+    const distance = Math.abs(points[index]!.xRatio - clamped);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = index;
+    }
+  }
+
+  return nearestIndex;
 }

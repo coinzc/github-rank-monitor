@@ -1,29 +1,83 @@
-import type {
-  ProjectedTrajectoryPoint,
-  TrajectoryChartSeries,
+import {
+  findNearestTrajectoryPointIndex,
+  type ProjectedTrajectoryPoint,
+  type TrajectoryChartSeries,
 } from "@github-rank-monitor/shared";
 import { formatCompactNumber, formatGainCount } from "./format";
+import type { AppTheme } from "./theme";
 
 export type TrajectoryChartMetric = "stars" | "rank";
 
-const CHART_THEME = {
-  gridColor: "rgba(155, 190, 245, 0.16)",
-  labelColor: "#768BAD",
-  labelHighlightColor: "#FFC145",
-  haloColor: "#0C1322",
-  starMarkerColor: "#FFC145",
-  starGlowColor: "rgba(255, 193, 69, 0.32)",
-  cobaltStartColor: "#3B8BFF",
-  cobaltEndColor: "#6CC7FF",
-  starsFillTop: "rgba(255, 193, 69, 0.26)",
-  starsFillBottom: "rgba(59, 139, 255, 0.0)",
-  rankFillTop: "rgba(59, 139, 255, 0.22)",
-  rankFillBottom: "rgba(59, 139, 255, 0.0)",
-  axisFont:
-    '600 11px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif',
-  calloutFont:
-    '700 12px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif',
+export interface DrawTrajectoryChartOptions {
+  readonly theme?: AppTheme;
+  readonly activeIndex?: number | null;
+}
+
+const CANVAS_PADDING = {
+  left: 52,
+  right: 22,
+  top: 24,
+  bottom: 28,
 } as const;
+
+const MIN_MID_LABEL_GAP_PX = 44;
+
+interface ChartPalette {
+  readonly gridColor: string;
+  readonly labelColor: string;
+  readonly haloColor: string;
+  readonly starMarkerColor: string;
+  readonly starGlowColor: string;
+  readonly cobaltStartColor: string;
+  readonly cobaltEndColor: string;
+  readonly rankGlowColor: string;
+  readonly starsFillTop: string;
+  readonly starsFillBottom: string;
+  readonly rankFillTop: string;
+  readonly rankFillBottom: string;
+  readonly gapStrokeColor: string;
+  readonly crosshairColor: string;
+}
+
+const CHART_PALETTES: Readonly<Record<AppTheme, ChartPalette>> = {
+  dark: {
+    gridColor: "rgba(155, 190, 245, 0.16)",
+    labelColor: "#95AACB",
+    haloColor: "#0C1322",
+    starMarkerColor: "#FFC145",
+    starGlowColor: "rgba(255, 193, 69, 0.34)",
+    cobaltStartColor: "#3B8BFF",
+    cobaltEndColor: "#6CC7FF",
+    rankGlowColor: "rgba(108, 199, 255, 0.28)",
+    starsFillTop: "rgba(255, 193, 69, 0.26)",
+    starsFillBottom: "rgba(59, 139, 255, 0.0)",
+    rankFillTop: "rgba(59, 139, 255, 0.22)",
+    rankFillBottom: "rgba(59, 139, 255, 0.0)",
+    gapStrokeColor: "rgba(149, 170, 203, 0.56)",
+    crosshairColor: "rgba(242, 246, 255, 0.42)",
+  },
+  light: {
+    gridColor: "rgba(15, 23, 42, 0.1)",
+    labelColor: "#4D5E78",
+    haloColor: "#FFFFFF",
+    starMarkerColor: "#B46900",
+    starGlowColor: "rgba(180, 105, 0, 0.2)",
+    cobaltStartColor: "#1D5BD6",
+    cobaltEndColor: "#1856C9",
+    rankGlowColor: "rgba(29, 91, 214, 0.2)",
+    starsFillTop: "rgba(217, 119, 6, 0.2)",
+    starsFillBottom: "rgba(217, 119, 6, 0.0)",
+    rankFillTop: "rgba(29, 91, 214, 0.18)",
+    rankFillBottom: "rgba(29, 91, 214, 0.0)",
+    gapStrokeColor: "rgba(77, 94, 120, 0.48)",
+    crosshairColor: "rgba(15, 23, 42, 0.28)",
+  },
+};
+
+const AXIS_FONT =
+  '600 11px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif';
+const CALLOUT_FONT =
+  '700 12px "DIN Alternate", "Bahnschrift", "Segoe UI", "Roboto", sans-serif';
 
 interface MetricDescriptor {
   readonly lineStartColor: string;
@@ -32,44 +86,51 @@ interface MetricDescriptor {
   readonly fillBottom: string;
   readonly pointColor: string;
   readonly terminalColor: string;
+  readonly glowColor: string;
   isFlat(series: TrajectoryChartSeries): boolean;
   axisLabels(series: TrajectoryChartSeries): { top: string; bottom: string };
   yRatio(point: ProjectedTrajectoryPoint): number;
   pointLabel(point: ProjectedTrajectoryPoint): string;
 }
 
-const METRIC_DESCRIPTORS: Readonly<
-  Record<TrajectoryChartMetric, MetricDescriptor>
-> = {
-  stars: {
-    lineStartColor: CHART_THEME.cobaltStartColor,
-    lineEndColor: CHART_THEME.starMarkerColor,
-    fillTop: CHART_THEME.starsFillTop,
-    fillBottom: CHART_THEME.starsFillBottom,
-    pointColor: CHART_THEME.cobaltStartColor,
-    terminalColor: CHART_THEME.starMarkerColor,
-    isFlat: (series) => series.maxStars === series.minStars,
-    axisLabels(series) {
-      const compactTop = formatCompactNumber(series.maxStars);
-      const compactBottom = formatCompactNumber(series.minStars);
-      if (series.maxStars !== series.minStars && compactTop === compactBottom) {
-        return {
-          top: formatGainCount(series.maxStars),
-          bottom: formatGainCount(series.minStars),
-        };
-      }
-      return { top: compactTop, bottom: compactBottom };
-    },
-    yRatio: (point) => point.starsYRatio,
-    pointLabel: (point) => formatCompactNumber(point.totalStars),
-  },
-  rank: {
-    lineStartColor: CHART_THEME.cobaltStartColor,
-    lineEndColor: CHART_THEME.cobaltEndColor,
-    fillTop: CHART_THEME.rankFillTop,
-    fillBottom: CHART_THEME.rankFillBottom,
-    pointColor: CHART_THEME.cobaltStartColor,
-    terminalColor: CHART_THEME.cobaltEndColor,
+function getMetricDescriptor(
+  metric: TrajectoryChartMetric,
+  palette: ChartPalette,
+): MetricDescriptor {
+  if (metric === "stars") {
+    return {
+      lineStartColor: palette.cobaltStartColor,
+      lineEndColor: palette.starMarkerColor,
+      fillTop: palette.starsFillTop,
+      fillBottom: palette.starsFillBottom,
+      pointColor: palette.cobaltStartColor,
+      terminalColor: palette.starMarkerColor,
+      glowColor: palette.starGlowColor,
+      isFlat: (series) => series.maxStars === series.minStars,
+      axisLabels(series) {
+        const compactTop = formatCompactNumber(series.maxStars);
+        const compactBottom = formatCompactNumber(series.minStars);
+        if (series.maxStars !== series.minStars && compactTop === compactBottom) {
+          return {
+            top: formatGainCount(series.maxStars),
+            bottom: formatGainCount(series.minStars),
+          };
+        }
+        return { top: compactTop, bottom: compactBottom };
+      },
+      yRatio: (point) => point.starsYRatio,
+      pointLabel: (point) => formatCompactNumber(point.totalStars),
+    };
+  }
+
+  return {
+    lineStartColor: palette.cobaltStartColor,
+    lineEndColor: palette.cobaltEndColor,
+    fillTop: palette.rankFillTop,
+    fillBottom: palette.rankFillBottom,
+    pointColor: palette.cobaltStartColor,
+    terminalColor: palette.cobaltEndColor,
+    glowColor: palette.rankGlowColor,
     isFlat: (series) => series.bestRank === series.worstRank,
     axisLabels: (series) => ({
       top: `#${series.bestRank}`,
@@ -77,8 +138,8 @@ const METRIC_DESCRIPTORS: Readonly<
     }),
     yRatio: (point) => point.rankYRatio,
     pointLabel: (point) => `#${point.bestRank}`,
-  },
-};
+  };
+}
 
 interface CanvasGradient2D {
   addColorStop(offset: number, color: string): void;
@@ -130,6 +191,30 @@ export interface Canvas2DNode {
   getContext(type: "2d"): Canvas2DContext;
 }
 
+interface PlotCoord {
+  readonly x: number;
+  readonly y: number;
+  readonly dateLabel: string;
+  readonly valueLabel: string;
+  readonly gapDaysFromPrevious: number;
+}
+
+export function resolveTrajectoryTouchPointIndex(
+  series: TrajectoryChartSeries,
+  touchX: number,
+  width: number,
+): number {
+  if (series.points.length === 0 || !Number.isFinite(width) || width <= 0) {
+    return -1;
+  }
+  const plotWidth = Math.max(
+    width - CANVAS_PADDING.left - CANVAS_PADDING.right,
+    1,
+  );
+  const ratio = (touchX - CANVAS_PADDING.left) / plotWidth;
+  return findNearestTrajectoryPointIndex(series.points, ratio);
+}
+
 function traceFourPointStarPath(
   ctx: Canvas2DContext,
   cx: number,
@@ -152,6 +237,24 @@ function traceFourPointStarPath(
   ctx.closePath();
 }
 
+function splitIntoContiguousRuns(coords: readonly PlotCoord[]): PlotCoord[][] {
+  const runs: PlotCoord[][] = [];
+  let currentRun: PlotCoord[] = [];
+
+  for (const coord of coords) {
+    if (currentRun.length > 0 && coord.gapDaysFromPrevious > 1) {
+      runs.push(currentRun);
+      currentRun = [coord];
+    } else {
+      currentRun.push(coord);
+    }
+  }
+  if (currentRun.length > 0) {
+    runs.push(currentRun);
+  }
+  return runs;
+}
+
 export function drawTrajectoryChart(
   canvas: Canvas2DNode,
   width: number,
@@ -159,6 +262,7 @@ export function drawTrajectoryChart(
   dpr: number,
   series: TrajectoryChartSeries,
   metric: TrajectoryChartMetric,
+  options: DrawTrajectoryChartOptions = {},
 ): void {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -171,17 +275,18 @@ export function drawTrajectoryChart(
     return;
   }
 
-  const descriptor = METRIC_DESCRIPTORS[metric];
-  const paddingLeft = 52;
-  const paddingRight = 22;
-  const paddingTop = 24;
-  const paddingBottom = 28;
+  const theme: AppTheme = options.theme === "light" ? "light" : "dark";
+  const palette = CHART_PALETTES[theme];
+  const descriptor = getMetricDescriptor(metric, palette);
+
+  const { left: paddingLeft, right: paddingRight, top: paddingTop, bottom: paddingBottom } =
+    CANVAS_PADDING;
   const plotWidth = Math.max(width - paddingLeft - paddingRight, 1);
   const plotHeight = Math.max(height - paddingTop - paddingBottom, 1);
   const plotBottom = paddingTop + plotHeight;
 
-  // Deep Astral dashed latitude reference lines
-  ctx.strokeStyle = CHART_THEME.gridColor;
+  // Dashed horizontal reference lines
+  ctx.strokeStyle = palette.gridColor;
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
   for (const ratio of [0, 0.5, 1]) {
@@ -194,8 +299,8 @@ export function drawTrajectoryChart(
   ctx.setLineDash([]);
 
   // Y-axis tabular labels
-  ctx.fillStyle = CHART_THEME.labelColor;
-  ctx.font = CHART_THEME.axisFont;
+  ctx.fillStyle = palette.labelColor;
+  ctx.font = AXIS_FONT;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
 
@@ -207,14 +312,15 @@ export function drawTrajectoryChart(
     ctx.fillText(labels.bottom, paddingLeft - 8, plotBottom);
   }
 
-  const coords = series.points.map((point) => ({
+  const coords: PlotCoord[] = series.points.map((point) => ({
     x: paddingLeft + point.xRatio * plotWidth,
     y: paddingTop + descriptor.yRatio(point) * plotHeight,
     dateLabel: point.dateLabel,
     valueLabel: descriptor.pointLabel(point),
+    gapDaysFromPrevious: point.gapDaysFromPrevious,
   }));
 
-  // Luminous under-glow area fill
+  // Draw contiguous runs (area fill + solid stroke) and dashed unshaded gap connectors
   if (coords.length > 1) {
     const first = coords[0]!;
     const last = coords[coords.length - 1]!;
@@ -222,17 +328,6 @@ export function drawTrajectoryChart(
     areaGradient.addColorStop(0, descriptor.fillTop);
     areaGradient.addColorStop(1, descriptor.fillBottom);
 
-    ctx.fillStyle = areaGradient;
-    ctx.beginPath();
-    ctx.moveTo(first.x, plotBottom);
-    for (const coord of coords) {
-      ctx.lineTo(coord.x, coord.y);
-    }
-    ctx.lineTo(last.x, plotBottom);
-    ctx.closePath();
-    ctx.fill();
-
-    // Cobalt-to-Gold orbital trajectory stroke
     const strokeGradient = ctx.createLinearGradient(
       first.x,
       first.y,
@@ -242,43 +337,121 @@ export function drawTrajectoryChart(
     strokeGradient.addColorStop(0, descriptor.lineStartColor);
     strokeGradient.addColorStop(1, descriptor.lineEndColor);
 
-    ctx.strokeStyle = strokeGradient;
-    ctx.lineWidth = 2.6;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    coords.forEach((coord, index) => {
-      if (index === 0) {
-        ctx.moveTo(coord.x, coord.y);
-      } else {
+    const runs = splitIntoContiguousRuns(coords);
+    for (const run of runs) {
+      if (run.length < 2) {
+        continue;
+      }
+      const runFirst = run[0]!;
+      const runLast = run[run.length - 1]!;
+
+      ctx.fillStyle = areaGradient;
+      ctx.beginPath();
+      ctx.moveTo(runFirst.x, plotBottom);
+      for (const coord of run) {
         ctx.lineTo(coord.x, coord.y);
       }
-    });
-    ctx.stroke();
-  }
-
-  // Intermediate orbital nodes + terminal glowing four-point star
-  const lastIndex = coords.length - 1;
-  coords.forEach((coord, index) => {
-    if (index === lastIndex) {
-      // Soft outer astral halo
-      ctx.fillStyle =
-        metric === "stars"
-          ? CHART_THEME.starGlowColor
-          : "rgba(124, 196, 255, 0.25)";
-      ctx.beginPath();
-      ctx.arc(coord.x, coord.y, 12.5, 0, Math.PI * 2);
+      ctx.lineTo(runLast.x, plotBottom);
+      ctx.closePath();
       ctx.fill();
 
-      traceFourPointStarPath(ctx, coord.x, coord.y, 8.5);
-      ctx.strokeStyle = CHART_THEME.haloColor;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = strokeGradient;
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      run.forEach((coord, idx) => {
+        if (idx === 0) {
+          ctx.moveTo(coord.x, coord.y);
+        } else {
+          ctx.lineTo(coord.x, coord.y);
+        }
+      });
+      ctx.stroke();
+    }
+
+    // Unranked gaps (gapDaysFromPrevious > 1): dashed unshaded line segments
+    ctx.strokeStyle = palette.gapStrokeColor;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "butt";
+    ctx.setLineDash([5, 4]);
+    for (let index = 1; index < coords.length; index += 1) {
+      const current = coords[index]!;
+      if (current.gapDaysFromPrevious <= 1) {
+        continue;
+      }
+      const previous = coords[index - 1]!;
+      ctx.beginPath();
+      ctx.moveTo(previous.x, previous.y);
+      ctx.lineTo(current.x, current.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  // Optional vertical touch-scrubbing crosshair behind active node
+  const activeIndex =
+    typeof options.activeIndex === "number" &&
+    options.activeIndex >= 0 &&
+    options.activeIndex < coords.length
+      ? options.activeIndex
+      : null;
+
+  if (activeIndex !== null) {
+    const activeCoord = coords[activeIndex]!;
+    ctx.strokeStyle = palette.crosshairColor;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(activeCoord.x, paddingTop);
+    ctx.lineTo(activeCoord.x, plotBottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Nodes + terminal four-point star + active highlighted ring
+  const lastIndex = coords.length - 1;
+  coords.forEach((coord, index) => {
+    if (index === activeIndex) {
+      ctx.fillStyle = descriptor.glowColor;
+      ctx.beginPath();
+      ctx.arc(coord.x, coord.y, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = palette.haloColor;
+      ctx.beginPath();
+      ctx.arc(coord.x, coord.y, 7.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = descriptor.terminalColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(coord.x, coord.y, 6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = descriptor.terminalColor;
+      ctx.beginPath();
+      ctx.arc(coord.x, coord.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (index === lastIndex) {
+      ctx.fillStyle = descriptor.glowColor;
+      ctx.beginPath();
+      ctx.arc(coord.x, coord.y, 11.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      traceFourPointStarPath(ctx, coord.x, coord.y, 8);
+      ctx.strokeStyle = palette.haloColor;
+      ctx.lineWidth = 2;
       ctx.lineJoin = "round";
       ctx.stroke();
       ctx.fillStyle = descriptor.terminalColor;
       ctx.fill();
     } else {
-      ctx.fillStyle = CHART_THEME.haloColor;
+      ctx.fillStyle = palette.haloColor;
       ctx.beginPath();
       ctx.arc(coord.x, coord.y, 4.4, 0, Math.PI * 2);
       ctx.fill();
@@ -292,27 +465,40 @@ export function drawTrajectoryChart(
 
   if (coords.length === 1 && coords[0]) {
     ctx.fillStyle = descriptor.terminalColor;
-    ctx.font = CHART_THEME.calloutFont;
+    ctx.font = CALLOUT_FONT;
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.fillText(coords[0].valueLabel, coords[0].x, coords[0].y - 14);
   }
 
-  // X-axis date labels (highlight latest point in Astral Gold/Cyan)
-  ctx.font = CHART_THEME.axisFont;
+  // X-axis date labels (prevent collisions on uneven calendar spans)
+  ctx.font = AXIS_FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  const labelIndices = new Set<number>([0, coords.length - 1]);
+
+  const labelIndices = new Set<number>([0, lastIndex]);
   if (coords.length >= 3) {
-    labelIndices.add(Math.floor((coords.length - 1) / 2));
+    const midIndex = findNearestTrajectoryPointIndex(series.points, 0.5);
+    if (midIndex > 0 && midIndex < lastIndex) {
+      const firstCoord = coords[0]!;
+      const midCoord = coords[midIndex]!;
+      const lastCoord = coords[lastIndex]!;
+      if (
+        midCoord.x - firstCoord.x >= MIN_MID_LABEL_GAP_PX &&
+        lastCoord.x - midCoord.x >= MIN_MID_LABEL_GAP_PX
+      ) {
+        labelIndices.add(midIndex);
+      }
+    }
   }
+
   for (const idx of labelIndices) {
     const coord = coords[idx];
     if (coord) {
       ctx.fillStyle =
-        idx === lastIndex
+        idx === (activeIndex ?? lastIndex)
           ? descriptor.terminalColor
-          : CHART_THEME.labelColor;
+          : palette.labelColor;
       ctx.fillText(coord.dateLabel, coord.x, plotBottom + 9);
     }
   }

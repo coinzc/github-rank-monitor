@@ -1,4 +1,11 @@
-import type { BoardKey, LanguageScope, Period, Repository } from "./index";
+import {
+  getLanguageScopeDefinition,
+  getPeriodDefinition,
+  type BoardKey,
+  type LanguageScope,
+  type Period,
+  type Repository,
+} from "./index";
 import { isTimestampAtOrAfterWatermark } from "./repository-lifecycle";
 
 export interface ActiveBoardPlacement {
@@ -73,4 +80,18 @@ export function getFreshActivePlacements(
     return [];
   }
   return sortActiveBoardPlacements(repository.activePlacements);
+}
+
+export function formatActivePlacementLabel(
+  placement: Pick<ActiveBoardPlacement, "period" | "languageScope" | "rank">,
+): string {
+  const periodLabel = getPeriodDefinition(placement.period).label;
+  const rankLabel = `#${String(placement.rank).padStart(2, "0")}`;
+  if (placement.languageScope === "all") {
+    return `${periodLabel} ${rankLabel}`;
+  }
+  const languageLabel = getLanguageScopeDefinition(
+    placement.languageScope,
+  ).label;
+  return `${languageLabel} ${periodLabel} ${rankLabel}`;
 }

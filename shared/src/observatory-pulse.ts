@@ -4,8 +4,8 @@ import {
   normalizeNonNegativeMetric,
 } from "./board-projection";
 import {
-  LANGUAGE_SCOPE_DEFINITIONS,
   getLanguageScopeDefinition,
+  resolveTrackedLanguageScope,
   type LanguageScope,
   type RankEntry,
   type RepositorySlug,
@@ -69,39 +69,6 @@ interface ShareBucket {
 
 interface NamedLanguageBucket extends ShareBucket {
   bestRank: number;
-}
-
-let trackedLanguageScopeLookup: ReadonlyMap<string, LanguageScope> | null =
-  null;
-
-function getTrackedLanguageScopeLookup(): ReadonlyMap<string, LanguageScope> {
-  if (trackedLanguageScopeLookup !== null) {
-    return trackedLanguageScopeLookup;
-  }
-  const map = new Map<string, LanguageScope>();
-  for (const definition of LANGUAGE_SCOPE_DEFINITIONS) {
-    if (definition.scope === "all") {
-      continue;
-    }
-    map.set(definition.scope.toLowerCase(), definition.scope);
-    map.set(definition.label.toLowerCase(), definition.scope);
-  }
-  map.set("jupyter notebook", "jupyter-notebook");
-  trackedLanguageScopeLookup = map;
-  return map;
-}
-
-function resolveTrackedLanguageScope(
-  primaryLanguage: string | null | undefined,
-): LanguageScope | null {
-  if (typeof primaryLanguage !== "string") {
-    return null;
-  }
-  const normalized = primaryLanguage.trim().toLowerCase();
-  if (!normalized) {
-    return null;
-  }
-  return getTrackedLanguageScopeLookup().get(normalized) ?? null;
 }
 
 function allocateSharePercentages(

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  findNearestTrajectoryPointIndex,
   projectTrajectorySeries,
   upsertTrajectoryPoint,
   type TrajectoryPoint,
@@ -78,7 +79,7 @@ describe("projectTrajectorySeries", () => {
     expect(series.points).toHaveLength(1);
     expect(series.points[0]?.dateKey).toBe("2026-12-19");
   });
-  test("omits unranked dates without synthetic interpolation and projects sparse points cleanly", () => {
+  test("projects calendar-proportional xRatio and gapDaysFromPrevious across sparse UTC+8 dates without synthetic interpolation", () => {
     const trajectory: TrajectoryPoint[] = [
       { dateKey: "2026-11-10", bestRank: 15, totalStars: 5000 }, // older than 30 days -> excluded
       { dateKey: "2026-12-15", bestRank: 4, totalStars: 15000 },
@@ -101,15 +102,17 @@ describe("projectTrajectorySeries", () => {
         xRatio: 0,
         rankYRatio: 1,
         starsYRatio: 1,
+        gapDaysFromPrevious: 0,
       },
       {
         dateKey: "2026-12-15",
         dateLabel: "12-15",
         bestRank: 4,
         totalStars: 15000,
-        xRatio: 0.5,
+        xRatio: 14 / 17,
         rankYRatio: (4 - 1) / (10 - 1),
         starsYRatio: 0.5,
+        gapDaysFromPrevious: 14,
       },
       {
         dateKey: "2026-12-18",
@@ -119,7 +122,29 @@ describe("projectTrajectorySeries", () => {
         xRatio: 1,
         rankYRatio: 0,
         starsYRatio: 0,
+        gapDaysFromPrevious: 3,
       },
+    ]);
+  });
+
+  test("distinguishes contiguous consecutive UTC+8 days (gapDaysFromPrevious === 1) from multi-day unranked gaps (> 1) across month boundaries", () => {
+    const trajectory: TrajectoryPoint[] = [
+      { dateKey: "2026-11-30", bestRank: 8, totalStars: 1000 },
+      { dateKey: "2026-12-01", bestRank: 6, totalStars: 1200 },
+      { dateKey: "2026-12-02", bestRank: 5, totalStars: 1400 },
+      { dateKey: "2026-12-06", bestRank: 2, totalStars: 2000 },
+    ];
+
+    const series = projectTrajectorySeries(trajectory, "2026-12-06");
+
+    expect(series.points.map((point) => point.gapDaysFromPrevious)).toEqual([
+      0, 1, 1, 4,
+    ]);
+    expect(series.points.map((point) => point.xRatio)).toEqual([
+      0,
+      1 / 6,
+      2 / 6,
+      1,
     ]);
   });
 
@@ -147,6 +172,7 @@ describe("projectTrajectorySeries", () => {
           xRatio: 0.5,
           rankYRatio: 0.5,
           starsYRatio: 0.5,
+          gapDaysFromPrevious: 0,
         },
       ],
       minStars: 8400,
@@ -154,5 +180,37 @@ describe("projectTrajectorySeries", () => {
       bestRank: 3,
       worstRank: 3,
     });
+  });
+});
+
+describe("findNearestTrajectoryPointIndex", () => {
+  test("returns -1 for empty series and 0 for single-point series", () => {
+    expect(findNearestTrajectoryPointIndex([], 0.5)).toBe(-1);
+
+    const single = projectTrajectorySeries(
+      [{ dateKey: "2026-12-18", bestRank: 3, totalStars: 8400 }],
+      "2026-12-18",
+    );
+    expect(findNearestTrajectoryPointIndex(single.points, 0)).toBe(0);
+    expect(findNearestTrajectoryPointIndex(single.points, 1)).toBe(0);
+  });
+
+  test("snaps touch xRatio to the nearest recorded point across uneven calendar gaps", () => {
+    // Points at xRatio: 0 (Dec 01), 14/17 ~= 0.8235 (Dec 15), 1 (Dec 18)
+    const series = projectTrajectorySeries(
+      [
+        { dateKey: "2026-12-01", bestRank: 10, totalStars: 10000 },
+        { dateKey: "2026-12-15", bestRank: 4, totalStars: 15000 },
+        { dateKey: "2026-12-18", bestRank: 1, totalStars: 20000 },
+      ],
+      "2026-12-18",
+    );
+
+    expect(findNearestTrajectoryPointIndex(series.points, -0.2)).toBe(0);
+    expect(findNearestTrajectoryPointIndex(series.points, 0.35)).toBe(0);
+    expect(findNearestTrajectoryPointIndex(series.points, 0.5)).toBe(1);
+    expect(findNearestTrajectoryPointIndex(series.points, 0.85)).toBe(1);
+    expect(findNearestTrajectoryPointIndex(series.points, 0.95)).toBe(2);
+    expect(findNearestTrajectoryPointIndex(series.points, 1.4)).toBe(2);
   });
 });

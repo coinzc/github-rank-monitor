@@ -1,4 +1,5 @@
 export {
+  diffUtc8DateKeys,
   getBaselineDateRange,
   getPeriodBucketKey,
   isValidDateKey,
@@ -17,6 +18,7 @@ export {
 
 export {
   TRAJECTORY_WINDOW_DAYS,
+  findNearestTrajectoryPointIndex,
   projectTrajectorySeries,
   upsertTrajectoryPoint,
   type ProjectedTrajectoryPoint,
@@ -138,6 +140,7 @@ export {
 
 export {
   areActivePlacementsFresh,
+  formatActivePlacementLabel,
   getFreshActivePlacements,
   sortActiveBoardPlacements,
   type ActiveBoardPlacement,
@@ -341,6 +344,39 @@ export function getLanguageScopeDefinition(
 
 export function isLanguageScope(value: unknown): value is LanguageScope {
   return typeof value === "string" && Object.hasOwn(LANGUAGE_SCOPE_MAP, value);
+}
+
+let trackedLanguageScopeLookup: ReadonlyMap<string, LanguageScope> | null =
+  null;
+
+function getTrackedLanguageScopeLookup(): ReadonlyMap<string, LanguageScope> {
+  if (trackedLanguageScopeLookup !== null) {
+    return trackedLanguageScopeLookup;
+  }
+  const map = new Map<string, LanguageScope>();
+  for (const definition of LANGUAGE_SCOPE_DEFINITIONS) {
+    if (definition.scope === "all") {
+      continue;
+    }
+    map.set(definition.scope.toLowerCase(), definition.scope);
+    map.set(definition.label.toLowerCase(), definition.scope);
+  }
+  map.set("jupyter notebook", "jupyter-notebook");
+  trackedLanguageScopeLookup = map;
+  return map;
+}
+
+export function resolveTrackedLanguageScope(
+  primaryLanguage: string | null | undefined,
+): LanguageScope | null {
+  if (typeof primaryLanguage !== "string") {
+    return null;
+  }
+  const normalized = primaryLanguage.trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  return getTrackedLanguageScopeLookup().get(normalized) ?? null;
 }
 
 export function makeBoardKey(board: Board): BoardKey {
