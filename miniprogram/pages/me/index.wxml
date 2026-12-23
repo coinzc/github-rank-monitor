@@ -21,7 +21,7 @@
 
   <view class="me-body">
     <!-- Section 1: Pinned Language Channels -->
-    <view class="astral-card section-panel">
+    <view id="pinned-languages-section" class="astral-card section-panel">
       <view class="section-header">
         <view>
           <text class="section-title">置顶语言频段</text>

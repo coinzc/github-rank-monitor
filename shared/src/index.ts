@@ -101,13 +101,17 @@ export {
   getBoardSortModeDefinition,
   isBoardSortMode,
   isNonNegativeFiniteNumber,
+  parseBoardRouteParams,
   projectBoardRankEntries,
   resolveBoardFiltersForTarget,
+  serializeBoardShareQuery,
   sortProjectedRankEntries,
   type BoardFilterResolution,
+  type BoardShareState,
   type BoardSortMode,
   type BoardSortModeDefinition,
   type BoardViewOptions,
+  type ParsedBoardRouteParams,
   type ProjectedRankEntry,
 } from "./board-projection";
 

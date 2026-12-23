@@ -1,12 +1,15 @@
 import { describe, expect, test } from "vitest";
 import {
+  BOARD_SORT_MODE_DEFINITIONS,
   buildReadMarkerMap,
   computeObservatoryPulse,
   computeSurgeRatio,
   filterRankEntries,
   getBaselineDateRange,
+  parseBoardRouteParams,
   projectBoardRankEntries,
   resolveBoardFiltersForTarget,
+  serializeBoardShareQuery,
   sortProjectedRankEntries,
   toUtc8DateKey,
   type ProjectedRankEntry,
@@ -399,52 +402,49 @@ describe("computeObservatoryPulse", () => {
     expect(singleLanguagePulse?.languageShares).toEqual([]);
   });
 
-  test("computes Top-3 plus 其他 language dominance shares summing to 100% with tracked LanguageScope mapping on All-languages Boards", () => {
-    // 7 entries:
-    // - Python: 2 entries (total gain 900) -> tracked scope "python"
-    // - C++: 2 entries (total gain 600, loses tie-break to Python) -> tracked scope "cpp"
-    // - Jupyter Notebook: 1 entry (gain 500) -> tracked scope "jupyter-notebook", label "Jupyter"
-    // - Zig: 1 entry (gain 100, untracked, rank 4th -> folded into 其他)
-    // - null: 1 entry (missing language -> folded into 其他)
-    // Shares for [2, 2, 1, 2] of 7:
-    // exact = [28.571, 28.571, 14.286, 28.571] -> floors [28, 28, 14, 28] (sum 98), deficit = 2
-    // largest remainders: Python (0.571), C++ (0.571), 其他 (0.571) -> non-other/earlier tie-break -> [29, 29, 14, 28] = 100
+  test("computes Top-3 plus 其他 language dominance shares weighted by starsGained contribution with tracked LanguageScope mapping on All-languages Boards", () => {
+    // 7 entries (total starsGained = 2000):
+    // - Jupyter Notebook: 1 entry, 900 starsGained -> 45% (ranks #1 by starsGained despite only 1 entry)
+    // - Python: 2 entries, 600 starsGained -> 30%
+    // - C++: 2 entries, 300 starsGained -> 15%
+    // - Zig: 1 entry, 150 starsGained (4th -> folded into 其他)
+    // - null: 1 entry, 50 starsGained (missing language -> folded into 其他; 其他 total = 200 -> 10%)
     const entries: RankEntry[] = [
       makeRankEntry({
         rank: 1,
         slug: "org/py-1",
         primaryLanguage: "Python",
-        starsGained: 500,
+        starsGained: 350,
       }),
       makeRankEntry({
         rank: 2,
         slug: "org/cpp-1",
         primaryLanguage: "C++",
-        starsGained: 300,
+        starsGained: 200,
       }),
       makeRankEntry({
         rank: 3,
         slug: "org/py-2",
         primaryLanguage: "python",
-        starsGained: 400,
+        starsGained: 250,
       }),
       makeRankEntry({
         rank: 4,
         slug: "org/cpp-2",
         primaryLanguage: "C++",
-        starsGained: 300,
+        starsGained: 100,
       }),
       makeRankEntry({
         rank: 5,
         slug: "org/nb-1",
         primaryLanguage: "Jupyter Notebook",
-        starsGained: 500,
+        starsGained: 900,
       }),
       makeRankEntry({
         rank: 6,
         slug: "org/zig-1",
         primaryLanguage: "Zig",
-        starsGained: 100,
+        starsGained: 150,
       }),
       makeRankEntry({
         rank: 7,
@@ -461,10 +461,20 @@ describe("computeObservatoryPulse", () => {
 
     expect(pulse?.languageShares).toEqual([
       {
+        key: "jupyter-notebook",
+        label: "Jupyter",
+        count: 1,
+        starsGained: 900,
+        sharePct: 45,
+        languageScope: "jupyter-notebook",
+        isOther: false,
+      },
+      {
         key: "python",
         label: "Python",
         count: 2,
-        sharePct: 29,
+        starsGained: 600,
+        sharePct: 30,
         languageScope: "python",
         isOther: false,
       },
@@ -472,23 +482,17 @@ describe("computeObservatoryPulse", () => {
         key: "cpp",
         label: "C++",
         count: 2,
-        sharePct: 29,
+        starsGained: 300,
+        sharePct: 15,
         languageScope: "cpp",
-        isOther: false,
-      },
-      {
-        key: "jupyter-notebook",
-        label: "Jupyter",
-        count: 1,
-        sharePct: 14,
-        languageScope: "jupyter-notebook",
         isOther: false,
       },
       {
         key: "__other__",
         label: "其他",
         count: 2,
-        sharePct: 28,
+        starsGained: 200,
+        sharePct: 10,
         languageScope: null,
         isOther: true,
       },
@@ -497,7 +501,8 @@ describe("computeObservatoryPulse", () => {
       pulse?.languageShares.reduce((sum, share) => sum + share.sharePct, 0),
     ).toBe(100);
 
-    // 3 equal distinct languages (including an untracked language) without remainder -> no 其他 pill, sums to 100%
+    // 3 distinct languages with uneven starsGained -> weighted shares with largest-remainder rounding summing to 100%
+    // Gains: C# 300 (50%), Zig 200 (33.33%), Go 100 (16.67%) -> [50, 33, 17]
     const threeWayPulse = computeObservatoryPulse(
       [
         makeRankEntry({
@@ -527,7 +532,8 @@ describe("computeObservatoryPulse", () => {
         key: "csharp",
         label: "C#",
         count: 1,
-        sharePct: 34,
+        starsGained: 300,
+        sharePct: 50,
         languageScope: "csharp",
         isOther: false,
       },
@@ -535,6 +541,7 @@ describe("computeObservatoryPulse", () => {
         key: "lang:zig",
         label: "Zig",
         count: 1,
+        starsGained: 200,
         sharePct: 33,
         languageScope: null,
         isOther: false,
@@ -543,7 +550,8 @@ describe("computeObservatoryPulse", () => {
         key: "go",
         label: "Go",
         count: 1,
-        sharePct: 33,
+        starsGained: 100,
+        sharePct: 17,
         languageScope: "go",
         isOther: false,
       },
@@ -554,6 +562,71 @@ describe("computeObservatoryPulse", () => {
         0,
       ),
     ).toBe(100);
+  });
+
+  test("falls back gracefully to Rank Entry count share when total starsGained across the Snapshot is zero", () => {
+    const entries: RankEntry[] = [
+      makeRankEntry({
+        rank: 1,
+        slug: "org/py-1",
+        primaryLanguage: "Python",
+        starsGained: 0,
+      }),
+      makeRankEntry({
+        rank: 2,
+        slug: "org/py-2",
+        primaryLanguage: "Python",
+        starsGained: 0,
+      }),
+      makeRankEntry({
+        rank: 3,
+        slug: "org/go-1",
+        primaryLanguage: "Go",
+        starsGained: -5,
+      }),
+      makeRankEntry({
+        rank: 4,
+        slug: "org/none-1",
+        primaryLanguage: null,
+        starsGained: 0,
+      }),
+    ];
+
+    const pulse = computeObservatoryPulse(entries, {
+      languageScope: "all",
+      isColdStart: false,
+    });
+
+    expect(pulse?.totalStarsGained).toBe(0);
+    expect(pulse?.languageShares).toEqual([
+      {
+        key: "python",
+        label: "Python",
+        count: 2,
+        starsGained: 0,
+        sharePct: 50,
+        languageScope: "python",
+        isOther: false,
+      },
+      {
+        key: "go",
+        label: "Go",
+        count: 1,
+        starsGained: 0,
+        sharePct: 25,
+        languageScope: "go",
+        isOther: false,
+      },
+      {
+        key: "__other__",
+        label: "其他",
+        count: 1,
+        starsGained: 0,
+        sharePct: 25,
+        languageScope: null,
+        isOther: true,
+      },
+    ]);
   });
 
   test("selects topGain, topClimber, and topSupernova beacons with deterministic tie-breaking and suppresses topClimber on cold start or flat boards", () => {
@@ -732,5 +805,115 @@ describe("computeObservatoryPulse", () => {
         },
       ),
     ).toEqual({ newOnly: false, hideRead: true, changed: true });
+  });
+});
+
+describe("Board plain-language Sort Lenses and share query round-trip", () => {
+  test("exposes plain-language Sort Lens labels", () => {
+    expect(BOARD_SORT_MODE_DEFINITIONS).toEqual([
+      { mode: "official", label: "官方热度" },
+      { mode: "starsGained", label: "涨星最多" },
+      { mode: "surgeRatio", label: "黑马倍率" },
+    ]);
+  });
+
+  test("serializes period, scope, sort, and historical date and restores the exact Board view on load", () => {
+    const query = serializeBoardShareQuery({
+      period: "weekly",
+      languageScope: "jupyter-notebook",
+      sortMode: "surgeRatio",
+      selectedDate: "2026-12-20",
+    });
+
+    expect(query).toBe(
+      "period=weekly&scope=jupyter-notebook&sort=surgeRatio&date=2026-12-20",
+    );
+
+    const parsedParams = Object.fromEntries(new URLSearchParams(query));
+    expect(parseBoardRouteParams(parsedParams, "2026-12-23")).toEqual({
+      period: "weekly",
+      languageScope: "jupyter-notebook",
+      sortMode: "surgeRatio",
+      selectedDate: "2026-12-20",
+      hasExplicitScope: true,
+    });
+
+    // Live board omits date parameter and restores with selectedDate: ""
+    const liveQuery = serializeBoardShareQuery({
+      period: "monthly",
+      languageScope: "python",
+      sortMode: "starsGained",
+      selectedDate: "",
+    });
+    expect(liveQuery).toBe("period=monthly&scope=python&sort=starsGained");
+    expect(
+      parseBoardRouteParams(
+        Object.fromEntries(new URLSearchParams(liveQuery)),
+        "2026-12-23",
+      ),
+    ).toEqual({
+      period: "monthly",
+      languageScope: "python",
+      sortMode: "starsGained",
+      selectedDate: "",
+      hasExplicitScope: true,
+    });
+  });
+
+  test("falls back safely on invalid, future, or non-calendar Board route parameters", () => {
+    expect(
+      parseBoardRouteParams(
+        {
+          period: "yearly",
+          scope: "nonexistent",
+          sort: "random",
+          date: "2026-02-30",
+        },
+        "2026-12-23",
+      ),
+    ).toEqual({
+      period: "daily",
+      languageScope: "all",
+      sortMode: "official",
+      selectedDate: "",
+      hasExplicitScope: false,
+    });
+
+    // Today's date or future dates are normalized to live view ("")
+    expect(
+      parseBoardRouteParams(
+        {
+          period: "daily",
+          scope: "rust",
+          sort: "starsGained",
+          date: "2026-12-23",
+        },
+        "2026-12-23",
+      ),
+    ).toEqual({
+      period: "daily",
+      languageScope: "rust",
+      sortMode: "starsGained",
+      selectedDate: "",
+      hasExplicitScope: true,
+    });
+
+    expect(
+      parseBoardRouteParams(
+        {
+          period: "daily",
+          scope: encodeURIComponent("jupyter-notebook"),
+          sort: "surgeRatio",
+          date: "2026-12-25",
+        },
+        "2026-12-23",
+      ),
+    ).toEqual({
+      period: "daily",
+      languageScope: "jupyter-notebook",
+      sortMode: "surgeRatio",
+      selectedDate: "",
+      hasExplicitScope: true,
+    });
   });
 });

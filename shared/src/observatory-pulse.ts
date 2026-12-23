@@ -23,6 +23,7 @@ export interface ObservatoryLanguageShare {
   readonly key: string;
   readonly label: string;
   readonly count: number;
+  readonly starsGained: number;
   readonly sharePct: number;
   readonly languageScope: LanguageScope | null;
   readonly isOther: boolean;
@@ -63,10 +64,10 @@ interface ShareBucket {
   readonly languageScope: LanguageScope | null;
   readonly isOther: boolean;
   count: number;
+  starsGained: number;
 }
 
 interface NamedLanguageBucket extends ShareBucket {
-  totalStarsGained: number;
   bestRank: number;
 }
 
@@ -105,10 +106,12 @@ function resolveTrackedLanguageScope(
 
 function allocateSharePercentages(
   buckets: readonly ShareBucket[],
-  totalCount: number,
+  useStarsWeight: boolean,
+  totalWeight: number,
 ): ObservatoryLanguageShare[] {
   const allocations = buckets.map((bucket, index) => {
-    const exact = (bucket.count / totalCount) * 100;
+    const weight = useStarsWeight ? bucket.starsGained : bucket.count;
+    const exact = (weight / totalWeight) * 100;
     const floor = Math.floor(exact);
     return {
       bucket,
@@ -142,6 +145,7 @@ function allocateSharePercentages(
     key: bucket.key,
     label: bucket.label,
     count: bucket.count,
+    starsGained: bucket.starsGained,
     sharePct,
     languageScope: bucket.languageScope,
     isOther: bucket.isOther,
@@ -150,9 +154,11 @@ function allocateSharePercentages(
 
 function computeLanguageShares(
   entries: readonly RankEntry[],
+  totalStarsGained: number,
 ): ObservatoryLanguageShare[] {
   const namedBuckets = new Map<string, NamedLanguageBucket>();
   let otherCount = 0;
+  let otherStarsGained = 0;
 
   for (const entry of entries) {
     const gain = normalizeNonNegativeMetric(entry.starsGained);
@@ -162,6 +168,7 @@ function computeLanguageShares(
         : "";
     if (!trimmed) {
       otherCount += 1;
+      otherStarsGained += gain;
       continue;
     }
 
@@ -174,7 +181,7 @@ function computeLanguageShares(
     const existing = namedBuckets.get(key);
     if (existing) {
       existing.count += 1;
-      existing.totalStarsGained += gain;
+      existing.starsGained += gain;
       existing.bestRank = Math.min(existing.bestRank, entry.rank);
     } else {
       namedBuckets.set(key, {
@@ -183,18 +190,18 @@ function computeLanguageShares(
         languageScope: trackedScope,
         isOther: false,
         count: 1,
-        totalStarsGained: gain,
+        starsGained: gain,
         bestRank: entry.rank,
       });
     }
   }
 
   const sortedNamed = Array.from(namedBuckets.values()).sort((left, right) => {
+    if (right.starsGained !== left.starsGained) {
+      return right.starsGained - left.starsGained;
+    }
     if (right.count !== left.count) {
       return right.count - left.count;
-    }
-    if (right.totalStarsGained !== left.totalStarsGained) {
-      return right.totalStarsGained - left.totalStarsGained;
     }
     if (left.bestRank !== right.bestRank) {
       return left.bestRank - right.bestRank;
@@ -205,6 +212,7 @@ function computeLanguageShares(
   const topBuckets = sortedNamed.slice(0, OBSERVATORY_TOP_LANGUAGE_COUNT);
   for (const overflow of sortedNamed.slice(OBSERVATORY_TOP_LANGUAGE_COUNT)) {
     otherCount += overflow.count;
+    otherStarsGained += overflow.starsGained;
   }
 
   const finalBuckets: ShareBucket[] = [...topBuckets];
@@ -215,10 +223,16 @@ function computeLanguageShares(
       languageScope: null,
       isOther: true,
       count: otherCount,
+      starsGained: otherStarsGained,
     });
   }
 
-  return allocateSharePercentages(finalBuckets, entries.length);
+  const useStarsWeight = totalStarsGained > 0;
+  return allocateSharePercentages(
+    finalBuckets,
+    useStarsWeight,
+    useStarsWeight ? totalStarsGained : entries.length,
+  );
 }
 
 function toBeaconBase(entry: RankEntry): ObservatoryBeacon {
@@ -371,7 +385,9 @@ export function computeObservatoryPulse(
     entryCount: entries.length,
     totalStarsGained,
     languageShares:
-      options.languageScope === "all" ? computeLanguageShares(entries) : [],
+      options.languageScope === "all"
+        ? computeLanguageShares(entries, totalStarsGained)
+        : [],
     topGain: selectTopGainBeacon(entries),
     topClimber: selectTopClimberBeacon(entries, options.isColdStart),
     topSupernova: selectTopSupernovaBeacon(entries),

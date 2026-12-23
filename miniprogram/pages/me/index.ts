@@ -9,6 +9,7 @@ import {
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import {
+  consumePinnedLanguagesFocus,
   ensurePreferencesHydrated,
   getCachedPinnedLanguageScopes,
   isPreferencesHydrated,
@@ -175,6 +176,12 @@ Page<MePageData, MePageCustom>({
     }
     if (!isReadMarkersHydrated()) {
       void this.hydrateReadMarkers(false);
+    }
+    if (consumePinnedLanguagesFocus()) {
+      wx.pageScrollTo({
+        scrollTop: 0,
+        duration: 220,
+      });
     }
   },
 

@@ -1,4 +1,12 @@
-import type { RankEntry } from "./index";
+import {
+  DAILY_ALL_BOARD,
+  PERIODS,
+  isLanguageScope,
+  type DateKey,
+  type LanguageScope,
+  type Period,
+  type RankEntry,
+} from "./index";
 import { isRankEntryRead, type ReadMarker } from "./read-markers";
 
 export const BOARD_SORT_MODES = [
@@ -16,8 +24,8 @@ export interface BoardSortModeDefinition {
 
 export const BOARD_SORT_MODE_DEFINITIONS: readonly BoardSortModeDefinition[] = [
   { mode: "official", label: "官方热度" },
-  { mode: "starsGained", label: "增量峰值" },
-  { mode: "surgeRatio", label: "超新星倍率" },
+  { mode: "starsGained", label: "涨星最多" },
+  { mode: "surgeRatio", label: "黑马倍率" },
 ];
 
 const BOARD_SORT_MODE_MAP: Readonly<
@@ -163,4 +171,90 @@ export function projectBoardRankEntries(
   }
 
   return sortProjectedRankEntries(projected, options.sortMode ?? "official");
+}
+
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidCalendarDateKey(value: string): value is DateKey {
+  if (!DATE_KEY_PATTERN.test(value)) {
+    return false;
+  }
+  const [yearStr, monthStr, dayStr] = value.split("-");
+  const year = Number.parseInt(yearStr!, 10);
+  const month = Number.parseInt(monthStr!, 10);
+  const day = Number.parseInt(dayStr!, 10);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() + 1 === month &&
+    date.getUTCDate() === day
+  );
+}
+
+function safeDecodeRouteParam(raw: string | undefined): string {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return "";
+  }
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
+export interface BoardShareState {
+  readonly period: Period;
+  readonly languageScope: LanguageScope;
+  readonly sortMode: BoardSortMode;
+  readonly selectedDate: DateKey | "";
+}
+
+export interface ParsedBoardRouteParams extends BoardShareState {
+  readonly hasExplicitScope: boolean;
+}
+
+export function serializeBoardShareQuery(state: BoardShareState): string {
+  const parts: string[] = [
+    `period=${encodeURIComponent(state.period)}`,
+    `scope=${encodeURIComponent(state.languageScope)}`,
+    `sort=${encodeURIComponent(state.sortMode)}`,
+  ];
+  if (state.selectedDate && isValidCalendarDateKey(state.selectedDate)) {
+    parts.push(`date=${encodeURIComponent(state.selectedDate)}`);
+  }
+  return parts.join("&");
+}
+
+export function parseBoardRouteParams(
+  options: Record<string, string | undefined> | undefined,
+  todayDateKey: DateKey,
+): ParsedBoardRouteParams {
+  const requestedPeriod = safeDecodeRouteParam(options?.period);
+  const requestedScope = safeDecodeRouteParam(options?.scope);
+  const requestedSort = safeDecodeRouteParam(options?.sort);
+  const requestedDate = safeDecodeRouteParam(options?.date);
+
+  const period: Period =
+    requestedPeriod && (PERIODS as readonly string[]).includes(requestedPeriod)
+      ? (requestedPeriod as Period)
+      : DAILY_ALL_BOARD.period;
+  const hasExplicitScope = isLanguageScope(requestedScope);
+  const languageScope: LanguageScope = hasExplicitScope
+    ? requestedScope
+    : DAILY_ALL_BOARD.languageScope;
+  const sortMode: BoardSortMode = isBoardSortMode(requestedSort)
+    ? requestedSort
+    : "official";
+  const selectedDate: DateKey | "" =
+    isValidCalendarDateKey(requestedDate) && requestedDate < todayDateKey
+      ? requestedDate
+      : "";
+
+  return {
+    period,
+    languageScope,
+    sortMode,
+    selectedDate,
+    hasExplicitScope,
+  };
 }

@@ -1,24 +1,26 @@
 <view class="board-page">
-  <!-- Seamless Deep Obsidian Polar Masthead -->
+  <!-- Sticky Capsule-Aligned Brand Header -->
   <view
-    class="polar-masthead scope {{isSweeping ? 'scope--sweeping' : ''}}"
-    style="padding-top: {{navTopPx}}px;"
+    class="board-nav-sticky"
+    style="padding-top: {{navTopPx}}px; height: {{stickyControlsTopPx}}px;"
   >
-    <view class="scope__sweep" />
-
-    <!-- Row 1: Pure, uncluttered brand lockup aligned with WeChat capsule -->
     <view
-      class="masthead-bar"
+      class="masthead-bar board-masthead-bar"
       style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
     >
       <view class="masthead-brand">
         <view class="radar-live-dot" />
         <text class="masthead-title">星标雷达</text>
+        <text class="masthead-subtitle">GitHub 热门开源追踪</text>
         <text wx:if="{{selectedDate}}" class="masthead-archive-note">· 归档</text>
       </view>
     </view>
+  </view>
 
-    <!-- Row 2: Recessed 3-way period rocker + dark search trigger -->
+  <!-- Scrollable Masthead Controls: Period Rocker, Search & Sync Cadence -->
+  <view class="polar-masthead board-masthead-body {{isSweeping ? 'scope--sweeping' : ''}}">
+    <view class="scope__sweep" />
+
     <view class="scope-toolbar">
       <view class="astral-well period-seg">
         <view
@@ -36,96 +38,142 @@
         hover-class="press-chip"
         bind:tap="onOpenSearch"
       >
-        <view class="icon-search" />
-        <text class="scope-search-text">搜索仓库 / 语言 / 速览</text>
+        <view class="ui-icon ui-icon--sm ui-icon--search scope-search-icon" />
+        <text class="scope-search-text">搜索收录仓库</text>
       </view>
     </view>
 
-    <!-- Row 3: Pinned-first language frequency channels with chromatic dots -->
-    <scroll-view
-      class="language-scroll"
-      scroll-x="{{true}}"
-      scroll-into-view="{{languageScrollIntoView}}"
-      enhanced="{{true}}"
-      show-scrollbar="{{false}}"
-    >
-      <view class="language-list">
-        <view
-          wx:for="{{languageOptions}}"
-          wx:key="scope"
-          id="lang-{{item.scope}}"
-          class="language-pill {{activeLanguageScope === item.scope ? 'language-pill--active' : ''}}"
-          hover-class="press-chip"
-          data-scope="{{item.scope}}"
-          bind:tap="onSelectLanguageScope"
-        >
-          <text wx:if="{{item.scope === 'all'}}" class="language-pill__star">✦</text>
-          <view
-            wx:else
-            class="lang-dot"
-            style="background-color: {{item.dotColor}};"
-          />
-          <text>{{item.label}}</text>
-        </view>
-      </view>
-    </scroll-view>
-  </view>
-
-  <!-- Flush HUD Telemetry Filter & Archive Bar -->
-  <view class="hud-bar">
-    <view class="filter-pills">
+    <view class="masthead-meta-row" wx:if="{{updatedLabel}}">
+      <text class="masthead-meta-scope">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
       <view
-        class="num filter-pill {{!newOnly && !hideRead ? 'filter-pill--active' : ''}}"
+        class="masthead-sync-trigger"
         hover-class="press-chip"
-        bind:tap="onResetFilters"
-      >全部{{totalEntryCount > 0 ? ' ' + totalEntryCount : ''}}</view>
-      <view
-        class="num filter-pill filter-pill--new {{newOnly ? 'filter-pill--new-active' : ''}}"
-        hover-class="press-chip"
-        bind:tap="onToggleNewOnly"
-      >✦ 新星{{newEntryCount > 0 ? ' ' + newEntryCount : ''}}</view>
-      <view
-        class="filter-pill {{hideRead ? 'filter-pill--active' : ''}}"
-        hover-class="press-chip"
-        bind:tap="onToggleHideRead"
-      >隐已读</view>
-    </view>
-
-    <picker
-      mode="date"
-      value="{{pickerDateValue}}"
-      end="{{todayDateKey}}"
-      bindchange="onSelectDate"
-    >
-      <view
-        class="num date-trigger {{selectedDate ? 'date-trigger--active' : ''}}"
-        hover-class="press-chip"
+        bind:tap="onTapScanTime"
       >
-        <text>{{selectedDate ? selectedDate : '历史归档'}} ▾</text>
+        <text class="num masthead-sync-time">更新于 {{updatedLabel}}</text>
+        <text class="masthead-sync-info">ⓘ</text>
       </view>
-    </picker>
+    </view>
   </view>
 
-  <!-- Tri-Lens Sort Switcher & Official Order Explainer Trigger -->
-  <view class="lens-bar">
-    <view class="astral-well lens-seg">
+  <!-- Sticky Controls: Language Scope Strip + Multi-Select Filters & Exclusive Sort Lenses -->
+  <view
+    class="board-sticky-controls"
+    style="top: {{stickyControlsTopPx}}px;"
+  >
+    <!-- Language Scope Horizontal Strip with Right-Edge Fade Mask & Quick-Settings Shortcut -->
+    <view class="language-strip">
+      <view class="language-scroll-wrap">
+        <scroll-view
+          class="language-scroll"
+          scroll-x="{{true}}"
+          scroll-into-view="{{languageScrollIntoView}}"
+          enhanced="{{true}}"
+          show-scrollbar="{{false}}"
+        >
+          <view class="language-list">
+            <view
+              wx:for="{{languageOptions}}"
+              wx:key="scope"
+              id="lang-{{item.scope}}"
+              class="language-pill {{activeLanguageScope === item.scope ? 'language-pill--active' : ''}}"
+              hover-class="press-chip"
+              data-scope="{{item.scope}}"
+              bind:tap="onSelectLanguageScope"
+            >
+              <text wx:if="{{item.scope === 'all'}}" class="language-pill__star">✦</text>
+              <view
+                wx:else
+                class="lang-dot"
+                style="background-color: {{item.dotColor}};"
+              />
+              <text>{{item.label}}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="language-scroll-fade" />
+      </view>
+
       <view
-        wx:for="{{sortOptions}}"
-        wx:key="mode"
-        class="lens-seg__item {{activeSortMode === item.mode ? 'lens-seg__item--active' : ''}}"
-        hover-class="{{activeSortMode === item.mode ? '' : 'press-chip'}}"
-        data-mode="{{item.mode}}"
-        bind:tap="onSelectSortMode"
-      >{{item.label}}</view>
+        class="language-settings-btn"
+        hover-class="press-chip"
+        bind:tap="onOpenLanguageSettings"
+        aria-label="管理置顶语言"
+      >
+        <view class="ui-icon ui-icon--sliders language-settings-icon" />
+      </view>
     </view>
 
-    <view
-      class="lens-help-trigger {{showSortExplainer ? 'lens-help-trigger--active' : ''}}"
-      hover-class="press-chip"
-      bind:tap="onToggleSortExplainer"
-    >
-      <text class="lens-help-icon">?</text>
-      <text>说明</text>
+    <!-- Compact Multi-Select Boolean Filters & Historical Archive Trigger -->
+    <view class="filter-bar">
+      <view class="filter-toggles">
+        <view
+          class="filter-toggle filter-toggle--new {{newOnly ? 'filter-toggle--new-active' : ''}}"
+          hover-class="press-chip"
+          bind:tap="onToggleNewOnly"
+        >
+          <view class="filter-check {{newOnly ? 'filter-check--gold' : ''}}">
+            <view wx:if="{{newOnly}}" class="ui-icon ui-icon--check filter-check__icon" />
+          </view>
+          <text class="num">新上榜{{newEntryCount > 0 ? ' ' + newEntryCount : ''}}</text>
+        </view>
+
+        <view
+          class="filter-toggle {{hideRead ? 'filter-toggle--active' : ''}}"
+          hover-class="press-chip"
+          bind:tap="onToggleHideRead"
+        >
+          <view class="filter-check {{hideRead ? 'filter-check--cobalt' : ''}}">
+            <view wx:if="{{hideRead}}" class="ui-icon ui-icon--check filter-check__icon" />
+          </view>
+          <text>隐藏已读</text>
+        </view>
+
+        <view
+          wx:if="{{newOnly || hideRead}}"
+          class="filter-reset-btn"
+          hover-class="press-chip"
+          bind:tap="onResetFilters"
+        >重置</view>
+      </view>
+
+      <picker
+        mode="date"
+        value="{{pickerDateValue}}"
+        end="{{todayDateKey}}"
+        bindchange="onSelectDate"
+      >
+        <view
+          class="num date-trigger {{selectedDate ? 'date-trigger--active' : ''}}"
+          hover-class="press-chip"
+        >
+          <view class="ui-icon ui-icon--sm ui-icon--calendar date-trigger__icon" />
+          <text>{{selectedDate ? selectedDate : '历史归档'}} ▾</text>
+        </view>
+      </picker>
+    </view>
+
+    <!-- Exclusive Tri-Lens Sort Switcher & Official Order Explainer Trigger -->
+    <view class="lens-bar">
+      <view class="astral-well lens-seg">
+        <view
+          wx:for="{{sortOptions}}"
+          wx:key="mode"
+          class="lens-seg__item {{activeSortMode === item.mode ? 'lens-seg__item--active' : ''}}"
+          hover-class="{{activeSortMode === item.mode ? '' : 'press-chip'}}"
+          data-mode="{{item.mode}}"
+          bind:tap="onSelectSortMode"
+        >{{item.label}}</view>
+      </view>
+
+      <view
+        class="lens-help-trigger {{showSortExplainer ? 'lens-help-trigger--active' : ''}}"
+        hover-class="press-chip"
+        bind:tap="onToggleSortExplainer"
+      >
+        <text class="lens-help-icon">?</text>
+        <text>说明</text>
+      </view>
     </view>
   </view>
 
@@ -133,21 +181,21 @@
   <view class="explainer-wrap" wx:if="{{showSortExplainer}}">
     <view class="astral-card sort-explainer">
       <view class="sort-explainer__head">
-        <text class="sort-explainer__title">为什么高增量仓库有时排在后面？</text>
+        <text class="sort-explainer__title">为什么高涨星仓库有时排在后面？</text>
         <view
           class="sort-explainer__close"
           hover-class="press-chip"
           bind:tap="onCloseSortExplainer"
         >收起</view>
       </view>
-      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量或爆发倍率排位，而是综合四类热度信号：</text>
+      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量或黑马倍率排位，而是综合四类热度信号：</text>
       <view class="sort-explainer__factors">
         <text class="sort-explainer__factor">· 短窗增速：近几小时的即时星标爆发权重高于整段累计</text>
         <text class="sort-explainer__factor">· 时效衰减：越接近当前时刻的新增关注权重越高</text>
         <text class="sort-explainer__factor">· 活跃加权：综合 Fork、代码提交与社区讨论等活跃信号</text>
         <text class="sort-explainer__factor">· 防刷修正：对异常集中加星或低权重账号做降权处理</text>
       </view>
-      <text class="sort-explainer__lens-note">「增量峰值」按当前周期净增星标直排；「超新星倍率」按增量占前期基数比例（基数保底 100 星）凸显黑马新秀。</text>
+      <text class="sort-explainer__lens-note">「涨星最多」按当前周期净增星标直排；「黑马倍率」按增量占前期基数比例（基数保底 100 星）凸显黑马新秀。</text>
       <view class="sort-explainer__actions">
         <view
           wx:for="{{explainerJumpOptions}}"
@@ -164,105 +212,112 @@
   <!-- Historical archive return strip -->
   <view class="history-banner-wrap" wx:if="{{selectedDate}}">
     <view class="history-banner">
-      <text class="num history-banner-text">✦ 历史归档 · {{selectedDate}} · {{activePeriodLabel}} · {{activeLanguageLabel}}</text>
+      <text class="num history-banner-text">历史归档 · {{selectedDate}} · {{activePeriodLabel}} · {{activeLanguageLabel}}</text>
       <view
         class="history-return-btn"
         hover-class="press-chip"
         bind:tap="onReturnToToday"
-      >返回今日</view>
+      >返回最新</view>
     </view>
   </view>
 
-  <!-- Observatory Pulse Macro Telemetry Strip -->
+  <!-- Collapsible Observatory Pulse Summary Bar & Expanded Insights -->
   <view
     class="pulse-wrap"
     wx:if="{{status === 'ready' && observatoryPulse}}"
   >
-    <view class="astral-card pulse-card">
-      <view class="pulse-head">
-        <view class="pulse-total-cluster">
-          <text class="pulse-total-eyebrow">{{selectedDate ? activePeriodLabel : gainUnitLabel}}总增量</text>
-          <view class="pulse-total-value">
-            <text class="pulse-total-star">★</text>
-            <text class="num pulse-total-num">+{{observatoryPulse.totalStarsGainedLabel}}</text>
-          </view>
+    <view class="astral-card pulse-card {{pulseExpanded ? 'pulse-card--expanded' : ''}}">
+      <!-- Default Collapsed Single-Line Summary Bar (~72rpx) -->
+      <view
+        class="pulse-summary-bar"
+        hover-class="press-chip"
+        bind:tap="onTogglePulseExpanded"
+      >
+        <view class="pulse-summary-main">
+          <text class="pulse-summary-prefix">{{selectedDate ? activePeriodLabel : gainUnitLabel}}共涨</text>
+          <text class="pulse-summary-star">★</text>
+          <text class="num pulse-summary-gain">+{{observatoryPulse.totalStarsGainedLabel}}</text>
+          <text wx:if="{{observatoryPulse.topGainSlug}}" class="pulse-summary-sep">·</text>
+          <text wx:if="{{observatoryPulse.topGainSlug}}" class="pulse-summary-leader">涨星榜首 {{observatoryPulse.topGainSlug}}</text>
         </view>
-        <view class="pulse-head-right">
-          <text class="pulse-scope-line">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
-          <text class="num pulse-scan-time" wx:if="{{updatedLabel}}">✦ {{updatedLabel}} 扫描</text>
+        <view class="pulse-toggle">
+          <text class="pulse-toggle-text">{{pulseExpanded ? '收起' : '展开'}}</text>
+          <view class="ui-icon ui-icon--sm ui-icon--chevron-down pulse-toggle-icon {{pulseExpanded ? 'pulse-toggle-icon--expanded' : ''}}" />
         </view>
       </view>
 
-      <!-- Chromatic Language Dominance Spectrum (All-languages Boards only) -->
-      <view
-        class="pulse-lang-section"
-        wx:if="{{observatoryPulse.languageShares.length > 0}}"
-      >
-        <view class="pulse-lang-bar">
-          <view
-            wx:for="{{observatoryPulse.languageShares}}"
-            wx:key="key"
-            class="pulse-lang-seg {{item.tappable ? 'pulse-lang-seg--tappable' : ''}}"
-            style="width: {{item.sharePct}}%; background-color: {{item.color}};"
-            hover-class="{{item.tappable ? 'press-chip' : ''}}"
-            data-scope="{{item.languageScope || ''}}"
-            bind:tap="onTapPulseLanguage"
-          />
-        </view>
-        <view class="pulse-lang-legend">
-          <view
-            wx:for="{{observatoryPulse.languageShares}}"
-            wx:key="key"
-            class="pulse-lang-chip {{item.tappable ? 'pulse-lang-chip--tappable' : ''}}"
-            hover-class="{{item.tappable ? 'press-chip' : ''}}"
-            data-scope="{{item.languageScope || ''}}"
-            bind:tap="onTapPulseLanguage"
-          >
-            <view
-              class="lang-dot"
-              style="background-color: {{item.color}};"
-            />
-            <text class="pulse-lang-chip__label">{{item.label}}</text>
-            <text class="num pulse-lang-chip__pct">{{item.sharePct}}%</text>
-          </view>
-        </view>
-      </view>
-
-      <!-- Standout Jump Beacons -->
-      <view
-        class="pulse-beacons pulse-beacons--{{observatoryPulse.beacons.length}}"
-        wx:if="{{observatoryPulse.beacons.length > 0}}"
-      >
+      <!-- Expanded Body: Stars-Gained-Weighted Language Bar & Standout Detail Cards -->
+      <view class="pulse-expanded-body" wx:if="{{pulseExpanded}}">
         <view
-          wx:for="{{observatoryPulse.beacons}}"
-          wx:key="kind"
-          class="pulse-beacon pulse-beacon--{{item.kind}}"
-          hover-class="press-chip"
-          data-slug="{{item.slug}}"
-          bind:tap="onTapPulseBeacon"
+          class="pulse-lang-section"
+          wx:if="{{observatoryPulse.languageShares.length > 0}}"
         >
-          <view class="pulse-beacon__top">
-            <text class="pulse-beacon__badge">{{item.badge}}</text>
-            <text class="num pulse-beacon__metric">{{item.metricLabel}}</text>
+          <text class="pulse-lang-caption">{{observatoryPulse.isStarsWeighted ? '语言涨星贡献占比（点击筛选语言）' : '语言上榜数量占比（点击筛选语言）'}}</text>
+          <view class="pulse-lang-bar">
+            <block
+              wx:for="{{observatoryPulse.languageShares}}"
+              wx:key="key"
+            >
+              <view
+                wx:if="{{item.sharePct > 0}}"
+                class="pulse-lang-seg {{item.tappable ? 'pulse-lang-seg--tappable' : ''}}"
+                style="width: {{item.sharePct}}%; background-color: {{item.color}};"
+                hover-class="{{item.tappable ? 'press-chip' : ''}}"
+                data-scope="{{item.languageScope || ''}}"
+                bind:tap="onTapPulseLanguage"
+              />
+            </block>
           </view>
-          <text class="pulse-beacon__name">{{item.name}}</text>
+          <view class="pulse-lang-legend">
+            <view
+              wx:for="{{observatoryPulse.languageShares}}"
+              wx:key="key"
+              class="pulse-lang-chip {{item.tappable ? 'pulse-lang-chip--tappable' : ''}}"
+              hover-class="{{item.tappable ? 'press-chip' : ''}}"
+              data-scope="{{item.languageScope || ''}}"
+              bind:tap="onTapPulseLanguage"
+            >
+              <view
+                class="lang-dot"
+                style="background-color: {{item.color}};"
+              />
+              <text class="pulse-lang-chip__label">{{item.label}}</text>
+              <text class="num pulse-lang-chip__pct">{{item.sharePct}}%</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- Monochrome-Icon Standout Cards Navigating Directly to Repository Detail -->
+        <view
+          class="pulse-beacons pulse-beacons--{{observatoryPulse.beacons.length}}"
+          wx:if="{{observatoryPulse.beacons.length > 0}}"
+        >
+          <view
+            wx:for="{{observatoryPulse.beacons}}"
+            wx:key="kind"
+            class="pulse-beacon pulse-beacon--{{item.kind}}"
+            hover-class="press-chip"
+            data-slug="{{item.slug}}"
+            bind:tap="onTapPulseBeacon"
+          >
+            <view class="pulse-beacon__head">
+              <view class="ui-icon ui-icon--sm ui-icon--{{item.iconName}} pulse-beacon__icon" />
+              <text class="pulse-beacon__badge">{{item.badge}}</text>
+            </view>
+            <text class="num pulse-beacon__metric">{{item.metricLabel}}</text>
+            <view class="pulse-beacon__foot">
+              <text class="pulse-beacon__name">{{item.name}}</text>
+              <view class="ui-icon ui-icon--sm ui-icon--chevron-right pulse-beacon__arrow" />
+            </view>
+          </view>
         </view>
       </view>
     </view>
   </view>
 
-  <!-- Fallback 1-line Telemetry Readout when Pulse is hidden -->
-  <view
-    class="telemetry-strip"
-    wx:elif="{{updatedLabel}}"
-  >
-    <text class="telemetry-strip__scope">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
-    <text class="num telemetry-strip__time">✦ {{updatedLabel}} 扫描</text>
-  </view>
-
   <!-- Loading / Error / Empty states -->
   <view class="state-container" wx:if="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在扫描深空榜单..." layout="vertical" />
+    <t-loading theme="circular" size="48rpx" text="正在加载榜单..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
@@ -299,7 +354,7 @@
       <!-- NO.01 Primary Lock Spotlight Card -->
       <view
         id="{{podiumHero.anchorId}}"
-        class="podium-hero reveal-item {{podiumHero.isRead ? 'entry-muted' : ''}} {{highlightedSlug === podiumHero.slug ? 'entry-highlighted' : ''}}"
+        class="podium-hero reveal-item {{podiumHero.isRead ? 'entry-muted' : ''}}"
         style="--i: 0;"
         hover-class="press-hero"
         data-slug="{{podiumHero.slug}}"
@@ -374,7 +429,7 @@
           wx:for="{{podiumPair}}"
           wx:key="slug"
           id="{{item.anchorId}}"
-          class="astral-card wingman-card reveal-item {{item.isRead ? 'entry-muted' : ''}} {{highlightedSlug === item.slug ? 'entry-highlighted' : ''}}"
+          class="astral-card wingman-card reveal-item {{item.isRead ? 'entry-muted' : ''}}"
           style="--i: {{index + 1}};"
           hover-class="press"
           data-slug="{{item.slug}}"
@@ -453,7 +508,7 @@
         wx:for="{{streamEntries}}"
         wx:key="slug"
         id="{{item.anchorId}}"
-        class="astral-card rank-card reveal-item {{item.isRead ? 'entry-muted' : ''}} {{highlightedSlug === item.slug ? 'entry-highlighted' : ''}}"
+        class="astral-card rank-card reveal-item {{item.isRead ? 'entry-muted' : ''}}"
         style="--i: {{index < 8 ? index + (usePodium ? 3 : 0) : 10}};"
         hover-class="press"
         data-slug="{{item.slug}}"
