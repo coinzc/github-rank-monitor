@@ -45,7 +45,10 @@ export function createReadMarker(
   };
 }
 
-function mergeReadMarkerPair(existing: ReadMarker, incoming: ReadMarker): ReadMarker {
+export function mergeReadMarkerPair(
+  existing: ReadMarker,
+  incoming: ReadMarker,
+): ReadMarker {
   const newer = incoming.lastReadAt > existing.lastReadAt ? incoming : existing;
   const older = newer === incoming ? existing : incoming;
   return createReadMarker(newer.slug, newer.lastReadAt, {

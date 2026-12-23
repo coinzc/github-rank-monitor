@@ -16,7 +16,7 @@
           },
           "unique": false,
           "required": true,
-          "purpose": "Serves pipeline Baseline Snapshot range lookup (getLatestDailyArchiveInRange) and 7-day fine Snapshot pruning (deleteFineSnapshotsBefore). Client historical date lookups hit exact _id ('<boardKey>#<dateKey>')."
+          "purpose": "Serves pipeline Baseline Snapshot range lookup (getLatestDailyArchiveInRange), 7-day fine Snapshot pruning (deleteFineSnapshotsBefore), and client available-archive-dates queries (fetchAvailableArchiveDates). Exact date Snapshot lookups hit primary _id ('<boardKey>#<dateKey>')."
         },
         {
           "name": "idx_snapshots_board_captured",

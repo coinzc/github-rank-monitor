@@ -1048,7 +1048,7 @@
   word-break: break-all;
 }
 
-.entry-repo-name {
+.entry-name {
   margin-bottom: 10rpx;
 }
 
@@ -1105,22 +1105,32 @@
 }
 
 .meta-cluster {
-  flex: 1;
+  flex: 1 1 280rpx;
   min-width: 0;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 10rpx;
+  flex-wrap: wrap;
+  gap: 6rpx 10rpx;
 }
 
-.meta-line {
-  flex: 1;
-  min-width: 0;
+.meta-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+
+.meta-item {
   font-size: var(--fs-meta);
   color: var(--ink-muted);
   line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.meta-sep {
+  font-size: var(--fs-micro);
+  color: var(--ink-dim);
+  line-height: 1.35;
 }
 
 .gain-cluster {
@@ -1243,18 +1253,25 @@
 }
 
 /* Real Available-Archive-Dates Bottom Sheet */
-.archive-sheet-mask {
+.archive-sheet-root {
   position: fixed;
   inset: 0;
   z-index: 900;
-  background-color: var(--surface-overlay);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+}
+
+.archive-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: var(--surface-overlay);
   animation: archive-mask-in 180ms var(--ease-out) 1;
 }
 
 .archive-sheet-panel {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-height: 76vh;
   padding: 18rpx var(--gutter) calc(34rpx + env(safe-area-inset-bottom));
@@ -1395,6 +1412,7 @@
 }
 
 .archive-date-scroll {
+  width: 100%;
   max-height: 48vh;
   margin-bottom: 18rpx;
 }
@@ -1472,7 +1490,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .archive-sheet-mask,
+  .archive-sheet-backdrop,
   .archive-sheet-panel {
     animation: none !important;
   }

@@ -82,6 +82,8 @@ type PodiumTier = "gold" | "silver" | "bronze" | "";
 const RADAR_SWEEP_RESET_MS = 1350;
 const READ_HIDE_UNDO_MS = 5000;
 const ARCHIVE_DATES_LIMIT = 60;
+const ARCHIVE_ROW_HEIGHT_RPX = 84;
+const ARCHIVE_SCROLL_MAX_HEIGHT_RPX = 480;
 
 type DisplayLanguageOption = LanguageScopeDefinition & {
   readonly dotColor: string;
@@ -125,7 +127,6 @@ interface DisplayRankEntry extends RankEntry {
   readonly displaySummary: string;
   readonly hasBrief: boolean;
   readonly languageColor: string;
-  readonly metaSecondary: string;
   readonly movementTone: MovementTone;
   readonly movementLabel: string;
   readonly streakLabel: string;
@@ -166,6 +167,7 @@ interface BoardPageData {
   archiveSheetVisible: boolean;
   archiveDatesStatus: ArchiveDatesStatus;
   availableArchiveDates: readonly DateKey[];
+  archiveScrollHeightRpx: number;
   previousArchiveDate: DateKey | "";
   nextArchiveDate: DateKey | "";
   archivePeriodNote: string;
@@ -193,21 +195,21 @@ interface BoardPageCustom {
   sweepTimer: ReturnType<typeof setTimeout> | null;
   undoTimer: ReturnType<typeof setTimeout> | null;
   archiveDatesCache: Map<string, readonly DateKey[]>;
+  inFlightArchiveDatesByKey: Map<string, Promise<readonly DateKey[]>>;
   inFlightBookmarkSlugs: Set<RepositorySlug>;
-  inFlightReadMarkerSlugs: Set<RepositorySlug>;
+  readMarkerActionSeqBySlug: Map<RepositorySlug, number>;
+  readMarkerActionSequence: number;
   noop(): void;
   clearSweepTimer(): void;
   clearUndoState(): void;
   showReadHideUndo(slug: RepositorySlug): void;
   resolveReadReferenceTime(): Date;
   triggerRadarSweep(): void;
+  resetBoardContextForSwitch(patch: Partial<BoardPageData>): void;
+  ensureReaderStoresSynced(): void;
   switchLanguageScope(scope: LanguageScope, scrollIntoView: boolean): void;
   loadBoard(isRefresh?: boolean): Promise<void>;
   loadAvailableArchiveDates(forceRefresh?: boolean): Promise<void>;
-  syncAdjacentArchiveDates(
-    availableDates: readonly DateKey[],
-    selectedDate?: DateKey | "",
-  ): void;
   syncLanguageOptions(): void;
   ensurePreferencesSynced(): void;
   ensureBookmarksSynced(): void;
@@ -285,6 +287,14 @@ function formatScopeHeadingLabel(scope: LanguageScope): string {
     return "全部语言";
   }
   return getLanguageScopeDefinition(scope)?.label ?? scope;
+}
+
+function computeArchiveScrollHeightRpx(dateCount: number): number {
+  if (dateCount <= 0) {
+    return 0;
+  }
+  const rows = Math.ceil(dateCount / 2);
+  return Math.min(rows * ARCHIVE_ROW_HEIGHT_RPX, ARCHIVE_SCROLL_MAX_HEIGHT_RPX);
 }
 
 function describeArchivePeriodNote(period: Period): string {
@@ -442,10 +452,6 @@ function toDisplayEntries(
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     const fallbackDesc =
       typeof entry.description === "string" ? entry.description.trim() : "";
-    const secondaryParts: string[] = [`★ ${totalStarsLabel}`];
-    if (streakLabel) {
-      secondaryParts.push(streakLabel);
-    }
 
     const displayRank = isOfficialOrder ? entry.rank : index + 1;
     const surgeRatio = isSurgeMode ? computeSurgeRatio(entry) : 0;
@@ -465,7 +471,6 @@ function toDisplayEntries(
       displaySummary: briefOneLineText || fallbackDesc,
       hasBrief: Boolean(briefOneLineText),
       languageColor: getLanguageColor(entry.primaryLanguage),
-      metaSecondary: secondaryParts.join(" · "),
       movementTone,
       movementLabel,
       streakLabel,
@@ -487,8 +492,10 @@ Page<BoardPageData, BoardPageCustom>({
   sweepTimer: null,
   undoTimer: null,
   archiveDatesCache: new Map(),
+  inFlightArchiveDatesByKey: new Map(),
   inFlightBookmarkSlugs: new Set(),
-  inFlightReadMarkerSlugs: new Set(),
+  readMarkerActionSeqBySlug: new Map(),
+  readMarkerActionSequence: 0,
 
   data: {
     ...DEFAULT_NAV_METRICS_DATA,
@@ -516,6 +523,7 @@ Page<BoardPageData, BoardPageCustom>({
     archiveSheetVisible: false,
     archiveDatesStatus: "idle",
     availableArchiveDates: [],
+    archiveScrollHeightRpx: 0,
     previousArchiveDate: "",
     nextArchiveDate: "",
     archivePeriodNote: describeArchivePeriodNote(DAILY_ALL_BOARD.period),
@@ -545,8 +553,10 @@ Page<BoardPageData, BoardPageCustom>({
     const navMetrics = getNavMetricsData();
 
     this.archiveDatesCache = new Map();
+    this.inFlightArchiveDatesByKey = new Map();
     this.inFlightBookmarkSlugs = new Set();
-    this.inFlightReadMarkerSlugs = new Set();
+    this.readMarkerActionSeqBySlug = new Map();
+    this.readMarkerActionSequence = 0;
     this.setData({
       ...navMetrics,
       activePeriod: route.period,
@@ -583,15 +593,7 @@ Page<BoardPageData, BoardPageCustom>({
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();
     }
-    if (!isPreferencesHydrated()) {
-      this.ensurePreferencesSynced();
-    }
-    if (!isBookmarksHydrated()) {
-      this.ensureBookmarksSynced();
-    }
-    if (!isReadMarkersHydrated()) {
-      this.ensureReadMarkersSynced();
-    }
+    this.ensureReaderStoresSynced();
   },
 
   onHide() {
@@ -615,15 +617,7 @@ Page<BoardPageData, BoardPageCustom>({
     if (this.data.selectedDate || this.data.archiveSheetVisible) {
       void this.loadAvailableArchiveDates(true);
     }
-    if (!isPreferencesHydrated()) {
-      this.ensurePreferencesSynced();
-    }
-    if (!isBookmarksHydrated()) {
-      this.ensureBookmarksSynced();
-    }
-    if (!isReadMarkersHydrated()) {
-      this.ensureReadMarkersSynced();
-    }
+    this.ensureReaderStoresSynced();
   },
 
   clearSweepTimer() {
@@ -687,14 +681,34 @@ Page<BoardPageData, BoardPageCustom>({
     });
   },
 
-  syncAdjacentArchiveDates(availableDates, selectedDate) {
-    const targetDate =
-      selectedDate !== undefined ? selectedDate : this.data.selectedDate;
-    const adjacent = resolveAdjacentArchiveDates(availableDates, targetDate);
+  ensureReaderStoresSynced() {
+    if (!isPreferencesHydrated()) {
+      this.ensurePreferencesSynced();
+    }
+    if (!isBookmarksHydrated()) {
+      this.ensureBookmarksSynced();
+    }
+    if (!isReadMarkersHydrated()) {
+      this.ensureReadMarkersSynced();
+    }
+  },
+
+  resetBoardContextForSwitch(patch) {
+    this.clearUndoState();
+    this.archiveDatesRequestSequence++;
     this.setData({
-      previousArchiveDate: adjacent.previousDate ?? "",
-      nextArchiveDate: adjacent.nextDate ?? "",
+      ...patch,
+      archiveSheetVisible: false,
+      archiveDatesStatus: "idle",
+      availableArchiveDates: [],
+      archiveScrollHeightRpx: 0,
+      previousArchiveDate: "",
+      nextArchiveDate: "",
     });
+    void this.loadBoard(false);
+    if (this.data.selectedDate) {
+      void this.loadAvailableArchiveDates(false);
+    }
   },
 
   async loadAvailableArchiveDates(forceRefresh = false) {
@@ -715,6 +729,7 @@ Page<BoardPageData, BoardPageCustom>({
         todayDateKey: today,
         archiveDatesStatus: "ready",
         availableArchiveDates: cached,
+        archiveScrollHeightRpx: computeArchiveScrollHeightRpx(cached.length),
         previousArchiveDate: adjacent.previousDate ?? "",
         nextArchiveDate: adjacent.nextDate ?? "",
       });
@@ -727,12 +742,24 @@ Page<BoardPageData, BoardPageCustom>({
       archiveDatesStatus: "loading",
     });
 
-    try {
-      const dates = await fetchAvailableArchiveDates(
+    let fetchPromise = !forceRefresh
+      ? this.inFlightArchiveDatesByKey.get(cacheKey)
+      : undefined;
+    if (!fetchPromise) {
+      fetchPromise = fetchAvailableArchiveDates(
         board,
         today,
         ARCHIVE_DATES_LIMIT,
-      );
+      ).finally(() => {
+        if (this.inFlightArchiveDatesByKey.get(cacheKey) === fetchPromise) {
+          this.inFlightArchiveDatesByKey.delete(cacheKey);
+        }
+      });
+      this.inFlightArchiveDatesByKey.set(cacheKey, fetchPromise);
+    }
+
+    try {
+      const dates = await fetchPromise;
       if (requestId !== this.archiveDatesRequestSequence) {
         return;
       }
@@ -745,6 +772,7 @@ Page<BoardPageData, BoardPageCustom>({
         todayDateKey: today,
         archiveDatesStatus: "ready",
         availableArchiveDates: dates,
+        archiveScrollHeightRpx: computeArchiveScrollHeightRpx(dates.length),
         previousArchiveDate: adjacent.previousDate ?? "",
         nextArchiveDate: adjacent.nextDate ?? "",
       });
@@ -764,26 +792,15 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
 
-    this.clearUndoState();
-    this.archiveDatesRequestSequence++;
-    this.setData({
+    this.resetBoardContextForSwitch({
       activeLanguageScope: scope,
       activeLanguageLabel: formatScopeHeadingLabel(scope),
-      archiveSheetVisible: false,
-      archiveDatesStatus: "idle",
-      availableArchiveDates: [],
-      previousArchiveDate: "",
-      nextArchiveDate: "",
       ...(scrollIntoView
         ? { languageScrollIntoView: `lang-${scope}` }
         : this.data.languageScrollIntoView
           ? { languageScrollIntoView: "" }
           : {}),
     });
-    void this.loadBoard(false);
-    if (this.data.selectedDate) {
-      void this.loadAvailableArchiveDates(false);
-    }
   },
 
   onSelectPeriod(event) {
@@ -793,23 +810,12 @@ Page<BoardPageData, BoardPageCustom>({
     }
 
     const definition = getPeriodDefinition(period);
-    this.clearUndoState();
-    this.archiveDatesRequestSequence++;
-    this.setData({
+    this.resetBoardContextForSwitch({
       activePeriod: period,
       activePeriodLabel: definition.label,
       gainUnitLabel: definition.gainUnitLabel,
       archivePeriodNote: describeArchivePeriodNote(period),
-      archiveSheetVisible: false,
-      archiveDatesStatus: "idle",
-      availableArchiveDates: [],
-      previousArchiveDate: "",
-      nextArchiveDate: "",
     });
-    void this.loadBoard(false);
-    if (this.data.selectedDate) {
-      void this.loadAvailableArchiveDates(false);
-    }
   },
 
   onSelectLanguageScope(event) {
@@ -1009,15 +1015,32 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
 
-    const wasBookmarked = isSlugBookmarkedInCache(slug);
     this.inFlightBookmarkSlugs.add(slug);
-
-    const syncPromise = wasBookmarked
-      ? removeBookmark(slug)
-      : addBookmarkFromRankEntry(entry);
-    this.applyFilter();
-
+    let wasBookmarked = false;
     try {
+      if (!isBookmarksHydrated()) {
+        try {
+          await ensureBookmarksHydrated();
+        } catch (hydrationError) {
+          console.error(
+            "Failed to hydrate bookmarks before toggling:",
+            slug,
+            hydrationError,
+          );
+          wx.showToast({
+            title: "收藏状态同步中，请稍后重试",
+            icon: "none",
+          });
+          return;
+        }
+      }
+
+      wasBookmarked = isSlugBookmarkedInCache(slug);
+      const syncPromise = wasBookmarked
+        ? removeBookmark(slug)
+        : addBookmarkFromRankEntry(entry);
+      this.applyFilter();
+
       await syncPromise;
       this.applyFilter();
     } catch (error) {
@@ -1034,7 +1057,7 @@ Page<BoardPageData, BoardPageCustom>({
 
   async onToggleReadMarker(event) {
     const slug = event.currentTarget.dataset.slug;
-    if (!slug || this.inFlightReadMarkerSlugs.has(slug)) {
+    if (!slug) {
       return;
     }
 
@@ -1045,7 +1068,8 @@ Page<BoardPageData, BoardPageCustom>({
     }
 
     const wasRead = displayEntry.isRead;
-    this.inFlightReadMarkerSlugs.add(slug);
+    const actionSeq = ++this.readMarkerActionSequence;
+    this.readMarkerActionSeqBySlug.set(slug, actionSeq);
 
     const syncPromise = wasRead
       ? unmarkRepositoryAsRead(slug)
@@ -1064,19 +1088,21 @@ Page<BoardPageData, BoardPageCustom>({
 
     try {
       await syncPromise;
-      this.applyFilter();
+      if (this.readMarkerActionSeqBySlug.get(slug) === actionSeq) {
+        this.applyFilter();
+      }
     } catch (error) {
       console.error("Failed to toggle read marker:", slug, error);
-      if (this.data.undoSlug === slug) {
-        this.clearUndoState();
+      if (this.readMarkerActionSeqBySlug.get(slug) === actionSeq) {
+        if (this.data.undoSlug === slug) {
+          this.clearUndoState();
+        }
+        this.applyFilter();
+        wx.showToast({
+          title: wasRead ? "恢复未读失败，请重试" : "已读状态同步失败，请重试",
+          icon: "none",
+        });
       }
-      this.applyFilter();
-      wx.showToast({
-        title: wasRead ? "恢复未读失败，请重试" : "已读状态同步失败，请重试",
-        icon: "none",
-      });
-    } finally {
-      this.inFlightReadMarkerSlugs.delete(slug);
     }
   },
 
@@ -1087,19 +1113,25 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
 
+    const actionSeq = ++this.readMarkerActionSequence;
+    this.readMarkerActionSeqBySlug.set(slug, actionSeq);
     const syncPromise = unmarkRepositoryAsRead(slug);
     this.applyFilter();
 
     try {
       await syncPromise;
-      this.applyFilter();
+      if (this.readMarkerActionSeqBySlug.get(slug) === actionSeq) {
+        this.applyFilter();
+      }
     } catch (error) {
       console.error("Failed to undo read-hide:", slug, error);
-      this.applyFilter();
-      wx.showToast({
-        title: "撤销失败，请重试",
-        icon: "none",
-      });
+      if (this.readMarkerActionSeqBySlug.get(slug) === actionSeq) {
+        this.applyFilter();
+        wx.showToast({
+          title: "撤销失败，请重试",
+          icon: "none",
+        });
+      }
     }
   },
 
@@ -1143,15 +1175,7 @@ Page<BoardPageData, BoardPageCustom>({
     if (this.data.selectedDate) {
       void this.loadAvailableArchiveDates(false);
     }
-    if (!isPreferencesHydrated()) {
-      this.ensurePreferencesSynced();
-    }
-    if (!isBookmarksHydrated()) {
-      this.ensureBookmarksSynced();
-    }
-    if (!isReadMarkersHydrated()) {
-      this.ensureReadMarkersSynced();
-    }
+    this.ensureReaderStoresSynced();
   },
 
   syncLanguageOptions() {

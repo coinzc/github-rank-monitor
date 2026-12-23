@@ -63,3 +63,22 @@ export async function upsertReaderDocBySlugKey(
     await db.collection(collectionName).add({ data: record });
   }
 }
+
+export async function removeReaderDocsBySlugKey(
+  collectionName: string,
+  slugKey: string,
+): Promise<void> {
+  const db = wx.cloud.database();
+  const existing = await db
+    .collection(collectionName)
+    .where({ slugKey })
+    .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
+    .get();
+  const docs = existing.data as unknown as StoredSlugDoc[];
+
+  for (const doc of docs) {
+    if (doc._id) {
+      await db.collection(collectionName).doc(doc._id).remove();
+    }
+  }
+}

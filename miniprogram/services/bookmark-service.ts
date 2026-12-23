@@ -15,10 +15,10 @@ import {
   type Repository,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
-import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
 import { fetchBoardLatest } from "./board-service";
 import {
   fetchOrderedReaderDocs,
+  removeReaderDocsBySlugKey,
   upsertReaderDocBySlugKey,
   type StoredSlugDoc,
 } from "./reader-store-utils";
@@ -26,15 +26,26 @@ import { fetchRepositoriesBySlugs } from "./repository-service";
 
 interface StoredBookmarkDoc extends Bookmark, StoredSlugDoc {}
 
-let cachedBookmarks: Bookmark[] = [];
+interface PendingBookmarkOverlay {
+  readonly value: Bookmark | null;
+  readonly token: number;
+}
+
+interface OverlaySnapshot {
+  readonly slugKey: string;
+  readonly previousOverlay: PendingBookmarkOverlay | undefined;
+}
+
+let hydratedBookmarksByDocId = new Map<string, Bookmark>();
+const confirmedLocalChanges = new Map<string, Bookmark | null>();
+const pendingOverlays = new Map<string, PendingBookmarkOverlay>();
+const activeMutationBySlug = new Map<string, number>();
+const inFlightWriteBySlugKey = new Map<string, Promise<unknown>>();
+const inFlightShelfUpdateSlugs = new Set<string>();
 let hasHydrated = false;
 let inFlightHydration: Promise<Bookmark[]> | null = null;
 let hydrationSequence = 0;
 let mutationSequence = 0;
-const pendingOverlays = new Map<string, Bookmark | null>();
-const activeMutationBySlug = new Map<string, number>();
-const inFlightMutationCountBySlug = new Map<string, number>();
-const inFlightShelfUpdateSlugs = new Set<string>();
 
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   const totalStars = isNonNegativeFiniteNumber(doc.totalStars)
@@ -57,57 +68,73 @@ function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   };
 }
 
-function applyOverlays(baseBookmarks: readonly Bookmark[]): Bookmark[] {
-  const byDocId = new Map<string, Bookmark>();
-  for (const bookmark of baseBookmarks) {
-    byDocId.set(repositoryDocId(bookmark.slug), bookmark);
-  }
-  for (const [docId, overlay] of pendingOverlays.entries()) {
-    if (overlay === null) {
+function composeBookmarkMap(): Map<string, Bookmark> {
+  const byDocId = new Map(hydratedBookmarksByDocId);
+  for (const [docId, committed] of confirmedLocalChanges.entries()) {
+    if (committed === null) {
       byDocId.delete(docId);
     } else {
-      byDocId.set(docId, overlay);
+      byDocId.set(docId, committed);
     }
   }
-  return sortBookmarksNewestFirst([...byDocId.values()]);
+  for (const [docId, overlay] of pendingOverlays.entries()) {
+    if (overlay.value === null) {
+      byDocId.delete(docId);
+    } else {
+      byDocId.set(docId, overlay.value);
+    }
+  }
+  return byDocId;
 }
 
-async function fetchAllReaderBookmarks(): Promise<Bookmark[]> {
+function composeBookmarkList(): Bookmark[] {
+  return sortBookmarksNewestFirst(Array.from(composeBookmarkMap().values()));
+}
+
+async function fetchAllReaderBookmarks(): Promise<Map<string, Bookmark>> {
   const docs = await fetchOrderedReaderDocs<StoredBookmarkDoc>(
     COLLECTIONS.READER_BOOKMARKS,
     "bookmarkedAt",
   );
-  const results: Bookmark[] = [];
+  const byDocId = new Map<string, Bookmark>();
   for (const doc of docs) {
     if (doc?.slug && doc?.bookmarkedAt) {
-      results.push(toPlainBookmark(doc));
+      const bookmark = toPlainBookmark(doc);
+      const docId = repositoryDocId(bookmark.slug);
+      const existing = byDocId.get(docId);
+      if (!existing || bookmark.bookmarkedAt > existing.bookmarkedAt) {
+        byDocId.set(docId, bookmark);
+      }
     }
   }
-  return results;
+  return byDocId;
 }
 
 async function hydrateBookmarks(force = false): Promise<Bookmark[]> {
   if (hasHydrated && !force) {
-    return applyOverlays(cachedBookmarks);
+    return composeBookmarkList();
   }
 
   if (inFlightHydration && !force) {
     return inFlightHydration;
   }
 
+  if (force && inFlightWriteBySlugKey.size > 0) {
+    await Promise.allSettled(Array.from(inFlightWriteBySlugKey.values()));
+  }
+
   const requestId = ++hydrationSequence;
+  const startMutationSequence = mutationSequence;
   const request = fetchAllReaderBookmarks()
-    .then((remoteBookmarks) => {
+    .then((remoteMap) => {
       if (requestId === hydrationSequence) {
-        cachedBookmarks = applyOverlays(remoteBookmarks);
-        for (const slugKey of Array.from(pendingOverlays.keys())) {
-          if ((inFlightMutationCountBySlug.get(slugKey) ?? 0) === 0) {
-            pendingOverlays.delete(slugKey);
-          }
+        hydratedBookmarksByDocId = remoteMap;
+        if (force && mutationSequence === startMutationSequence) {
+          confirmedLocalChanges.clear();
         }
         hasHydrated = true;
       }
-      return applyOverlays(cachedBookmarks);
+      return composeBookmarkList();
     })
     .finally(() => {
       if (inFlightHydration === request) {
@@ -136,13 +163,12 @@ export function hydrateBookmarksSilently(): void {
 export function getBookmarkInCache(slug: RepositorySlug): Bookmark | null {
   const targetKey = repositoryDocId(slug);
   if (pendingOverlays.has(targetKey)) {
-    return pendingOverlays.get(targetKey) ?? null;
+    return pendingOverlays.get(targetKey)?.value ?? null;
   }
-  return (
-    cachedBookmarks.find(
-      (bookmark) => repositoryDocId(bookmark.slug) === targetKey,
-    ) ?? null
-  );
+  if (confirmedLocalChanges.has(targetKey)) {
+    return confirmedLocalChanges.get(targetKey) ?? null;
+  }
+  return hydratedBookmarksByDocId.get(targetKey) ?? null;
 }
 
 export function isSlugBookmarkedInCache(slug: RepositorySlug): boolean {
@@ -159,81 +185,69 @@ export async function getRepositoryBookmark(
   return getBookmarkInCache(slug);
 }
 
-function beginSlugMutation(slugKey: string): number {
-  const token = ++mutationSequence;
-  activeMutationBySlug.set(slugKey, token);
-  inFlightMutationCountBySlug.set(
+function captureOverlaySnapshot(slugKey: string): OverlaySnapshot {
+  return {
     slugKey,
-    (inFlightMutationCountBySlug.get(slugKey) ?? 0) + 1,
-  );
-  return token;
+    previousOverlay: pendingOverlays.get(slugKey),
+  };
 }
 
-function endSlugMutation(slugKey: string): void {
-  const nextCount = (inFlightMutationCountBySlug.get(slugKey) ?? 1) - 1;
-  if (nextCount <= 0) {
-    inFlightMutationCountBySlug.delete(slugKey);
+function restoreOverlaySnapshot(snapshot: OverlaySnapshot): void {
+  if (snapshot.previousOverlay) {
+    pendingOverlays.set(snapshot.slugKey, snapshot.previousOverlay);
   } else {
-    inFlightMutationCountBySlug.set(slugKey, nextCount);
+    pendingOverlays.delete(snapshot.slugKey);
   }
 }
 
-function rollbackSlugOverlay(
+function queueSerializedSlugMutation<T>(
   slugKey: string,
-  hadPendingOverlay: boolean,
-  previousOverlay: Bookmark | null | undefined,
-  previousCached: Bookmark | null,
-): void {
-  if (hadPendingOverlay) {
-    pendingOverlays.set(slugKey, previousOverlay ?? null);
-  } else {
-    pendingOverlays.delete(slugKey);
-  }
-  const withoutTarget = cachedBookmarks.filter(
-    (bookmark) => repositoryDocId(bookmark.slug) !== slugKey,
-  );
-  cachedBookmarks = applyOverlays(
-    previousCached ? [...withoutTarget, previousCached] : withoutTarget,
-  );
-}
+  operation: () => Promise<T>,
+): Promise<T> {
+  const priorWrite = inFlightWriteBySlugKey.get(slugKey) ?? Promise.resolve();
+  const nextWrite = priorWrite
+    .catch(() => undefined)
+    .then(operation);
 
-async function persistNewBookmark(bookmark: Bookmark): Promise<Bookmark> {
-  const slugKey = repositoryDocId(bookmark.slug);
-  const mutationToken = beginSlugMutation(slugKey);
-  const hadPendingOverlay = pendingOverlays.has(slugKey);
-  const previousOverlay = pendingOverlays.get(slugKey);
-  const previousCached =
-    cachedBookmarks.find(
-      (existing) => repositoryDocId(existing.slug) === slugKey,
-    ) ?? null;
-
-  pendingOverlays.set(slugKey, bookmark);
-  cachedBookmarks = applyOverlays(cachedBookmarks);
-
-  try {
-    await upsertReaderDocBySlugKey(COLLECTIONS.READER_BOOKMARKS, slugKey, {
-      slugKey,
-      ...bookmark,
+  inFlightWriteBySlugKey.set(slugKey, nextWrite);
+  nextWrite
+    .catch(() => undefined)
+    .finally(() => {
+      if (inFlightWriteBySlugKey.get(slugKey) === nextWrite) {
+        inFlightWriteBySlugKey.delete(slugKey);
+      }
     });
 
-    if (activeMutationBySlug.get(slugKey) === mutationToken) {
-      pendingOverlays.set(slugKey, bookmark);
-      cachedBookmarks = applyOverlays(cachedBookmarks);
-    }
-    return bookmark;
-  } catch (error) {
-    if (activeMutationBySlug.get(slugKey) === mutationToken) {
-      rollbackSlugOverlay(
+  return nextWrite;
+}
+
+function persistNewBookmark(bookmark: Bookmark): Promise<Bookmark> {
+  const slugKey = repositoryDocId(bookmark.slug);
+  const mutationToken = ++mutationSequence;
+  activeMutationBySlug.set(slugKey, mutationToken);
+  const snapshot = captureOverlaySnapshot(slugKey);
+
+  pendingOverlays.set(slugKey, { value: bookmark, token: mutationToken });
+
+  return queueSerializedSlugMutation(slugKey, async () => {
+    try {
+      await upsertReaderDocBySlugKey(COLLECTIONS.READER_BOOKMARKS, slugKey, {
         slugKey,
-        hadPendingOverlay,
-        previousOverlay,
-        previousCached,
-      );
+        ...bookmark,
+      });
+
+      confirmedLocalChanges.set(slugKey, bookmark);
+      if (pendingOverlays.get(slugKey)?.token === mutationToken) {
+        pendingOverlays.delete(slugKey);
+      }
+      return bookmark;
+    } catch (error) {
+      if (activeMutationBySlug.get(slugKey) === mutationToken) {
+        restoreOverlaySnapshot(snapshot);
+      }
+      throw error;
     }
-    throw error;
-  } finally {
-    endSlugMutation(slugKey);
-  }
+  });
 }
 
 export function addBookmark(repository: Repository): Promise<Bookmark> {
@@ -249,131 +263,100 @@ export function addBookmarkFromRankEntry(entry: RankEntry): Promise<Bookmark> {
   return persistNewBookmark(bookmark);
 }
 
-export async function removeBookmark(slug: RepositorySlug): Promise<void> {
-  const db = wx.cloud.database();
+export function removeBookmark(slug: RepositorySlug): Promise<void> {
   const slugKey = repositoryDocId(slug);
-  const mutationToken = beginSlugMutation(slugKey);
-  const hadPendingOverlay = pendingOverlays.has(slugKey);
-  const previousOverlay = pendingOverlays.get(slugKey);
-  const previousCached =
-    cachedBookmarks.find(
-      (existing) => repositoryDocId(existing.slug) === slugKey,
-    ) ?? null;
+  const mutationToken = ++mutationSequence;
+  activeMutationBySlug.set(slugKey, mutationToken);
+  const snapshot = captureOverlaySnapshot(slugKey);
 
-  pendingOverlays.set(slugKey, null);
-  cachedBookmarks = applyOverlays(cachedBookmarks);
+  pendingOverlays.set(slugKey, { value: null, token: mutationToken });
 
-  try {
-    const existing = await db
-      .collection(COLLECTIONS.READER_BOOKMARKS)
-      .where({ slugKey })
-      .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
-      .get();
-    const docs = existing.data as unknown as StoredBookmarkDoc[];
+  return queueSerializedSlugMutation(slugKey, async () => {
+    try {
+      await removeReaderDocsBySlugKey(COLLECTIONS.READER_BOOKMARKS, slugKey);
 
-    for (const doc of docs) {
-      if (doc._id) {
-        await db
-          .collection(COLLECTIONS.READER_BOOKMARKS)
-          .doc(doc._id)
-          .remove();
+      hydratedBookmarksByDocId.delete(slugKey);
+      confirmedLocalChanges.set(slugKey, null);
+      if (pendingOverlays.get(slugKey)?.token === mutationToken) {
+        pendingOverlays.delete(slugKey);
       }
+    } catch (error) {
+      if (activeMutationBySlug.get(slugKey) === mutationToken) {
+        restoreOverlaySnapshot(snapshot);
+      }
+      throw error;
     }
-
-    if (activeMutationBySlug.get(slugKey) === mutationToken) {
-      pendingOverlays.set(slugKey, null);
-      cachedBookmarks = applyOverlays(cachedBookmarks);
-    }
-  } catch (error) {
-    if (activeMutationBySlug.get(slugKey) === mutationToken) {
-      rollbackSlugOverlay(
-        slugKey,
-        hadPendingOverlay,
-        previousOverlay,
-        previousCached,
-      );
-    }
-    throw error;
-  } finally {
-    endSlugMutation(slugKey);
-  }
+  });
 }
 
-export async function updateBookmarkShelf(
+export function updateBookmarkShelf(
   slug: RepositorySlug,
   shelf: BookmarkShelf,
 ): Promise<Bookmark> {
   const nextShelf = normalizeBookmarkShelf(shelf);
   const slugKey = repositoryDocId(slug);
   if (inFlightShelfUpdateSlugs.has(slugKey)) {
-    throw new Error(`Shelf update already in flight for ${slug}`);
+    return Promise.reject(new Error(`Shelf update already in flight for ${slug}`));
   }
 
-  const mutationToken = beginSlugMutation(slugKey);
+  const mutationToken = ++mutationSequence;
+  activeMutationBySlug.set(slugKey, mutationToken);
   inFlightShelfUpdateSlugs.add(slugKey);
 
-  const hadPendingOverlay = pendingOverlays.has(slugKey);
-  const previousOverlay = pendingOverlays.get(slugKey);
-  const previousCached =
-    cachedBookmarks.find(
-      (bookmark) => repositoryDocId(bookmark.slug) === slugKey,
-    ) ?? null;
+  const snapshot = captureOverlaySnapshot(slugKey);
   const previousBookmark = getBookmarkInCache(slug);
 
   if (previousBookmark) {
-    const optimisticBookmark: Bookmark = {
-      ...previousBookmark,
-      shelf: nextShelf,
-    };
-    pendingOverlays.set(slugKey, optimisticBookmark);
-    cachedBookmarks = applyOverlays(cachedBookmarks);
+    pendingOverlays.set(slugKey, {
+      value: {
+        ...previousBookmark,
+        shelf: nextShelf,
+      },
+      token: mutationToken,
+    });
   }
 
-  try {
-    const db = wx.cloud.database();
-    const existing = await db
-      .collection(COLLECTIONS.READER_BOOKMARKS)
-      .where({ slugKey })
-      .limit(1)
-      .get();
-    const existingDoc = (existing.data as unknown as StoredBookmarkDoc[])[0];
+  return queueSerializedSlugMutation(slugKey, async () => {
+    try {
+      const db = wx.cloud.database();
+      const existing = await db
+        .collection(COLLECTIONS.READER_BOOKMARKS)
+        .where({ slugKey })
+        .limit(1)
+        .get();
+      const existingDoc = (existing.data as unknown as StoredBookmarkDoc[])[0];
 
-    if (!existingDoc?._id) {
-      throw new Error(`Bookmark document not found for ${slug}`);
+      if (!existingDoc?._id) {
+        throw new Error(`Bookmark document not found for ${slug}`);
+      }
+
+      await db
+        .collection(COLLECTIONS.READER_BOOKMARKS)
+        .doc(existingDoc._id)
+        .update({
+          data: { shelf: nextShelf },
+        });
+
+      const updatedBookmark: Bookmark = {
+        ...(previousBookmark ?? toPlainBookmark(existingDoc)),
+        shelf: nextShelf,
+      };
+
+      confirmedLocalChanges.set(slugKey, updatedBookmark);
+      if (pendingOverlays.get(slugKey)?.token === mutationToken) {
+        pendingOverlays.delete(slugKey);
+      }
+
+      return updatedBookmark;
+    } catch (error) {
+      if (activeMutationBySlug.get(slugKey) === mutationToken) {
+        restoreOverlaySnapshot(snapshot);
+      }
+      throw error;
+    } finally {
+      inFlightShelfUpdateSlugs.delete(slugKey);
     }
-
-    await db
-      .collection(COLLECTIONS.READER_BOOKMARKS)
-      .doc(existingDoc._id)
-      .update({
-        data: { shelf: nextShelf },
-      });
-
-    const updatedBookmark: Bookmark = {
-      ...(previousBookmark ?? toPlainBookmark(existingDoc)),
-      shelf: nextShelf,
-    };
-
-    if (activeMutationBySlug.get(slugKey) === mutationToken) {
-      pendingOverlays.set(slugKey, updatedBookmark);
-      cachedBookmarks = applyOverlays(cachedBookmarks);
-    }
-
-    return updatedBookmark;
-  } catch (error) {
-    if (activeMutationBySlug.get(slugKey) === mutationToken) {
-      rollbackSlugOverlay(
-        slugKey,
-        hadPendingOverlay,
-        previousOverlay,
-        previousCached,
-      );
-    }
-    throw error;
-  } finally {
-    endSlugMutation(slugKey);
-    inFlightShelfUpdateSlugs.delete(slugKey);
-  }
+  });
 }
 
 export async function loadEnrichedBookmarks(
@@ -394,9 +377,9 @@ export async function loadEnrichedBookmarks(
     fetchBoardLatest(DAILY_ALL_BOARD).catch(() => null),
   ]);
 
-  // Re-apply latest local cache/overlays so concurrent shelf changes or removals
+  // Re-compose latest local cache/overlays so concurrent shelf changes or removals
   // made while repository metadata was loading are never clobbered.
-  const latestBookmarks = applyOverlays(cachedBookmarks);
+  const latestBookmarks = composeBookmarkList();
   return mergeBookmarksWithRepositories(
     latestBookmarks,
     repositoriesByDocId,

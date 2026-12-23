@@ -399,18 +399,23 @@
               >{{item.newbornLabel}}</text>
             </view>
 
-            <text class="repo-title entry-repo-name">{{item.name}}</text>
+            <text class="repo-title entry-name">{{item.name}}</text>
 
             <text class="entry-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
             <view class="entry-meta">
               <view class="meta-cluster">
-                <view
-                  wx:if="{{item.primaryLanguage}}"
-                  class="lang-dot"
-                  style="background-color: {{item.languageColor}};"
-                />
-                <text class="meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}{{item.metaSecondary}}</text>
+                <view class="meta-lang" wx:if="{{item.primaryLanguage}}">
+                  <view
+                    class="lang-dot"
+                    style="background-color: {{item.languageColor}};"
+                  />
+                  <text class="meta-item">{{item.primaryLanguage}}</text>
+                </view>
+                <text class="meta-sep" wx:if="{{item.primaryLanguage}}">·</text>
+                <text class="num meta-item">★ {{item.totalStarsLabel}}</text>
+                <text class="meta-sep" wx:if="{{item.streakLabel}}">·</text>
+                <text class="num meta-item" wx:if="{{item.streakLabel}}">{{item.streakLabel}}</text>
               </view>
 
               <view class="gain-cluster">
@@ -470,13 +475,13 @@
   </view>
 
   <!-- Real Available-Archive-Dates Bottom Sheet -->
-  <view
-    wx:if="{{archiveSheetVisible}}"
-    class="archive-sheet-mask"
-    catchtouchmove="noop"
-    bind:tap="onCloseArchiveSheet"
-  >
-    <view class="archive-sheet-panel" catch:tap="noop">
+  <view wx:if="{{archiveSheetVisible}}" class="archive-sheet-root">
+    <view
+      class="archive-sheet-backdrop"
+      catchtouchmove="noop"
+      bind:tap="onCloseArchiveSheet"
+    />
+    <view class="archive-sheet-panel">
       <view class="archive-sheet-handle" />
 
       <view class="archive-sheet-header">
@@ -530,6 +535,7 @@
       <scroll-view
         wx:else
         class="archive-date-scroll"
+        style="height: {{archiveScrollHeightRpx}}rpx;"
         scroll-y="{{true}}"
         enhanced="{{true}}"
         show-scrollbar="{{false}}"

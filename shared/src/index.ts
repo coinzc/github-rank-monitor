@@ -62,6 +62,7 @@ export {
   buildReadMarkerMap,
   createReadMarker,
   isRankEntryRead,
+  mergeReadMarkerPair,
   sortReadMarkersNewestFirst,
   type ReadMarker,
   type ReadMarkerMetadata,

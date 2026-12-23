@@ -3,6 +3,7 @@ import {
   buildReadMarkerMap,
   createReadMarker,
   isRankEntryRead,
+  mergeReadMarkerPair,
   projectBoardRankEntries,
   sortReadMarkersNewestFirst,
   type RankEntry,
@@ -252,6 +253,27 @@ describe("ReadMarker optional metadata creation and merging", () => {
       lastReadAt: "2026-12-23T09:00:00.000Z",
       primaryLanguage: "TypeScript",
       summary: "最新全栈 React 框架",
+    });
+
+    // mergeReadMarkerPair keeps newer timestamp while backfilling metadata from older marker
+    expect(
+      mergeReadMarkerPair(
+        {
+          slug: "astral-sh/uv",
+          lastReadAt: "2026-12-23T08:00:00.000Z",
+        },
+        {
+          slug: "astral-sh/uv",
+          lastReadAt: "2026-12-20T08:00:00.000Z",
+          primaryLanguage: "Rust",
+          summary: "极速 Python 包管理器",
+        },
+      ),
+    ).toEqual({
+      slug: "astral-sh/uv",
+      lastReadAt: "2026-12-23T08:00:00.000Z",
+      primaryLanguage: "Rust",
+      summary: "极速 Python 包管理器",
     });
   });
 });
