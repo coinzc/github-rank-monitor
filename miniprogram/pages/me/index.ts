@@ -23,7 +23,11 @@ import {
 } from "../../services/read-marker-service";
 import { formatUtc8DateTime } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
-import { getNavMetrics } from "../../utils/nav-metrics";
+import {
+  DEFAULT_NAV_METRICS,
+  getNavMetrics,
+  pickNavMetricsPatch,
+} from "../../utils/nav-metrics";
 
 const READ_MARKER_PAGE_STEP = 20;
 
@@ -128,7 +132,6 @@ function toDisplayReadMarker(marker: ReadMarker): DisplayReadMarker {
   };
 }
 
-const initialNavMetrics = getNavMetrics();
 const initialPartition = partitionLanguageScopes(
   getCachedPinnedLanguageScopes(),
 );
@@ -138,9 +141,9 @@ Page<MePageData, MePageCustom>({
   preferenceSaveSequence: 0,
 
   data: {
-    navTopPx: initialNavMetrics.navTopPx,
-    navHeightPx: initialNavMetrics.navHeightPx,
-    capsuleRightPx: initialNavMetrics.capsuleRightPx,
+    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
+    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
+    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
     preferencesReady: isPreferencesHydrated(),
     isLoadingPreferences: false,
     preferencesLoadError: "",
@@ -172,6 +175,10 @@ Page<MePageData, MePageCustom>({
   },
 
   onShow() {
+    const navPatch = pickNavMetricsPatch(this.data);
+    if (navPatch) {
+      this.setData(navPatch);
+    }
     this.refreshLanguageView();
     this.refreshReadMarkerView();
     if (!isPreferencesHydrated()) {

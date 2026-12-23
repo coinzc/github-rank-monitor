@@ -2,6 +2,7 @@ import {
   PERIODS,
   getPeriodDefinition,
   projectTrajectorySeries,
+  sanitizeHomepageUrl,
   toUtc8DateKey,
   type Brief,
   type Period,
@@ -20,10 +21,17 @@ import { fetchRepositoryBySlug } from "../../services/repository-service";
 import {
   formatCompactNumber,
   formatGainCount,
+  formatHomepageDisplay,
+  formatPushFreshness,
+  formatRepositoryAgePill,
   formatUtc8DateTime,
 } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
-import { getNavMetrics } from "../../utils/nav-metrics";
+import {
+  DEFAULT_NAV_METRICS,
+  getNavMetrics,
+  pickNavMetricsPatch,
+} from "../../utils/nav-metrics";
 import {
   drawTrajectoryChart,
   type TrajectoryChartMetric,
@@ -41,9 +49,14 @@ interface DetailPageData {
   owner: string;
   name: string;
   url: string;
+  homepage: string;
+  homepageDisplay: string;
   primaryLanguage: string;
   languageColor: string;
   license: string;
+  createdAgeLabel: string;
+  isNewborn: boolean;
+  pushedFreshnessLabel: string;
   description: string;
   brief: Brief | null;
   isBookmarked: boolean;
@@ -75,6 +88,7 @@ interface DetailPageCustom {
   ): void;
   onToggleBookmark(): Promise<void>;
   onCopyUrl(): void;
+  onCopyHomepage(): void;
   onRetry(): void;
 }
 
@@ -134,8 +148,6 @@ function resolvePeriodGain(
   };
 }
 
-const initialNavMetrics = getNavMetrics();
-
 Page<DetailPageData, DetailPageCustom>({
   activePeriod: "daily",
   targetSlug: "",
@@ -145,18 +157,23 @@ Page<DetailPageData, DetailPageCustom>({
   trajectorySeries: null,
 
   data: {
-    navTopPx: initialNavMetrics.navTopPx,
-    navHeightPx: initialNavMetrics.navHeightPx,
-    capsuleRightPx: initialNavMetrics.capsuleRightPx,
+    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
+    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
+    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
     canNavigateBack: true,
     status: "loading",
     slug: "",
     owner: "",
     name: "",
     url: "",
+    homepage: "",
+    homepageDisplay: "",
     primaryLanguage: "",
     languageColor: getLanguageColor(null),
     license: "",
+    createdAgeLabel: "",
+    isNewborn: false,
+    pushedFreshnessLabel: "",
     description: "",
     brief: null,
     isBookmarked: false,
@@ -197,6 +214,10 @@ Page<DetailPageData, DetailPageCustom>({
   },
 
   onShow() {
+    const navPatch = pickNavMetricsPatch(this.data);
+    if (navPatch) {
+      this.setData(navPatch);
+    }
     if (this.targetSlug && !this.bookmarkSyncInFlight) {
       this.setData({ isBookmarked: isBookmarkedInCache(this.targetSlug) });
     }
@@ -238,6 +259,21 @@ Page<DetailPageData, DetailPageCustom>({
       success: () => {
         wx.showToast({
           title: "已复制仓库链接",
+          icon: "success",
+        });
+      },
+    });
+  },
+
+  onCopyHomepage() {
+    if (!this.data.homepage) {
+      return;
+    }
+    wx.setClipboardData({
+      data: this.data.homepage,
+      success: () => {
+        wx.showToast({
+          title: "已复制官网链接",
           icon: "success",
         });
       },
@@ -367,7 +403,8 @@ Page<DetailPageData, DetailPageCustom>({
       void markRepositoryAsRead(repository.slug).catch((error) => {
         console.warn("Silent read-marker update failed:", error);
       });
-      const today = toUtc8DateKey(new Date());
+      const now = new Date();
+      const today = toUtc8DateKey(now);
       const series = projectTrajectorySeries(repository.trajectory, today);
       this.trajectorySeries = series;
 
@@ -376,6 +413,13 @@ Page<DetailPageData, DetailPageCustom>({
         this.activePeriod,
       );
       const rankedTimestamp = repository.latestRankedAt ?? repository.updatedAt;
+      const agePill = formatRepositoryAgePill(repository.createdAt, now);
+      const pushedFreshnessLabel = formatPushFreshness(
+        repository.pushedAt,
+        now,
+      );
+      const homepage = sanitizeHomepageUrl(repository.homepage) ?? "";
+      const homepageDisplay = homepage ? formatHomepageDisplay(homepage) : "";
       const trajectorySummary =
         series.points.length > 0
           ? `近 30 天共 ${series.points.length} 天在榜 · 最高 #${series.bestRank}`
@@ -388,9 +432,14 @@ Page<DetailPageData, DetailPageCustom>({
           owner: repository.owner,
           name: repository.name,
           url: repository.url,
+          homepage,
+          homepageDisplay,
           primaryLanguage: repository.primaryLanguage ?? "",
           languageColor: getLanguageColor(repository.primaryLanguage),
           license: repository.license ?? "",
+          createdAgeLabel: agePill.label,
+          isNewborn: agePill.isNewborn,
+          pushedFreshnessLabel,
           description: repository.description ?? "",
           brief: repository.brief ?? null,
           markedAsRead: true,

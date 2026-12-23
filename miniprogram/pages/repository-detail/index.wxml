@@ -40,6 +40,14 @@
             <text>{{primaryLanguage}}</text>
           </view>
           <text class="mono hero-chip" wx:if="{{license}}">{{license}}</text>
+          <text
+            class="num hero-chip {{isNewborn ? 'hero-chip--gold' : ''}}"
+            wx:if="{{createdAgeLabel}}"
+          >{{createdAgeLabel}}</text>
+          <text
+            class="num hero-chip hero-chip--muted"
+            wx:if="{{pushedFreshnessLabel}}"
+          >{{pushedFreshnessLabel}}</text>
           <text class="hero-chip hero-chip--muted" wx:if="{{markedAsRead}}">已读</text>
         </view>
         <text class="num hero-ranked-time" wx:if="{{latestRankedLabel}}">最近上榜 {{latestRankedLabel}}</text>
@@ -77,6 +85,20 @@
         <text class="num metric-value {{hasPeriodGain ? 'metric-value--gain' : ''}}">{{periodGainValueLabel}}</text>
         <text class="metric-label {{hasPeriodGain ? 'metric-label--gain' : ''}}">{{periodGainTitleLabel}}</text>
       </view>
+    </view>
+
+    <!-- Optional Official Homepage Clipboard Copy Strip (ADR-0001: clipboard only, zero web-view) -->
+    <view
+      class="astral-card homepage-strip"
+      wx:if="{{homepage}}"
+      hover-class="press"
+      bind:tap="onCopyHomepage"
+    >
+      <view class="homepage-strip__meta">
+        <text class="homepage-strip__label">官网主页</text>
+        <text class="mono homepage-strip__url">{{homepageDisplay}}</text>
+      </view>
+      <text class="homepage-strip__action">复制链接</text>
     </view>
 
     <!-- Editorial Brief Dossier (retains neutral '项目速览' heading per ADR-0001) -->
@@ -167,12 +189,20 @@
   </view>
 
   <!-- Frosted Obsidian Action Dock -->
-  <view class="action-bar" wx:if="{{status === 'ready'}}">
+  <view class="action-bar {{homepage ? 'action-bar--tri' : ''}}" wx:if="{{status === 'ready'}}">
     <view class="copy-btn" hover-class="press-copy" bind:tap="onCopyUrl">
-      复制 GitHub 链接
+      {{homepage ? '复制 GitHub' : '复制 GitHub 链接'}}
+    </view>
+    <view
+      class="homepage-btn"
+      wx:if="{{homepage}}"
+      hover-class="press"
+      bind:tap="onCopyHomepage"
+    >
+      复制官网
     </view>
     <button class="share-btn" open-type="share" hover-class="press">
-      转发给好友
+      {{homepage ? '转发好友' : '转发给好友'}}
     </button>
   </view>
 </view>

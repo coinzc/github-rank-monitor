@@ -11,7 +11,11 @@ import {
 } from "../../services/bookmark-service";
 import { formatCompactNumber, formatUtc8DateTime } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
-import { getNavMetrics } from "../../utils/nav-metrics";
+import {
+  DEFAULT_NAV_METRICS,
+  getNavMetrics,
+  pickNavMetricsPatch,
+} from "../../utils/nav-metrics";
 
 type PageStatus = "loading" | "ready" | "error";
 
@@ -88,17 +92,15 @@ function countCurrentlyRanked(bookmarks: readonly EnrichedBookmark[]): number {
   );
 }
 
-const initialNavMetrics = getNavMetrics();
-
 Page<BookmarksPageData, BookmarksPageCustom>({
   requestSequence: 0,
   allBookmarks: [],
   removingDocIds: new Set<string>(),
 
   data: {
-    navTopPx: initialNavMetrics.navTopPx,
-    navHeightPx: initialNavMetrics.navHeightPx,
-    capsuleRightPx: initialNavMetrics.capsuleRightPx,
+    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
+    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
+    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
     status: "loading",
     keyword: "",
     totalCount: 0,
@@ -117,6 +119,10 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   onShow() {
+    const navPatch = pickNavMetricsPatch(this.data);
+    if (navPatch) {
+      this.setData(navPatch);
+    }
     void this.loadBookmarks({
       forceRefresh: false,
       showLoading: this.allBookmarks.length === 0,

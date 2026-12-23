@@ -17,6 +17,9 @@ export interface GitHubRepositoryMetadata {
   readonly forks: number;
   readonly license: string | null;
   readonly topics: readonly string[];
+  readonly createdAt?: string | null;
+  readonly pushedAt?: string | null;
+  readonly homepage?: string | null;
 }
 
 export interface GitHubDataSource {

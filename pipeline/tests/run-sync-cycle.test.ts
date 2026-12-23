@@ -20,6 +20,7 @@ import {
   type RepositorySlug,
   type Snapshot,
 } from "@github-rank-monitor/shared";
+import { createGitHubHttpDataSource } from "../src/adapters/github-http-data-source.js";
 import type {
   BriefGenerationInput,
   BriefGenerator,
@@ -224,6 +225,7 @@ describe("runSyncCycle", () => {
           isNewEntry: false,
           consecutiveDays: 1,
           cumulativeAppearances: null,
+          createdAt: null,
         },
         {
           rank: 2,
@@ -239,6 +241,7 @@ describe("runSyncCycle", () => {
           isNewEntry: false,
           consecutiveDays: 1,
           cumulativeAppearances: null,
+          createdAt: null,
         },
         {
           rank: 3,
@@ -254,6 +257,7 @@ describe("runSyncCycle", () => {
           isNewEntry: false,
           consecutiveDays: 1,
           cumulativeAppearances: null,
+          createdAt: null,
         },
       ],
     });
@@ -270,6 +274,9 @@ describe("runSyncCycle", () => {
       forks: 27320,
       license: "MIT",
       topics: ["react", "nextjs"],
+      createdAt: null,
+      pushedAt: null,
+      homepage: null,
       brief: null,
       searchText: "vercel/next.js typescript react nextjs the react framework",
       searchTokens: [
@@ -300,6 +307,9 @@ describe("runSyncCycle", () => {
       forks: 28100,
       license: null,
       topics: [],
+      createdAt: null,
+      pushedAt: null,
+      homepage: null,
       brief: null,
       searchText:
         "sindresorhus/awesome awesome lists about all kinds of interesting topics",
@@ -1486,5 +1496,224 @@ describe("runSyncCycle", () => {
     expect(
       (await store.getRepository("home/featured"))?.brief?.oneLinePositioning,
     ).toBe("速览 home/featured");
+  });
+
+  test("extracts created_at, pushed_at, and sanitized HTTP/HTTPS homepage via GitHub HTTP adapter without extra requests and materializes createdAt onto board_latest and snapshots", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+    const requestedUrls: string[] = [];
+
+    const stubFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+
+      if (url === "https://github.com/trending?since=daily") {
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+
+      if (url === "https://api.github.com/repos/vercel/next.js") {
+        return new Response(
+          JSON.stringify({
+            description: "The React Framework",
+            language: "TypeScript",
+            stargazers_count: 128500,
+            forks_count: 27320,
+            license: { spdx_id: "MIT" },
+            topics: ["react", "nextjs"],
+            created_at: "2026-12-05T08:00:00Z",
+            pushed_at: "2026-12-18T10:30:00Z",
+            homepage: "  https://nextjs.org  ",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url === "https://api.github.com/repos/astral-sh/ruff") {
+        return new Response(
+          JSON.stringify({
+            description: "Fast Python linter",
+            language: "Rust",
+            stargazers_count: 34000,
+            forks_count: 1100,
+            license: { spdx_id: "MIT" },
+            topics: ["python"],
+            created_at: "2022-08-09T12:00:00Z",
+            pushed_at: "2026-12-18T09:00:00Z",
+            homepage: "javascript:alert(1)",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url === "https://api.github.com/repos/sindresorhus/awesome") {
+        return new Response(
+          JSON.stringify({
+            description: "Awesome lists",
+            language: null,
+            stargazers_count: 340500,
+            forks_count: 28100,
+            license: null,
+            topics: [],
+            created_at: null,
+            pushed_at: "",
+            homepage: "   ",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const github = createGitHubHttpDataSource({ fetch: stubFetch });
+
+    await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    // Zero additional HTTP requests beyond Trending HTML + 1 metadata request per Repository
+    expect(requestedUrls).toEqual([
+      "https://github.com/trending?since=daily",
+      "https://api.github.com/repos/vercel/next.js",
+      "https://api.github.com/repos/astral-sh/ruff",
+      "https://api.github.com/repos/sindresorhus/awesome",
+    ]);
+
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      createdAt: "2026-12-05T08:00:00Z",
+      pushedAt: "2026-12-18T10:30:00Z",
+      homepage: "https://nextjs.org",
+    });
+    expect(await store.getRepository("astral-sh/ruff")).toMatchObject({
+      createdAt: "2022-08-09T12:00:00Z",
+      pushedAt: "2026-12-18T09:00:00Z",
+      homepage: null,
+    });
+    expect(await store.getRepository("sindresorhus/awesome")).toMatchObject({
+      createdAt: null,
+      pushedAt: null,
+      homepage: null,
+    });
+
+    const boardLatest = store.inspectBoardLatest("daily:all");
+    expect(boardLatest?.entries.map((entry) => entry.createdAt)).toEqual([
+      "2026-12-05T08:00:00Z",
+      "2022-08-09T12:00:00Z",
+      null,
+    ]);
+
+    const dailyArchive = store.inspectDailyArchive("daily:all", "2026-12-18");
+    expect(dailyArchive?.entries.map((entry) => entry.createdAt)).toEqual([
+      "2026-12-05T08:00:00Z",
+      "2022-08-09T12:00:00Z",
+      null,
+    ]);
+
+    const fineSnapshots = store.inspectFineSnapshots("daily:all");
+    expect(fineSnapshots).toHaveLength(1);
+    expect(fineSnapshots[0]?.entries.map((entry) => entry.createdAt)).toEqual([
+      "2026-12-05T08:00:00Z",
+      "2022-08-09T12:00:00Z",
+      null,
+    ]);
+  });
+
+  test("preserves stored createdAt, pushedAt, and homepage when a later cycle metadata lookup fails, and clears homepage when explicitly removed", async () => {
+    const html = loadFixture("trending-daily-all.html");
+    const store = createInMemoryRankingStore();
+
+    // Cycle 1: initial metadata populates lifecycle fields
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html, {
+          "vercel/next.js": {
+            description: "The React Framework",
+            primaryLanguage: "TypeScript",
+            totalStars: 128500,
+            forks: 27320,
+            license: "MIT",
+            topics: ["react", "nextjs"],
+            createdAt: "2026-12-10T08:00:00Z",
+            pushedAt: "2026-12-18T10:00:00Z",
+            homepage: "https://nextjs.org",
+          },
+        }),
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    // Cycle 2: metadata fetch fails for vercel/next.js -> must preserve existing values and still materialize createdAt
+    await runSyncCycle(
+      {
+        github: {
+          async fetchTrendingHtml() {
+            return html;
+          },
+          async fetchRepositoryMetadata(owner, name) {
+            if (`${owner}/${name}` === "vercel/next.js") {
+              throw new Error("GitHub REST 503 Service Unavailable");
+            }
+            return null;
+          },
+          async fetchRepositoryReadmeExcerpt() {
+            return null;
+          },
+        },
+        store,
+        clock: createFixedClock("2026-12-19T00:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      createdAt: "2026-12-10T08:00:00Z",
+      pushedAt: "2026-12-18T10:00:00Z",
+      homepage: "https://nextjs.org",
+    });
+    expect(store.inspectBoardLatest("daily:all")?.entries[0]?.createdAt).toBe(
+      "2026-12-10T08:00:00Z",
+    );
+    expect(
+      store.inspectDailyArchive("daily:all", "2026-12-19")?.entries[0]
+        ?.createdAt,
+    ).toBe("2026-12-10T08:00:00Z");
+
+    // Cycle 3: metadata recovers with newer pushedAt and explicitly cleared homepage
+    await runSyncCycle(
+      {
+        github: createStubGitHubDataSource(html, {
+          "vercel/next.js": {
+            description: "The React Framework",
+            primaryLanguage: "TypeScript",
+            totalStars: 129000,
+            forks: 27400,
+            license: "MIT",
+            topics: ["react", "nextjs"],
+            createdAt: "2026-12-10T08:00:00Z",
+            pushedAt: "2026-12-19T11:45:00Z",
+            homepage: null,
+          },
+        }),
+        store,
+        clock: createFixedClock("2026-12-19T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(await store.getRepository("vercel/next.js")).toMatchObject({
+      createdAt: "2026-12-10T08:00:00Z",
+      pushedAt: "2026-12-19T11:45:00Z",
+      homepage: null,
+    });
   });
 });

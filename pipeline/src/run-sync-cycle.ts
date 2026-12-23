@@ -7,6 +7,7 @@ import {
   makeBoardKey,
   repositoryDocId,
   repositoryUrlFromSlug,
+  sanitizeHomepageUrl,
   shiftUtc8DateKey,
   toUtc8DateKey,
   upsertTrajectoryPoint,
@@ -255,6 +256,12 @@ async function resolveRepositoryRecord(
     const existing = await deps.store.getRepository(parsed.slug);
     const license = metadata?.license ?? existing?.license ?? null;
     const topics = metadata?.topics ?? existing?.topics ?? [];
+    const createdAt = metadata?.createdAt ?? existing?.createdAt ?? null;
+    const pushedAt = metadata?.pushedAt ?? existing?.pushedAt ?? null;
+    const homepage =
+      metadata && metadata.homepage !== undefined
+        ? sanitizeHomepageUrl(metadata.homepage)
+        : (existing?.homepage ?? null);
     const brief = await resolveBrief(deps, context, {
       promptBase: {
         slug: parsed.slug,
@@ -279,6 +286,9 @@ async function resolveRepositoryRecord(
       forks,
       license,
       topics,
+      createdAt,
+      pushedAt,
+      homepage,
       brief,
       ...(existing?.latestRankedAt
         ? { latestRankedAt: existing.latestRankedAt }
@@ -320,6 +330,7 @@ async function resolveRepositoryRecord(
     starsGained: parsed.starsGained,
     description,
     briefOneLine: cached.brief?.oneLinePositioning ?? null,
+    createdAt: cached.createdAt ?? null,
   };
 }
 

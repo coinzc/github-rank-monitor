@@ -178,6 +178,10 @@
               wx:if="{{podiumHero.movementTone}}"
               class="signal-glyph signal-glyph--{{podiumHero.movementTone}}"
             >{{podiumHero.movementLabel}}</text>
+            <text
+              wx:if="{{podiumHero.newbornLabel}}"
+              class="num newborn-badge"
+            >{{podiumHero.newbornLabel}}</text>
           </view>
           <text class="read-tag" wx:if="{{podiumHero.isRead}}">已读</text>
           <view
@@ -265,6 +269,10 @@
             <text class="wingman-name">{{item.name}}</text>
           </view>
 
+          <view class="wingman-newborn-row" wx:if="{{item.newbornLabel}}">
+            <text class="num newborn-badge newborn-badge--compact">{{item.newbornLabel}}</text>
+          </view>
+
           <text class="wingman-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
           <view class="wingman-footer">
@@ -326,7 +334,13 @@
         <view class="entry-body">
           <view class="entry-head">
             <view class="entry-identity">
-              <text class="eyebrow">{{item.owner}}/</text>
+              <view class="entry-eyebrow-row">
+                <text class="eyebrow">{{item.owner}}/</text>
+                <text
+                  wx:if="{{item.newbornLabel}}"
+                  class="num newborn-badge newborn-badge--compact"
+                >{{item.newbornLabel}}</text>
+              </view>
               <text class="repo-title">{{item.name}}</text>
             </view>
             <text class="read-tag" wx:if="{{item.isRead}}">已读</text>

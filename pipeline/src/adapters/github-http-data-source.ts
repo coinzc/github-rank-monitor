@@ -1,4 +1,8 @@
-import type { Board, LanguageScope } from "@github-rank-monitor/shared";
+import {
+  sanitizeHomepageUrl,
+  type Board,
+  type LanguageScope,
+} from "@github-rank-monitor/shared";
 import type {
   GitHubDataSource,
   GitHubRepositoryMetadata,
@@ -7,6 +11,7 @@ import type {
 export interface GitHubHttpOptions {
   readonly token?: string;
   readonly timeoutMs?: number;
+  readonly fetch?: typeof globalThis.fetch;
 }
 
 interface GitHubRepositoryApiPayload {
@@ -16,6 +21,9 @@ interface GitHubRepositoryApiPayload {
   forks_count?: number;
   license?: { spdx_id?: string | null; name?: string | null } | null;
   topics?: string[];
+  created_at?: string | null;
+  pushed_at?: string | null;
+  homepage?: string | null;
 }
 
 const GITHUB_TRENDING_LANGUAGE_SLUGS: Readonly<Record<LanguageScope, string>> =
@@ -61,10 +69,22 @@ function normalizeLicense(
   return license.name ?? null;
 }
 
+function normalizeIsoTimestamp(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || Number.isNaN(Date.parse(trimmed))) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function createGitHubHttpDataSource(
   options: GitHubHttpOptions = {},
 ): GitHubDataSource {
   const timeoutMs = options.timeoutMs ?? 15_000;
+  const fetchImpl = options.fetch ?? globalThis.fetch;
 
   async function fetchRepositoryEndpoint(
     owner: string,
@@ -82,7 +102,7 @@ export function createGitHubHttpDataSource(
       headers.Authorization = `Bearer ${options.token}`;
     }
 
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       headers,
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -103,7 +123,7 @@ export function createGitHubHttpDataSource(
   return {
     async fetchTrendingHtml(board: Board): Promise<string> {
       const url = buildTrendingUrl(board);
-      const response = await fetch(url, {
+      const response = await fetchImpl(url, {
         headers: {
           "User-Agent": "github-rank-monitor/0.1",
           Accept: "text/html,application/xhtml+xml",
@@ -143,6 +163,9 @@ export function createGitHubHttpDataSource(
         forks: payload.forks_count ?? 0,
         license: normalizeLicense(payload.license),
         topics: Array.isArray(payload.topics) ? payload.topics : [],
+        createdAt: normalizeIsoTimestamp(payload.created_at),
+        pushedAt: normalizeIsoTimestamp(payload.pushed_at),
+        homepage: sanitizeHomepageUrl(payload.homepage),
       };
     },
 

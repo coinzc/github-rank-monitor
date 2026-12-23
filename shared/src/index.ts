@@ -66,6 +66,13 @@ export {
   type SearchPagination,
 } from "./search";
 
+export {
+  NEWBORN_REPOSITORY_MAX_AGE_DAYS,
+  computeRepositoryAgeDays,
+  isNewbornRepository,
+  sanitizeHomepageUrl,
+} from "./repository-age";
+
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
@@ -171,6 +178,9 @@ export interface Repository {
   readonly forks: number;
   readonly license: string | null;
   readonly topics: readonly string[];
+  readonly createdAt?: string | null;
+  readonly pushedAt?: string | null;
+  readonly homepage?: string | null;
   readonly brief: Brief | null;
   readonly searchText?: string;
   readonly searchTokens?: readonly string[];
@@ -197,6 +207,7 @@ export interface RankEntry {
   readonly isNewEntry: boolean;
   readonly consecutiveDays: number | null;
   readonly cumulativeAppearances: number | null;
+  readonly createdAt?: string | null;
 }
 
 export interface BoardCapture {

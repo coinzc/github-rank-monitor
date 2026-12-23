@@ -36,10 +36,15 @@ import {
 import {
   formatCompactNumber,
   formatGainCount,
+  formatNewbornBadge,
   formatUtc8DateTime,
 } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
-import { getNavMetrics } from "../../utils/nav-metrics";
+import {
+  DEFAULT_NAV_METRICS,
+  getNavMetrics,
+  pickNavMetricsPatch,
+} from "../../utils/nav-metrics";
 import {
   buildSignalSpectrum,
   type SignalSpectrumBar,
@@ -68,6 +73,7 @@ interface DisplayRankEntry extends RankEntry {
   readonly movementTone: MovementTone;
   readonly movementLabel: string;
   readonly streakLabel: string;
+  readonly newbornLabel: string;
   readonly podiumTier: PodiumTier;
   readonly spectrumBars: readonly SignalSpectrumBar[];
 }
@@ -251,6 +257,7 @@ function toDisplayEntries(
   isColdStart: boolean,
   maxStarsGained: number,
   usePodium: boolean,
+  snapshotReferenceTime: Date,
 ): DisplayRankEntry[] {
   return projectedEntries.map(({ entry, isRead }) => {
     const { movementTone, movementLabel } = describeMovement(
@@ -259,6 +266,10 @@ function toDisplayEntries(
     );
     const totalStarsLabel = formatCompactNumber(entry.totalStars);
     const streakLabel = describeStreak(entry);
+    const newbornLabel = formatNewbornBadge(
+      entry.createdAt,
+      snapshotReferenceTime,
+    );
     const briefOneLineText =
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
     const fallbackDesc =
@@ -289,13 +300,13 @@ function toDisplayEntries(
       movementTone,
       movementLabel,
       streakLabel,
+      newbornLabel,
       podiumTier: resolvePodiumTier(entry.rank),
       spectrumBars,
     };
   });
 }
 
-const initialNavMetrics = getNavMetrics();
 const initialToday = toUtc8DateKey(new Date());
 const initialPeriodDef = getPeriodDefinition(DAILY_ALL_BOARD.period);
 
@@ -307,9 +318,9 @@ Page<BoardPageData, BoardPageCustom>({
   sweepTimer: null,
 
   data: {
-    navTopPx: initialNavMetrics.navTopPx,
-    navHeightPx: initialNavMetrics.navHeightPx,
-    capsuleRightPx: initialNavMetrics.capsuleRightPx,
+    navTopPx: DEFAULT_NAV_METRICS.navTopPx,
+    navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
+    capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
@@ -380,6 +391,10 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onShow() {
+    const navPatch = pickNavMetricsPatch(this.data);
+    if (navPatch) {
+      this.setData(navPatch);
+    }
     this.syncLanguageOptions();
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();
@@ -635,11 +650,16 @@ Page<BoardPageData, BoardPageCustom>({
       projected[1]?.entry.rank === 2 &&
       projected[2]?.entry.rank === 3;
 
+    const snapshotReferenceTime = !Number.isNaN(parsedCaptureMs)
+      ? new Date(parsedCaptureMs)
+      : referenceTime;
+
     const entries = toDisplayEntries(
       projected,
       isColdStart,
       maxStarsGained,
       usePodium,
+      snapshotReferenceTime,
     );
 
     const podiumHero = usePodium ? (entries[0] ?? null) : null;
