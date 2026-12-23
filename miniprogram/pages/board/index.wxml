@@ -106,6 +106,64 @@
     </picker>
   </view>
 
+  <!-- Tri-Lens Sort Switcher & Official Order Explainer Trigger -->
+  <view class="lens-bar">
+    <view class="astral-well lens-seg">
+      <view
+        wx:for="{{sortOptions}}"
+        wx:key="mode"
+        class="lens-seg__item {{activeSortMode === item.mode ? 'lens-seg__item--active' : ''}}"
+        hover-class="{{activeSortMode === item.mode ? '' : 'press-chip'}}"
+        data-mode="{{item.mode}}"
+        bind:tap="onSelectSortMode"
+      >{{item.label}}</view>
+    </view>
+
+    <view
+      class="lens-help-trigger {{showSortExplainer ? 'lens-help-trigger--active' : ''}}"
+      hover-class="press-chip"
+      bind:tap="onToggleSortExplainer"
+    >
+      <text class="lens-help-icon">?</text>
+      <text>说明</text>
+    </view>
+  </view>
+
+  <!-- Toggleable Official Order Explanation Popover -->
+  <view class="explainer-wrap" wx:if="{{showSortExplainer}}">
+    <view class="astral-card sort-explainer">
+      <view class="sort-explainer__head">
+        <text class="sort-explainer__title">为什么高增量仓库有时排在后面？</text>
+        <view
+          class="sort-explainer__close"
+          hover-class="press-chip"
+          bind:tap="onCloseSortExplainer"
+        >收起</view>
+      </view>
+      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量排位，而是综合四类热度信号：</text>
+      <view class="sort-explainer__factors">
+        <text class="sort-explainer__factor">· 短窗增速：近几小时的即时星标爆发权重高于整段累计</text>
+        <text class="sort-explainer__factor">· 时效衰减：越接近当前时刻的新增关注权重越高</text>
+        <text class="sort-explainer__factor">· 活跃加权：综合 Fork、代码提交与社区讨论等活跃信号</text>
+        <text class="sort-explainer__factor">· 防刷修正：对异常集中加星或低权重账号做降权处理</text>
+      </view>
+      <view class="sort-explainer__actions">
+        <view
+          class="explainer-jump-btn {{activeSortMode === 'starsGained' ? 'explainer-jump-btn--active' : ''}}"
+          hover-class="press-chip"
+          data-mode="starsGained"
+          bind:tap="onSelectSortMode"
+        >切到「增量峰值」</view>
+        <view
+          class="explainer-jump-btn explainer-jump-btn--surge {{activeSortMode === 'surgeRatio' ? 'explainer-jump-btn--active' : ''}}"
+          hover-class="press-chip"
+          data-mode="surgeRatio"
+          bind:tap="onSelectSortMode"
+        >切到「超新星倍率」</view>
+      </view>
+    </view>
+  </view>
+
   <!-- Historical archive return strip -->
   <view class="history-banner-wrap" wx:if="{{selectedDate}}">
     <view class="history-banner">
@@ -123,7 +181,7 @@
     class="telemetry-strip"
     wx:if="{{status === 'ready' || updatedLabel}}"
   >
-    <text class="telemetry-strip__scope">{{activePeriodLabel}} · {{activeLanguageLabel}}</text>
+    <text class="telemetry-strip__scope">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
     <text class="num telemetry-strip__time" wx:if="{{updatedLabel}}">✦ {{updatedLabel}} 扫描</text>
   </view>
 
@@ -324,7 +382,7 @@
         bind:tap="onTapRankEntry"
       >
         <view class="rank-col">
-          <text class="num rank-numeral {{item.rank <= 3 ? 'rank-numeral--top' : ''}}">{{item.rankLabel}}</text>
+          <text class="num rank-numeral {{item.isTopRank ? 'rank-numeral--top' : ''}}">{{item.rankLabel}}</text>
           <text
             wx:if="{{item.movementTone}}"
             class="signal-glyph signal-glyph--{{item.movementTone}}"
@@ -336,6 +394,10 @@
             <view class="entry-identity">
               <view class="entry-eyebrow-row">
                 <text class="eyebrow">{{item.owner}}/</text>
+                <text
+                  wx:if="{{item.officialRankLabel}}"
+                  class="mono num official-rank-badge"
+                >{{item.officialRankLabel}}</text>
                 <text
                   wx:if="{{item.newbornLabel}}"
                   class="num newborn-badge newborn-badge--compact"
@@ -366,7 +428,7 @@
               <text class="meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}{{item.metaSecondary}}</text>
             </view>
             <view class="stream-gain-cluster">
-              <view class="spectrum spectrum--stream {{item.isRead ? 'spectrum--muted' : ''}}">
+              <view class="spectrum spectrum--stream {{activeSortMode === 'surgeRatio' ? 'spectrum--stream-compact' : ''}} {{item.isRead ? 'spectrum--muted' : ''}}">
                 <view
                   wx:for="{{item.spectrumBars}}"
                   wx:for-item="bar"
@@ -375,7 +437,14 @@
                   style="height: {{bar.heightPct}}%;{{bar.lit ? ' background-color: ' + bar.color + ';' : ''}}"
                 />
               </view>
-              <view class="gain-wrap">
+              <view class="surge-metric-stack" wx:if="{{item.surgeRatioLabel}}">
+                <text class="num surge-ratio-badge">倍率 {{item.surgeRatioLabel}}</text>
+                <view class="gain-wrap gain-wrap--sub">
+                  <text class="gain-star">★</text>
+                  <text class="num gain-num gain-num--sub">+{{item.starsGainedLabel}}</text>
+                </view>
+              </view>
+              <view class="gain-wrap" wx:else>
                 <text class="gain-star">★</text>
                 <text class="num gain-num">+{{item.starsGainedLabel}}</text>
               </view>

@@ -1,14 +1,19 @@
 import {
+  BOARD_SORT_MODES,
+  BOARD_SORT_MODE_DEFINITIONS,
   DAILY_ALL_BOARD,
   LANGUAGE_SCOPE_DEFINITIONS,
   PERIODS,
   PERIOD_DEFINITIONS,
+  computeSurgeRatio,
   getLanguageScopeDefinition,
   getPeriodDefinition,
   orderLanguageScopes,
   projectBoardRankEntries,
   toUtc8DateKey,
   type BoardCapture,
+  type BoardSortMode,
+  type BoardSortModeDefinition,
   type DateKey,
   type LanguageScope,
   type LanguageScopeDefinition,
@@ -37,6 +42,7 @@ import {
   formatCompactNumber,
   formatGainCount,
   formatNewbornBadge,
+  formatSurgeRatio,
   formatUtc8DateTime,
 } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
@@ -63,6 +69,9 @@ type DisplayLanguageOption = LanguageScopeDefinition & {
 interface DisplayRankEntry extends RankEntry {
   readonly isRead: boolean;
   readonly rankLabel: string;
+  readonly isTopRank: boolean;
+  readonly officialRankLabel: string;
+  readonly surgeRatioLabel: string;
   readonly totalStarsLabel: string;
   readonly starsGainedLabel: string;
   readonly briefOneLineText: string;
@@ -78,6 +87,15 @@ interface DisplayRankEntry extends RankEntry {
   readonly spectrumBars: readonly SignalSpectrumBar[];
 }
 
+interface DisplayEntriesContext {
+  readonly sortMode: BoardSortMode;
+  readonly isColdStart: boolean;
+  readonly maxStarsGained: number;
+  readonly maxSurgeRatio: number;
+  readonly usePodium: boolean;
+  readonly snapshotReferenceTime: Date;
+}
+
 interface BoardPageData {
   navTopPx: number;
   navHeightPx: number;
@@ -85,11 +103,15 @@ interface BoardPageData {
   status: PageStatus;
   activePeriod: Period;
   activeLanguageScope: LanguageScope;
+  activeSortMode: BoardSortMode;
+  activeSortLabel: string;
   activePeriodLabel: string;
   activeLanguageLabel: string;
   gainUnitLabel: string;
   periodOptions: readonly PeriodDefinition[];
   languageOptions: readonly DisplayLanguageOption[];
+  sortOptions: readonly BoardSortModeDefinition[];
+  showSortExplainer: boolean;
   languageScrollIntoView: string;
   newOnly: boolean;
   hideRead: boolean;
@@ -141,6 +163,11 @@ interface BoardPageCustom {
   onSelectLanguageScope(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
   ): void;
+  onSelectSortMode(
+    event: WechatMiniprogram.TouchEvent<{ mode?: BoardSortMode }>,
+  ): void;
+  onToggleSortExplainer(): void;
+  onCloseSortExplainer(): void;
   onResetFilters(): void;
   onToggleNewOnly(): void;
   onToggleHideRead(): void;
@@ -174,6 +201,18 @@ function safeDecodeParam(raw: string | undefined): string {
   } catch {
     return raw.trim();
   }
+}
+
+const SORT_MODE_LABELS: Readonly<Record<BoardSortMode, string>> =
+  Object.fromEntries(
+    BOARD_SORT_MODE_DEFINITIONS.map((item) => [item.mode, item.label]),
+  ) as Record<BoardSortMode, string>;
+
+function isBoardSortMode(value: unknown): value is BoardSortMode {
+  return (
+    typeof value === "string" &&
+    (BOARD_SORT_MODES as readonly string[]).includes(value)
+  );
 }
 
 function formatScopeHeadingLabel(scope: LanguageScope): string {
@@ -254,21 +293,21 @@ function resolveSpectrumBarCount(rank: number, usePodium: boolean): number {
 
 function toDisplayEntries(
   projectedEntries: readonly ProjectedRankEntry[],
-  isColdStart: boolean,
-  maxStarsGained: number,
-  usePodium: boolean,
-  snapshotReferenceTime: Date,
+  context: DisplayEntriesContext,
 ): DisplayRankEntry[] {
-  return projectedEntries.map(({ entry, isRead }) => {
+  const isOfficialOrder = context.sortMode === "official";
+  const isSurgeLens = context.sortMode === "surgeRatio";
+
+  return projectedEntries.map(({ entry, isRead }, index) => {
     const { movementTone, movementLabel } = describeMovement(
       entry,
-      isColdStart,
+      context.isColdStart,
     );
     const totalStarsLabel = formatCompactNumber(entry.totalStars);
     const streakLabel = describeStreak(entry);
     const newbornLabel = formatNewbornBadge(
       entry.createdAt,
-      snapshotReferenceTime,
+      context.snapshotReferenceTime,
     );
     const briefOneLineText =
       typeof entry.briefOneLine === "string" ? entry.briefOneLine.trim() : "";
@@ -279,17 +318,24 @@ function toDisplayEntries(
       secondaryParts.push(streakLabel);
     }
 
-    const barCount = resolveSpectrumBarCount(entry.rank, usePodium);
+    const displayRank = isOfficialOrder ? entry.rank : index + 1;
+    const surgeRatio = isSurgeLens ? computeSurgeRatio(entry) : 0;
+    const barCount = resolveSpectrumBarCount(displayRank, context.usePodium);
     const spectrumBars = buildSignalSpectrum(
-      entry.starsGained,
-      maxStarsGained,
+      isSurgeLens ? surgeRatio : entry.starsGained,
+      isSurgeLens ? context.maxSurgeRatio : context.maxStarsGained,
       barCount,
     );
 
     return {
       ...entry,
       isRead,
-      rankLabel: String(entry.rank).padStart(2, "0"),
+      rankLabel: String(displayRank).padStart(2, "0"),
+      isTopRank: displayRank <= 3,
+      officialRankLabel: isOfficialOrder
+        ? ""
+        : `官方 #${String(entry.rank).padStart(2, "0")}`,
+      surgeRatioLabel: isSurgeLens ? formatSurgeRatio(surgeRatio) : "",
       totalStarsLabel,
       starsGainedLabel: formatGainCount(entry.starsGained),
       briefOneLineText,
@@ -322,6 +368,8 @@ Page<BoardPageData, BoardPageCustom>({
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
+    activeSortMode: "official",
+    activeSortLabel: SORT_MODE_LABELS.official,
     activePeriodLabel: initialPeriodDef.label,
     activeLanguageLabel: formatScopeHeadingLabel(DAILY_ALL_BOARD.languageScope),
     gainUnitLabel: initialPeriodDef.gainUnitLabel,
@@ -329,6 +377,8 @@ Page<BoardPageData, BoardPageCustom>({
     languageOptions: toDisplayLanguageOptions(
       orderLanguageScopes(getCachedPinnedLanguageScopes()),
     ),
+    sortOptions: BOARD_SORT_MODE_DEFINITIONS,
+    showSortExplainer: false,
     languageScrollIntoView: "",
     newOnly: false,
     hideRead: false,
@@ -467,6 +517,40 @@ Page<BoardPageData, BoardPageCustom>({
         : {}),
     });
     void this.loadBoard(false);
+  },
+
+  onSelectSortMode(event) {
+    const mode = event.currentTarget.dataset.mode;
+    if (!isBoardSortMode(mode)) {
+      return;
+    }
+
+    if (mode === this.data.activeSortMode) {
+      if (this.data.showSortExplainer) {
+        this.setData({ showSortExplainer: false });
+      }
+      return;
+    }
+
+    this.setData({
+      activeSortMode: mode,
+      activeSortLabel: SORT_MODE_LABELS[mode],
+      ...(this.data.showSortExplainer ? { showSortExplainer: false } : {}),
+    });
+    if (this.allEntries.length > 0 && this.data.status === "ready") {
+      this.applyFilter();
+    }
+  },
+
+  onToggleSortExplainer() {
+    this.setData({ showSortExplainer: !this.data.showSortExplainer });
+  },
+
+  onCloseSortExplainer() {
+    if (!this.data.showSortExplainer) {
+      return;
+    }
+    this.setData({ showSortExplainer: false });
   },
 
   onResetFilters() {
@@ -618,23 +702,33 @@ Page<BoardPageData, BoardPageCustom>({
         ? new Date(parsedCaptureMs)
         : new Date();
 
-    const maxStarsGained = this.allEntries.reduce(
-      (max, entry) => Math.max(max, entry.starsGained),
-      0,
-    );
+    let maxStarsGained = 0;
+    let maxSurgeRatio = 0;
+    for (const entry of this.allEntries) {
+      if (entry.starsGained > maxStarsGained) {
+        maxStarsGained = entry.starsGained;
+      }
+      const surgeRatio = computeSurgeRatio(entry);
+      if (surgeRatio > maxSurgeRatio) {
+        maxSurgeRatio = surgeRatio;
+      }
+    }
     const totalEntryCount = this.allEntries.length;
     const newEntryCount = isColdStart
       ? 0
       : this.allEntries.filter((entry) => entry.isNewEntry).length;
 
+    const sortMode = this.data.activeSortMode;
     const projected = projectBoardRankEntries(this.allEntries, {
       newOnly: this.data.newOnly,
       hideRead: this.data.hideRead,
+      sortMode,
       readMarkersByDocId: getCachedReadMarkers(),
       referenceTime,
     });
 
     const usePodium =
+      sortMode === "official" &&
       !this.data.newOnly &&
       !this.data.hideRead &&
       projected.length >= 3 &&
@@ -646,13 +740,14 @@ Page<BoardPageData, BoardPageCustom>({
       ? new Date(parsedCaptureMs)
       : referenceTime;
 
-    const entries = toDisplayEntries(
-      projected,
+    const entries = toDisplayEntries(projected, {
+      sortMode,
       isColdStart,
       maxStarsGained,
+      maxSurgeRatio,
       usePodium,
       snapshotReferenceTime,
-    );
+    });
 
     const podiumHero = usePodium ? (entries[0] ?? null) : null;
     const podiumPair =

@@ -74,6 +74,16 @@ export {
   sanitizeHomepageUrl,
 } from "./repository-lifecycle";
 
+export {
+  BOARD_SORT_MODES,
+  BOARD_SORT_MODE_DEFINITIONS,
+  SURGE_RATIO_PRIOR_STARS_FLOOR,
+  computeSurgeRatio,
+  sortProjectedRankEntries,
+  type BoardSortMode,
+  type BoardSortModeDefinition,
+} from "./board-sort";
+
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 

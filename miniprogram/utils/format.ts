@@ -19,6 +19,20 @@ export function formatGainCount(count: number): string {
   return count.toLocaleString("en-US");
 }
 
+export function formatSurgeRatio(ratio: number): string {
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return "+0%";
+  }
+  const pct = ratio * 100;
+  if (pct < 0.1) {
+    return "<0.1%";
+  }
+  if (pct < 10) {
+    return `+${pct.toFixed(1)}%`;
+  }
+  return `+${Math.round(pct).toLocaleString("en-US")}%`;
+}
+
 export function formatUtc8DateTime(isoTimestamp: string): string {
   const date = new Date(isoTimestamp);
   if (Number.isNaN(date.getTime())) {

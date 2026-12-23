@@ -1,3 +1,4 @@
+import { sortProjectedRankEntries, type BoardSortMode } from "./board-sort";
 import {
   repositoryDocId,
   type RankEntry,
@@ -16,6 +17,7 @@ export interface ReadMarker {
 export interface BoardViewOptions {
   readonly newOnly: boolean;
   readonly hideRead: boolean;
+  readonly sortMode?: BoardSortMode;
   readonly readMarkersByDocId: ReadonlyMap<string, ReadMarker>;
   readonly referenceTime: Date;
 }
@@ -96,5 +98,5 @@ export function projectBoardRankEntries(
     projected.push({ entry, isRead });
   }
 
-  return projected;
+  return sortProjectedRankEntries(projected, options.sortMode ?? "official");
 }
