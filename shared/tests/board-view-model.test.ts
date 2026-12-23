@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildReadMarkerMap,
+  computeObservatoryPulse,
   computeSurgeRatio,
   filterRankEntries,
   getBaselineDateRange,
@@ -347,5 +348,334 @@ describe("Board Tri-Lens surge ratio and sorting", () => {
       "org/unread-new-mid",
       "org/resurfaced-surge",
     ]);
+  });
+});
+
+describe("computeObservatoryPulse", () => {
+  test("returns null for empty Snapshots and sums non-negative Period stars gained cleanly", () => {
+    expect(
+      computeObservatoryPulse([], {
+        languageScope: "all",
+        isColdStart: false,
+      }),
+    ).toBeNull();
+
+    const entries: RankEntry[] = [
+      makeRankEntry({
+        rank: 1,
+        slug: "org/alpha",
+        primaryLanguage: "Python",
+        starsGained: 1200,
+      }),
+      makeRankEntry({
+        rank: 2,
+        slug: "org/beta",
+        primaryLanguage: "Python",
+        starsGained: 350,
+      }),
+      makeRankEntry({
+        rank: 3,
+        slug: "org/gamma",
+        primaryLanguage: "Python",
+        starsGained: -15,
+      }),
+      makeRankEntry({
+        rank: 4,
+        slug: "org/delta",
+        primaryLanguage: "Python",
+        starsGained: Number.NaN,
+      }),
+    ];
+
+    const singleLanguagePulse = computeObservatoryPulse(entries, {
+      languageScope: "python",
+      isColdStart: false,
+    });
+
+    expect(singleLanguagePulse).not.toBeNull();
+    expect(singleLanguagePulse?.entryCount).toBe(4);
+    expect(singleLanguagePulse?.totalStarsGained).toBe(1550);
+    expect(singleLanguagePulse?.languageShares).toEqual([]);
+  });
+
+  test("computes Top-3 plus 其他 language dominance shares summing to 100% with tracked LanguageScope mapping on All-languages Boards", () => {
+    // 7 entries:
+    // - Python: 2 entries (total gain 900) -> tracked scope "python"
+    // - C++: 2 entries (total gain 600, loses tie-break to Python) -> tracked scope "cpp"
+    // - Jupyter Notebook: 1 entry (gain 500) -> tracked scope "jupyter-notebook", label "Jupyter"
+    // - Zig: 1 entry (gain 100, untracked, rank 4th -> folded into 其他)
+    // - null: 1 entry (missing language -> folded into 其他)
+    // Shares for [2, 2, 1, 2] of 7:
+    // exact = [28.571, 28.571, 14.286, 28.571] -> floors [28, 28, 14, 28] (sum 98), deficit = 2
+    // largest remainders: Python (0.571), C++ (0.571), 其他 (0.571) -> non-other/earlier tie-break -> [29, 29, 14, 28] = 100
+    const entries: RankEntry[] = [
+      makeRankEntry({
+        rank: 1,
+        slug: "org/py-1",
+        primaryLanguage: "Python",
+        starsGained: 500,
+      }),
+      makeRankEntry({
+        rank: 2,
+        slug: "org/cpp-1",
+        primaryLanguage: "C++",
+        starsGained: 300,
+      }),
+      makeRankEntry({
+        rank: 3,
+        slug: "org/py-2",
+        primaryLanguage: "python",
+        starsGained: 400,
+      }),
+      makeRankEntry({
+        rank: 4,
+        slug: "org/cpp-2",
+        primaryLanguage: "C++",
+        starsGained: 300,
+      }),
+      makeRankEntry({
+        rank: 5,
+        slug: "org/nb-1",
+        primaryLanguage: "Jupyter Notebook",
+        starsGained: 500,
+      }),
+      makeRankEntry({
+        rank: 6,
+        slug: "org/zig-1",
+        primaryLanguage: "Zig",
+        starsGained: 100,
+      }),
+      makeRankEntry({
+        rank: 7,
+        slug: "org/none-1",
+        primaryLanguage: null,
+        starsGained: 50,
+      }),
+    ];
+
+    const pulse = computeObservatoryPulse(entries, {
+      languageScope: "all",
+      isColdStart: false,
+    });
+
+    expect(pulse?.languageShares).toEqual([
+      {
+        key: "python",
+        label: "Python",
+        count: 2,
+        sharePct: 29,
+        languageScope: "python",
+        isOther: false,
+      },
+      {
+        key: "cpp",
+        label: "C++",
+        count: 2,
+        sharePct: 29,
+        languageScope: "cpp",
+        isOther: false,
+      },
+      {
+        key: "jupyter-notebook",
+        label: "Jupyter",
+        count: 1,
+        sharePct: 14,
+        languageScope: "jupyter-notebook",
+        isOther: false,
+      },
+      {
+        key: "other",
+        label: "其他",
+        count: 2,
+        sharePct: 28,
+        languageScope: null,
+        isOther: true,
+      },
+    ]);
+    expect(
+      pulse?.languageShares.reduce((sum, share) => sum + share.sharePct, 0),
+    ).toBe(100);
+
+    // 3 equal distinct languages (including an untracked language) without remainder -> no 其他 pill, sums to 100%
+    const threeWayPulse = computeObservatoryPulse(
+      [
+        makeRankEntry({
+          rank: 1,
+          slug: "org/cs",
+          primaryLanguage: "C#",
+          starsGained: 300,
+        }),
+        makeRankEntry({
+          rank: 2,
+          slug: "org/zig",
+          primaryLanguage: "Zig",
+          starsGained: 200,
+        }),
+        makeRankEntry({
+          rank: 3,
+          slug: "org/go",
+          primaryLanguage: "Go",
+          starsGained: 100,
+        }),
+      ],
+      { languageScope: "all", isColdStart: false },
+    );
+
+    expect(threeWayPulse?.languageShares).toEqual([
+      {
+        key: "csharp",
+        label: "C#",
+        count: 1,
+        sharePct: 34,
+        languageScope: "csharp",
+        isOther: false,
+      },
+      {
+        key: "zig",
+        label: "Zig",
+        count: 1,
+        sharePct: 33,
+        languageScope: null,
+        isOther: false,
+      },
+      {
+        key: "go",
+        label: "Go",
+        count: 1,
+        sharePct: 33,
+        languageScope: "go",
+        isOther: false,
+      },
+    ]);
+    expect(
+      threeWayPulse?.languageShares.reduce(
+        (sum, share) => sum + share.sharePct,
+        0,
+      ),
+    ).toBe(100);
+  });
+
+  test("selects topGain, topClimber, and topSupernova beacons with deterministic tie-breaking and suppresses topClimber on cold start or flat boards", () => {
+    const entries: RankEntry[] = [
+      // Tied topGain (1500), worse native rank (3 vs 2) -> loses topGain tie-break
+      // Also tied topClimber (+6), higher gain (1500 vs 400) -> wins topClimber tie-break!
+      makeRankEntry({
+        rank: 3,
+        slug: "org/climber-winner",
+        owner: "org",
+        name: "climber-winner",
+        totalStars: 50000,
+        starsGained: 1500,
+        rankDelta: 6,
+        isNewEntry: false,
+      }),
+      // Tied topGain (1500), better native rank (2 vs 3) -> wins topGain tie-break!
+      makeRankEntry({
+        rank: 2,
+        slug: "org/gain-winner",
+        owner: "org",
+        name: "gain-winner",
+        totalStars: 80000,
+        starsGained: 1500,
+        rankDelta: 1,
+        isNewEntry: false,
+      }),
+      // Tied topClimber (+6), lower gain (400 vs 1500) -> loses topClimber tie-break
+      makeRankEntry({
+        rank: 1,
+        slug: "org/climber-loser",
+        owner: "org",
+        name: "climber-loser",
+        totalStars: 20000,
+        starsGained: 400,
+        rankDelta: 6,
+        isNewEntry: false,
+      }),
+      // Tied topSupernova (ratio = 0.50: 100 / 200), lower gain -> loses tie-break
+      makeRankEntry({
+        rank: 4,
+        slug: "org/supernova-loser",
+        owner: "org",
+        name: "supernova-loser",
+        totalStars: 300,
+        starsGained: 100,
+        rankDelta: null,
+        isNewEntry: true,
+      }),
+      // Tied topSupernova (ratio = 0.50: 250 / 500), higher gain -> wins tie-break!
+      makeRankEntry({
+        rank: 6,
+        slug: "org/supernova-winner",
+        owner: "org",
+        name: "supernova-winner",
+        totalStars: 750,
+        starsGained: 250,
+        rankDelta: -2,
+        isNewEntry: false,
+      }),
+    ];
+
+    const regularPulse = computeObservatoryPulse(entries, {
+      languageScope: "all",
+      isColdStart: false,
+    });
+
+    expect(regularPulse?.topGain).toEqual({
+      slug: "org/gain-winner",
+      owner: "org",
+      name: "gain-winner",
+      rank: 2,
+      starsGained: 1500,
+    });
+    expect(regularPulse?.topClimber).toEqual({
+      slug: "org/climber-winner",
+      owner: "org",
+      name: "climber-winner",
+      rank: 3,
+      rankDelta: 6,
+    });
+    expect(regularPulse?.topSupernova).toEqual({
+      slug: "org/supernova-winner",
+      owner: "org",
+      name: "supernova-winner",
+      rank: 6,
+      surgeRatio: 0.5,
+      starsGained: 250,
+    });
+
+    // Cold-start Snapshot suppresses topClimber even if entries carry synthetic rankDelta
+    const coldStartPulse = computeObservatoryPulse(entries, {
+      languageScope: "all",
+      isColdStart: true,
+    });
+    expect(coldStartPulse?.topClimber).toBeNull();
+    expect(coldStartPulse?.topGain?.slug).toBe("org/gain-winner");
+    expect(coldStartPulse?.topSupernova?.slug).toBe("org/supernova-winner");
+
+    // Board with no positive rankDelta and zero starsGained omits all three beacons cleanly
+    const flatZeroPulse = computeObservatoryPulse(
+      [
+        makeRankEntry({
+          rank: 1,
+          slug: "org/flat",
+          totalStars: 500,
+          starsGained: 0,
+          rankDelta: 0,
+          isNewEntry: false,
+        }),
+        makeRankEntry({
+          rank: 2,
+          slug: "org/new-zero",
+          totalStars: 100,
+          starsGained: 0,
+          rankDelta: null,
+          isNewEntry: true,
+        }),
+      ],
+      { languageScope: "typescript", isColdStart: false },
+    );
+    expect(flatZeroPulse?.topGain).toBeNull();
+    expect(flatZeroPulse?.topClimber).toBeNull();
+    expect(flatZeroPulse?.topSupernova).toBeNull();
   });
 });

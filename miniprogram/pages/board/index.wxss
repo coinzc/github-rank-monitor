@@ -406,6 +406,233 @@
   flex-shrink: 0;
 }
 
+/* Observatory Pulse Macro Telemetry Card */
+.pulse-wrap {
+  padding: 16rpx var(--gutter) 0;
+}
+
+.pulse-card {
+  padding: 18rpx 20rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.pulse-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.pulse-total-cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.pulse-total-eyebrow {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: var(--ink-muted);
+  line-height: 1.25;
+}
+
+.pulse-total-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6rpx;
+  color: var(--beacon-gold);
+}
+
+.pulse-total-star {
+  font-size: 22rpx;
+}
+
+.pulse-total-num {
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.pulse-head-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4rpx;
+  flex-shrink: 0;
+  max-width: 58%;
+}
+
+.pulse-scope-line {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  line-height: 1.25;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.pulse-scan-time {
+  font-size: 19rpx;
+  font-weight: 500;
+  color: var(--ink-dim);
+  line-height: 1.2;
+}
+
+/* Chromatic Language Dominance Bar */
+.pulse-lang-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.pulse-lang-bar {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 14rpx;
+  border-radius: 999rpx;
+  overflow: hidden;
+  background-color: var(--astral-well);
+  gap: 3rpx;
+}
+
+.pulse-lang-seg {
+  height: 100%;
+  min-width: 8rpx;
+}
+
+.pulse-lang-seg--tappable {
+  transition: opacity var(--dur-press) var(--ease-out);
+}
+
+.pulse-lang-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx 10rpx;
+}
+
+.pulse-lang-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1rpx solid transparent;
+  font-size: 20rpx;
+  line-height: 1.3;
+}
+
+.pulse-lang-chip--tappable {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-color: var(--rim-subtle);
+}
+
+.pulse-lang-chip__label {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.pulse-lang-chip__pct {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+/* Standout Jump Beacons */
+.pulse-beacons {
+  display: grid;
+  gap: 10rpx;
+}
+
+.pulse-beacons--1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pulse-beacons--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pulse-beacons--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pulse-beacon {
+  padding: 10rpx 12rpx;
+  border-radius: var(--r-control);
+  background-color: var(--astral-well);
+  border: 1rpx solid var(--rim-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  min-width: 0;
+}
+
+.pulse-beacon--gain {
+  border-color: rgba(255, 193, 69, 0.28);
+}
+
+.pulse-beacon--climber {
+  border-color: rgba(59, 139, 255, 0.3);
+}
+
+.pulse-beacon--supernova {
+  border-color: rgba(255, 107, 91, 0.3);
+}
+
+.pulse-beacon__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6rpx;
+  min-width: 0;
+}
+
+.pulse-beacon__badge {
+  font-size: 18rpx;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pulse-beacon__metric {
+  font-size: 18rpx;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pulse-beacon--gain .pulse-beacon__metric {
+  color: var(--beacon-gold);
+}
+
+.pulse-beacon--climber .pulse-beacon__metric {
+  color: var(--signal-cyan);
+}
+
+.pulse-beacon--supernova .pulse-beacon__metric {
+  color: var(--beacon-gold-strong);
+}
+
+.pulse-beacon__name {
+  font-size: 21rpx;
+  font-weight: 600;
+  color: var(--ink-primary);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Quiet, borderless Observatory Telemetry Readout */
 .telemetry-strip {
   padding: 18rpx var(--gutter) 0;
@@ -929,4 +1156,37 @@
 .entry-muted .gain-wrap,
 .entry-muted .surge-ratio-badge {
   opacity: 0.8;
+}
+
+/* Beacon Jump Target Highlight Pulse */
+.entry-highlighted {
+  border-color: var(--beacon-gold) !important;
+  box-shadow:
+    0 0 0 2rpx rgba(255, 193, 69, 0.45),
+    0 14rpx 36rpx -12rpx rgba(255, 193, 69, 0.48) !important;
+  animation: entry-beacon-highlight 1.75s var(--ease-out) 1;
+}
+
+@keyframes entry-beacon-highlight {
+  0% {
+    box-shadow:
+      0 0 0 0 rgba(255, 193, 69, 0.72),
+      0 14rpx 36rpx -12rpx rgba(255, 193, 69, 0.56);
+  }
+  35% {
+    box-shadow:
+      0 0 0 6rpx rgba(255, 193, 69, 0.28),
+      0 16rpx 40rpx -10rpx rgba(59, 139, 255, 0.42);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2rpx rgba(255, 193, 69, 0.2),
+      0 12rpx 32rpx -14rpx rgba(0, 2, 10, 0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry-highlighted {
+    animation: none !important;
+  }
 }

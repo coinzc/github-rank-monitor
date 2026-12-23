@@ -173,13 +173,91 @@
     </view>
   </view>
 
-  <!-- Quiet, borderless 1-line Observatory Telemetry Readout -->
+  <!-- Observatory Pulse Macro Telemetry Strip -->
+  <view
+    class="pulse-wrap"
+    wx:if="{{status === 'ready' && observatoryPulse}}"
+  >
+    <view class="astral-card pulse-card">
+      <view class="pulse-head">
+        <view class="pulse-total-cluster">
+          <text class="pulse-total-eyebrow">{{gainUnitLabel}}总增量</text>
+          <view class="pulse-total-value">
+            <text class="pulse-total-star">★</text>
+            <text class="num pulse-total-num">+{{observatoryPulse.totalStarsGainedLabel}}</text>
+          </view>
+        </view>
+        <view class="pulse-head-right">
+          <text class="pulse-scope-line">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
+          <text class="num pulse-scan-time" wx:if="{{updatedLabel}}">✦ {{updatedLabel}} 扫描</text>
+        </view>
+      </view>
+
+      <!-- Chromatic Language Dominance Spectrum (All-languages Boards only) -->
+      <view
+        class="pulse-lang-section"
+        wx:if="{{observatoryPulse.languageShares.length > 0}}"
+      >
+        <view class="pulse-lang-bar">
+          <view
+            wx:for="{{observatoryPulse.languageShares}}"
+            wx:key="key"
+            class="pulse-lang-seg {{item.tappable ? 'pulse-lang-seg--tappable' : ''}}"
+            style="width: {{item.sharePct}}%; background-color: {{item.color}};"
+            hover-class="{{item.tappable ? 'press-chip' : ''}}"
+            data-scope="{{item.languageScope || ''}}"
+            bind:tap="onTapPulseLanguage"
+          />
+        </view>
+        <view class="pulse-lang-legend">
+          <view
+            wx:for="{{observatoryPulse.languageShares}}"
+            wx:key="key"
+            class="pulse-lang-chip {{item.tappable ? 'pulse-lang-chip--tappable' : ''}}"
+            hover-class="{{item.tappable ? 'press-chip' : ''}}"
+            data-scope="{{item.languageScope || ''}}"
+            bind:tap="onTapPulseLanguage"
+          >
+            <view
+              class="lang-dot"
+              style="background-color: {{item.color}};"
+            />
+            <text class="pulse-lang-chip__label">{{item.label}}</text>
+            <text class="num pulse-lang-chip__pct">{{item.sharePct}}%</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Standout Jump Beacons -->
+      <view
+        class="pulse-beacons pulse-beacons--{{observatoryPulse.beacons.length}}"
+        wx:if="{{observatoryPulse.beacons.length > 0}}"
+      >
+        <view
+          wx:for="{{observatoryPulse.beacons}}"
+          wx:key="kind"
+          class="pulse-beacon pulse-beacon--{{item.kind}}"
+          hover-class="press-chip"
+          data-slug="{{item.slug}}"
+          bind:tap="onTapPulseBeacon"
+        >
+          <view class="pulse-beacon__top">
+            <text class="pulse-beacon__badge">{{item.badge}}</text>
+            <text class="num pulse-beacon__metric">{{item.metricLabel}}</text>
+          </view>
+          <text class="pulse-beacon__name">{{item.name}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Fallback 1-line Telemetry Readout when Pulse is hidden -->
   <view
     class="telemetry-strip"
-    wx:if="{{status === 'ready' || updatedLabel}}"
+    wx:elif="{{updatedLabel}}"
   >
     <text class="telemetry-strip__scope">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
-    <text class="num telemetry-strip__time" wx:if="{{updatedLabel}}">✦ {{updatedLabel}} 扫描</text>
+    <text class="num telemetry-strip__time">✦ {{updatedLabel}} 扫描</text>
   </view>
 
   <!-- Loading / Error / Empty states -->
@@ -220,7 +298,8 @@
     <block wx:if="{{usePodium && podiumHero}}">
       <!-- NO.01 Primary Lock Spotlight Card -->
       <view
-        class="podium-hero reveal-item {{podiumHero.isRead ? 'entry-muted' : ''}}"
+        id="{{podiumHero.anchorId}}"
+        class="podium-hero reveal-item {{podiumHero.isRead ? 'entry-muted' : ''}} {{highlightedSlug === podiumHero.slug ? 'entry-highlighted' : ''}}"
         style="--i: 0;"
         hover-class="press-hero"
         data-slug="{{podiumHero.slug}}"
@@ -294,7 +373,8 @@
         <view
           wx:for="{{podiumPair}}"
           wx:key="slug"
-          class="astral-card wingman-card reveal-item {{item.isRead ? 'entry-muted' : ''}}"
+          id="{{item.anchorId}}"
+          class="astral-card wingman-card reveal-item {{item.isRead ? 'entry-muted' : ''}} {{highlightedSlug === item.slug ? 'entry-highlighted' : ''}}"
           style="--i: {{index + 1}};"
           hover-class="press"
           data-slug="{{item.slug}}"
@@ -372,7 +452,8 @@
       <view
         wx:for="{{streamEntries}}"
         wx:key="slug"
-        class="astral-card rank-card reveal-item {{item.isRead ? 'entry-muted' : ''}}"
+        id="{{item.anchorId}}"
+        class="astral-card rank-card reveal-item {{item.isRead ? 'entry-muted' : ''}} {{highlightedSlug === item.slug ? 'entry-highlighted' : ''}}"
         style="--i: {{index < 8 ? index + (usePodium ? 3 : 0) : 10}};"
         hover-class="press"
         data-slug="{{item.slug}}"

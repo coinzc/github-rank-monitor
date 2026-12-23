@@ -86,6 +86,17 @@ export {
   type ProjectedRankEntry,
 } from "./board-projection";
 
+export {
+  computeObservatoryPulse,
+  type ComputeObservatoryPulseOptions,
+  type ObservatoryBeacon,
+  type ObservatoryClimberBeacon,
+  type ObservatoryGainBeacon,
+  type ObservatoryLanguageShare,
+  type ObservatoryPulse,
+  type ObservatorySupernovaBeacon,
+} from "./observatory-pulse";
+
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";
 
