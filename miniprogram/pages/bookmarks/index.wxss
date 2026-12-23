@@ -86,7 +86,16 @@
   flex: 1;
   min-width: 0;
   min-height: var(--touch-min);
-  padding: 10rpx 20rpx;
+  padding: 0 8rpx 0 20rpx;
+}
+
+.bookmarks-search .search-clear {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 16rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .bookmark-count {
@@ -204,7 +213,7 @@
 }
 
 .bookmark-sort-item {
-  min-height: 64rpx;
+  min-height: var(--touch-min);
   padding: 0 10rpx;
   border-radius: 10rpx;
   font-size: var(--fs-meta);
@@ -348,11 +357,6 @@
   padding: 0 28rpx;
   border-radius: var(--r-control);
   background-color: var(--signal-cobalt-deep);
-  background-image: linear-gradient(
-    135deg,
-    var(--signal-cobalt) 0%,
-    var(--signal-cobalt-deep) 100%
-  );
   color: #ffffff;
   display: flex;
   align-items: center;

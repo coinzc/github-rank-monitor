@@ -484,7 +484,7 @@ describe("mergeBookmarksWithRepositories", () => {
       name: "bun",
       bookmarkedAt: "2026-12-22T07:00:00.000Z",
     });
-    const missingRepoBookmark = makeBookmark({
+    const missingRepositoryBookmark = makeBookmark({
       slug: "owner/missing",
       owner: "owner",
       name: "missing",
@@ -575,7 +575,7 @@ describe("mergeBookmarksWithRepositories", () => {
         weeklyPythonBookmark,
         staleBookmark,
         offBoardClearedBookmark,
-        missingRepoBookmark,
+        missingRepositoryBookmark,
       ],
       repositories,
       watermark,

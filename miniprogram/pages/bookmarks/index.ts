@@ -105,8 +105,10 @@ interface BookmarksPageCustom {
   updatingShelfDocIds: Set<string>;
   shelfMutationTokenByDocId: Map<string, number>;
   loadBookmarks(options: LoadBookmarksOptions): Promise<void>;
+  buildCurrentPortfolioViewData(): ReturnType<typeof buildPortfolioViewData>;
+  restoreBookmarkIfMissing(entry: EnrichedBookmark, docId: string): boolean;
   applyFilter(): void;
-  flushPendingRemoval(): void;
+  flushPendingRemoval(options?: { readonly hideUndo?: boolean }): void;
   commitRemoval(entry: EnrichedBookmark, docId: string): Promise<void>;
   onGoToBoard(): void;
   onKeywordInput(event: WechatMiniprogram.Input): void;
@@ -327,7 +329,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     syncPageNavMetrics(this);
     void this.loadBookmarks({
       forceRefresh: false,
-      showLoading: this.allBookmarks.length === 0 && !this.pendingRemoval,
+      showLoading: this.allBookmarks.length === 0 && this.removingDocIds.size === 0,
       stopPullDown: false,
     });
   },
@@ -528,13 +530,13 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       return;
     }
 
-    // Commit any previously staged pending deletion before staging the next one.
-    this.flushPendingRemoval();
+    // Commit any previously staged pending deletion before staging the next one
+    // without flickering the Undo bar off and back on in separate setData calls.
+    this.flushPendingRemoval({ hideUndo: false });
 
     this.shelfMutationTokenByDocId.set(docId, ++this.shelfMutationSequence);
-    if (this.data.sheetVisible && this.data.sheetSlug === removedEntry.slug) {
-      this.setData({ sheetVisible: false });
-    }
+    const shouldCloseSheet =
+      this.data.sheetVisible && this.data.sheetSlug === removedEntry.slug;
 
     this.allBookmarks = this.allBookmarks.filter(
       (entry) => repositoryDocId(entry.slug) !== docId,
@@ -551,12 +553,8 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     };
 
     this.setData({
-      ...buildPortfolioViewData(
-        this.allBookmarks,
-        this.data.keyword,
-        this.data.selectedShelf,
-        this.data.sortMode,
-      ),
+      ...this.buildCurrentPortfolioViewData(),
+      ...(shouldCloseSheet ? { sheetVisible: false } : {}),
       undoVisible: true,
       undoMessage: `已移除 ${removedEntry.slug}`,
     });
@@ -573,30 +571,17 @@ Page<BookmarksPageData, BookmarksPageCustom>({
 
     clearTimeout(pending.timer);
     this.pendingRemoval = null;
-
-    const alreadyPresent = this.allBookmarks.some(
-      (entry) => repositoryDocId(entry.slug) === pending.docId,
-    );
-    if (!alreadyPresent) {
-      this.allBookmarks = sortBookmarksNewestFirst([
-        ...this.allBookmarks,
-        pending.entry,
-      ]);
-    }
+    this.restoreBookmarkIfMissing(pending.entry, pending.docId);
 
     this.setData({
-      ...buildPortfolioViewData(
-        this.allBookmarks,
-        this.data.keyword,
-        this.data.selectedShelf,
-        this.data.sortMode,
-      ),
+      status: "ready",
+      ...this.buildCurrentPortfolioViewData(),
       undoVisible: false,
       undoMessage: "",
     });
   },
 
-  flushPendingRemoval() {
+  flushPendingRemoval(options) {
     const pending = this.pendingRemoval;
     if (!pending) {
       return;
@@ -605,7 +590,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     clearTimeout(pending.timer);
     this.pendingRemoval = null;
 
-    if (this.data.undoVisible) {
+    if (options?.hideUndo !== false && this.data.undoVisible) {
       this.setData({ undoVisible: false, undoMessage: "" });
     }
 
@@ -623,15 +608,11 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     } catch (error) {
       console.error("Failed to remove bookmark:", entry.slug, error);
       if (this.pageActive) {
-        const stillMissing = !this.allBookmarks.some(
-          (candidate) => repositoryDocId(candidate.slug) === docId,
-        );
-        if (stillMissing) {
-          this.allBookmarks = sortBookmarksNewestFirst([
-            ...this.allBookmarks,
-            entry,
-          ]);
-          this.applyFilter();
+        if (this.restoreBookmarkIfMissing(entry, docId)) {
+          this.setData({
+            status: "ready",
+            ...this.buildCurrentPortfolioViewData(),
+          });
         }
         wx.showToast({ title: "取消收藏失败，请重试", icon: "none" });
       }
@@ -640,15 +621,28 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     }
   },
 
-  applyFilter() {
-    this.setData(
-      buildPortfolioViewData(
-        this.allBookmarks,
-        this.data.keyword,
-        this.data.selectedShelf,
-        this.data.sortMode,
-      ),
+  buildCurrentPortfolioViewData() {
+    return buildPortfolioViewData(
+      this.allBookmarks,
+      this.data.keyword,
+      this.data.selectedShelf,
+      this.data.sortMode,
     );
+  },
+
+  restoreBookmarkIfMissing(entry, docId) {
+    const alreadyPresent = this.allBookmarks.some(
+      (candidate) => repositoryDocId(candidate.slug) === docId,
+    );
+    if (alreadyPresent) {
+      return false;
+    }
+    this.allBookmarks = sortBookmarksNewestFirst([...this.allBookmarks, entry]);
+    return true;
+  },
+
+  applyFilter() {
+    this.setData(this.buildCurrentPortfolioViewData());
   },
 
   async loadBookmarks(options) {
@@ -670,12 +664,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       });
       this.setData({
         status: "ready",
-        ...buildPortfolioViewData(
-          this.allBookmarks,
-          this.data.keyword,
-          this.data.selectedShelf,
-          this.data.sortMode,
-        ),
+        ...this.buildCurrentPortfolioViewData(),
       });
     } catch (error) {
       if (requestId !== this.requestSequence) {
@@ -683,7 +672,10 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       }
 
       console.error("Failed to load bookmarks:", error);
-      if (!options.showLoading && this.allBookmarks.length > 0) {
+      if (
+        !options.showLoading &&
+        (this.allBookmarks.length > 0 || this.pendingRemoval !== null)
+      ) {
         wx.showToast({ title: "刷新收藏失败", icon: "none" });
         return;
       }
