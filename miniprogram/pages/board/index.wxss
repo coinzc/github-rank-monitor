@@ -1159,12 +1159,14 @@
 }
 
 /* Beacon Jump Target Highlight Pulse */
-.entry-highlighted {
-  border-color: var(--beacon-gold) !important;
+.board-feed .entry-highlighted,
+.board-feed--revealing .reveal-item.entry-highlighted {
+  border-color: var(--beacon-gold);
   box-shadow:
     0 0 0 2rpx rgba(255, 193, 69, 0.45),
-    0 14rpx 36rpx -12rpx rgba(255, 193, 69, 0.48) !important;
+    0 14rpx 36rpx -12rpx rgba(255, 193, 69, 0.48);
   animation: entry-beacon-highlight 1.75s var(--ease-out) 1;
+  animation-delay: 0ms;
 }
 
 @keyframes entry-beacon-highlight {
@@ -1186,7 +1188,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entry-highlighted {
+  .board-feed .entry-highlighted,
+  .board-feed--revealing .reveal-item.entry-highlighted {
     animation: none !important;
   }
 }

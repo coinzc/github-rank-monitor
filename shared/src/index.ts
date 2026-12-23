@@ -79,7 +79,9 @@ export {
   getBoardSortModeDefinition,
   isBoardSortMode,
   projectBoardRankEntries,
+  resolveBoardFiltersForTarget,
   sortProjectedRankEntries,
+  type BoardFilterResolution,
   type BoardSortMode,
   type BoardSortModeDefinition,
   type BoardViewOptions,
@@ -286,6 +288,10 @@ export function getLanguageScopeDefinition(
   scope: LanguageScope,
 ): LanguageScopeDefinition {
   return LANGUAGE_SCOPE_MAP[scope];
+}
+
+export function isLanguageScope(value: unknown): value is LanguageScope {
+  return typeof value === "string" && Object.hasOwn(LANGUAGE_SCOPE_MAP, value);
 }
 
 export function makeBoardKey(board: Board): BoardKey {

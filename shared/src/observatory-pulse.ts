@@ -1,4 +1,8 @@
-import { computeSurgeRatio } from "./board-projection";
+import {
+  compareByNativeRank,
+  computeSurgeRatio,
+  normalizeNonNegativeMetric,
+} from "./board-projection";
 import {
   LANGUAGE_SCOPE_DEFINITIONS,
   getLanguageScopeDefinition,
@@ -7,7 +11,8 @@ import {
   type RepositorySlug,
 } from "./index";
 
-export const OBSERVATORY_TOP_LANGUAGE_COUNT = 3;
+const OBSERVATORY_TOP_LANGUAGE_COUNT = 3;
+const OTHER_LANGUAGE_BUCKET_KEY = "__other__";
 
 export interface ComputeObservatoryPulseOptions {
   readonly languageScope: LanguageScope;
@@ -52,12 +57,15 @@ export interface ObservatoryPulse {
   readonly topSupernova: ObservatorySupernovaBeacon | null;
 }
 
-interface LanguageBucket {
+interface ShareBucket {
   readonly key: string;
   readonly label: string;
   readonly languageScope: LanguageScope | null;
   readonly isOther: boolean;
   count: number;
+}
+
+interface NamedLanguageBucket extends ShareBucket {
   totalStarsGained: number;
   bestRank: number;
 }
@@ -82,11 +90,7 @@ function getTrackedLanguageScopeLookup(): ReadonlyMap<string, LanguageScope> {
   return map;
 }
 
-function normalizeNonNegativeMetric(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, value) : 0;
-}
-
-export function resolveTrackedLanguageScope(
+function resolveTrackedLanguageScope(
   primaryLanguage: string | null | undefined,
 ): LanguageScope | null {
   if (typeof primaryLanguage !== "string") {
@@ -100,7 +104,7 @@ export function resolveTrackedLanguageScope(
 }
 
 function allocateSharePercentages(
-  buckets: readonly LanguageBucket[],
+  buckets: readonly ShareBucket[],
   totalCount: number,
 ): ObservatoryLanguageShare[] {
   const allocations = buckets.map((bucket, index) => {
@@ -147,10 +151,8 @@ function allocateSharePercentages(
 function computeLanguageShares(
   entries: readonly RankEntry[],
 ): ObservatoryLanguageShare[] {
-  const namedBuckets = new Map<string, LanguageBucket>();
+  const namedBuckets = new Map<string, NamedLanguageBucket>();
   let otherCount = 0;
-  let otherStarsGained = 0;
-  let otherBestRank = Number.POSITIVE_INFINITY;
 
   for (const entry of entries) {
     const gain = normalizeNonNegativeMetric(entry.starsGained);
@@ -160,13 +162,11 @@ function computeLanguageShares(
         : "";
     if (!trimmed) {
       otherCount += 1;
-      otherStarsGained += gain;
-      otherBestRank = Math.min(otherBestRank, entry.rank);
       continue;
     }
 
     const trackedScope = resolveTrackedLanguageScope(trimmed);
-    const key = trackedScope ?? trimmed.toLowerCase();
+    const key = trackedScope ?? `lang:${trimmed.toLowerCase()}`;
     const label = trackedScope
       ? getLanguageScopeDefinition(trackedScope).label
       : trimmed;
@@ -205,31 +205,41 @@ function computeLanguageShares(
   const topBuckets = sortedNamed.slice(0, OBSERVATORY_TOP_LANGUAGE_COUNT);
   for (const overflow of sortedNamed.slice(OBSERVATORY_TOP_LANGUAGE_COUNT)) {
     otherCount += overflow.count;
-    otherStarsGained += overflow.totalStarsGained;
-    otherBestRank = Math.min(otherBestRank, overflow.bestRank);
   }
 
-  const finalBuckets: LanguageBucket[] = [...topBuckets];
+  const finalBuckets: ShareBucket[] = [...topBuckets];
   if (otherCount > 0) {
     finalBuckets.push({
-      key: "other",
+      key: OTHER_LANGUAGE_BUCKET_KEY,
       label: "其他",
       languageScope: null,
       isOther: true,
       count: otherCount,
-      totalStarsGained: otherStarsGained,
-      bestRank: otherBestRank,
     });
   }
 
   return allocateSharePercentages(finalBuckets, entries.length);
 }
 
-function compareByNativeRank(left: RankEntry, right: RankEntry): number {
-  if (left.rank !== right.rank) {
-    return left.rank - right.rank;
-  }
-  return left.slug.localeCompare(right.slug);
+function toBeaconBase(entry: RankEntry): ObservatoryBeacon {
+  return {
+    slug: entry.slug,
+    owner: entry.owner,
+    name: entry.name,
+    rank: entry.rank,
+  };
+}
+
+function isBetterGainAndRank(
+  candidate: RankEntry,
+  winner: RankEntry,
+  candidateGain: number,
+  winnerGain: number,
+): boolean {
+  return (
+    candidateGain > winnerGain ||
+    (candidateGain === winnerGain && compareByNativeRank(candidate, winner) < 0)
+  );
 }
 
 function selectTopGainBeacon(
@@ -245,8 +255,7 @@ function selectTopGainBeacon(
     }
     if (
       winner === null ||
-      gain > winnerGain ||
-      (gain === winnerGain && compareByNativeRank(entry, winner) < 0)
+      isBetterGainAndRank(entry, winner, gain, winnerGain)
     ) {
       winner = entry;
       winnerGain = gain;
@@ -258,10 +267,7 @@ function selectTopGainBeacon(
   }
 
   return {
-    slug: winner.slug,
-    owner: winner.owner,
-    name: winner.name,
-    rank: winner.rank,
+    ...toBeaconBase(winner),
     starsGained: winnerGain,
   };
 }
@@ -293,8 +299,7 @@ function selectTopClimberBeacon(
       winner === null ||
       entry.rankDelta > winnerDelta ||
       (entry.rankDelta === winnerDelta &&
-        (gain > winnerGain ||
-          (gain === winnerGain && compareByNativeRank(entry, winner) < 0)))
+        isBetterGainAndRank(entry, winner, gain, winnerGain))
     ) {
       winner = entry;
       winnerDelta = entry.rankDelta;
@@ -307,10 +312,7 @@ function selectTopClimberBeacon(
   }
 
   return {
-    slug: winner.slug,
-    owner: winner.owner,
-    name: winner.name,
-    rank: winner.rank,
+    ...toBeaconBase(winner),
     rankDelta: winnerDelta,
   };
 }
@@ -333,8 +335,7 @@ function selectTopSupernovaBeacon(
       winner === null ||
       surgeRatio > winnerSurge ||
       (surgeRatio === winnerSurge &&
-        (gain > winnerGain ||
-          (gain === winnerGain && compareByNativeRank(entry, winner) < 0)))
+        isBetterGainAndRank(entry, winner, gain, winnerGain))
     ) {
       winner = entry;
       winnerSurge = surgeRatio;
@@ -347,10 +348,7 @@ function selectTopSupernovaBeacon(
   }
 
   return {
-    slug: winner.slug,
-    owner: winner.owner,
-    name: winner.name,
-    rank: winner.rank,
+    ...toBeaconBase(winner),
     surgeRatio: winnerSurge,
     starsGained: winnerGain,
   };

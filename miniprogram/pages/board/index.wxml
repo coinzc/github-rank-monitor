@@ -181,7 +181,7 @@
     <view class="astral-card pulse-card">
       <view class="pulse-head">
         <view class="pulse-total-cluster">
-          <text class="pulse-total-eyebrow">{{gainUnitLabel}}总增量</text>
+          <text class="pulse-total-eyebrow">{{selectedDate ? activePeriodLabel : gainUnitLabel}}总增量</text>
           <view class="pulse-total-value">
             <text class="pulse-total-star">★</text>
             <text class="num pulse-total-num">+{{observatoryPulse.totalStarsGainedLabel}}</text>

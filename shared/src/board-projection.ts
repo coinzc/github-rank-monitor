@@ -57,7 +57,7 @@ export interface ProjectedRankEntry {
   readonly isRead: boolean;
 }
 
-function normalizeNonNegativeMetric(value: number): number {
+export function normalizeNonNegativeMetric(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
@@ -77,7 +77,7 @@ export function computeSurgeRatio(
   return safeStarsGained / priorStars;
 }
 
-function compareByNativeRank(left: RankEntry, right: RankEntry): number {
+export function compareByNativeRank(left: RankEntry, right: RankEntry): number {
   if (left.rank !== right.rank) {
     return left.rank - right.rank;
   }
@@ -110,6 +110,29 @@ export function sortProjectedRankEntries(
 
     return compareByNativeRank(left.entry, right.entry);
   });
+}
+
+export interface BoardFilterResolution {
+  readonly newOnly: boolean;
+  readonly hideRead: boolean;
+  readonly changed: boolean;
+}
+
+export function resolveBoardFiltersForTarget(
+  entry: RankEntry,
+  options: Omit<BoardViewOptions, "sortMode">,
+): BoardFilterResolution {
+  const blockedByNewOnly = options.newOnly && entry.isNewEntry !== true;
+  const blockedByHideRead =
+    options.hideRead &&
+    isRankEntryRead(entry, options.readMarkersByDocId, options.referenceTime);
+  const nextNewOnly = blockedByNewOnly ? false : options.newOnly;
+  const nextHideRead = blockedByHideRead ? false : options.hideRead;
+  return {
+    newOnly: nextNewOnly,
+    hideRead: nextHideRead,
+    changed: nextNewOnly !== options.newOnly || nextHideRead !== options.hideRead,
+  };
 }
 
 export function projectBoardRankEntries(

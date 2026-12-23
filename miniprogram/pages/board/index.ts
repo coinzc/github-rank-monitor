@@ -1,7 +1,6 @@
 import {
   BOARD_SORT_MODE_DEFINITIONS,
   DAILY_ALL_BOARD,
-  LANGUAGE_SCOPE_DEFINITIONS,
   PERIODS,
   PERIOD_DEFINITIONS,
   computeObservatoryPulse,
@@ -10,9 +9,10 @@ import {
   getLanguageScopeDefinition,
   getPeriodDefinition,
   isBoardSortMode,
-  isRankEntryRead,
+  isLanguageScope,
   orderLanguageScopes,
   projectBoardRankEntries,
+  resolveBoardFiltersForTarget,
   toUtc8DateKey,
   type BoardCapture,
   type BoardSortMode,
@@ -20,6 +20,7 @@ import {
   type DateKey,
   type LanguageScope,
   type LanguageScopeDefinition,
+  type ObservatoryLanguageShare,
   type Period,
   type PeriodDefinition,
   type ProjectedRankEntry,
@@ -48,7 +49,10 @@ import {
   formatSurgeRatio,
   formatUtc8DateTime,
 } from "../../utils/format";
-import { getLanguageColor } from "../../utils/language-colors";
+import {
+  OTHER_LANGUAGE_COLOR,
+  getLanguageColor,
+} from "../../utils/language-colors";
 import {
   DEFAULT_NAV_METRICS_DATA,
   getNavMetricsData,
@@ -65,7 +69,6 @@ type PodiumTier = "gold" | "silver" | "bronze" | "";
 
 const RADAR_SWEEP_RESET_MS = 1350;
 const BEACON_HIGHLIGHT_RESET_MS = 1800;
-const OTHER_LANGUAGE_SEGMENT_COLOR = "#4C5E7E";
 
 type DisplayLanguageOption = LanguageScopeDefinition & {
   readonly dotColor: string;
@@ -73,13 +76,7 @@ type DisplayLanguageOption = LanguageScopeDefinition & {
 
 type ObservatoryBeaconKind = "gain" | "climber" | "supernova";
 
-interface DisplayObservatoryLanguageShare {
-  readonly key: string;
-  readonly label: string;
-  readonly count: number;
-  readonly sharePct: number;
-  readonly languageScope: LanguageScope | null;
-  readonly isOther: boolean;
+interface DisplayObservatoryLanguageShare extends ObservatoryLanguageShare {
   readonly color: string;
   readonly tappable: boolean;
 }
@@ -93,7 +90,6 @@ interface DisplayObservatoryBeacon {
 }
 
 interface DisplayObservatoryPulse {
-  readonly entryCount: number;
   readonly totalStarsGainedLabel: string;
   readonly languageShares: readonly DisplayObservatoryLanguageShare[];
   readonly beacons: readonly DisplayObservatoryBeacon[];
@@ -180,16 +176,20 @@ interface BoardPageCustom {
   highlightTimer: ReturnType<typeof setTimeout> | null;
   clearSweepTimer(): void;
   clearHighlightTimer(): void;
+  cancelHighlight(clearState?: boolean): void;
+  resolveReadReferenceTime(): Date;
   triggerRadarSweep(): void;
-  scrollToAndHighlightEntry(slug: RepositorySlug): void;
+  scrollToAndHighlightEntry(slug: RepositorySlug, jumpSeq: number): void;
+  switchLanguageScope(scope: LanguageScope, scrollIntoView: boolean): void;
   loadBoard(isRefresh?: boolean): Promise<void>;
   syncLanguageOptions(): void;
   ensurePreferencesSynced(): void;
   ensureReadMarkersSynced(): void;
-  buildFilteredView(
-    isColdStart?: boolean,
-    filterOverride?: { readonly newOnly?: boolean; readonly hideRead?: boolean },
-  ): {
+  buildFilteredView(options?: {
+    readonly isColdStart?: boolean;
+    readonly newOnly?: boolean;
+    readonly hideRead?: boolean;
+  }): {
     totalEntryCount: number;
     newEntryCount: number;
     usePodium: boolean;
@@ -357,7 +357,7 @@ function buildDisplayObservatoryPulse(
     pulse.languageShares.map((share) => ({
       ...share,
       color: share.isOther
-        ? OTHER_LANGUAGE_SEGMENT_COLOR
+        ? OTHER_LANGUAGE_COLOR
         : getLanguageColor(share.languageScope ?? share.label),
       tappable: share.languageScope !== null,
     }));
@@ -392,7 +392,6 @@ function buildDisplayObservatoryPulse(
   }
 
   return {
-    entryCount: pulse.entryCount,
     totalStarsGainedLabel: formatGainCount(pulse.totalStarsGained),
     languageShares,
     beacons,
@@ -521,11 +520,9 @@ Page<BoardPageData, BoardPageCustom>({
       requestedPeriod && (PERIODS as readonly string[]).includes(requestedPeriod)
         ? (requestedPeriod as Period)
         : this.data.activePeriod;
-    const hasValidRequestedScope =
-      Boolean(requestedScope) &&
-      LANGUAGE_SCOPE_DEFINITIONS.some((item) => item.scope === requestedScope);
+    const hasValidRequestedScope = isLanguageScope(requestedScope);
     const initialScope = hasValidRequestedScope
-      ? (requestedScope as LanguageScope)
+      ? requestedScope
       : this.data.activeLanguageScope;
     const periodDef = getPeriodDefinition(initialPeriod);
 
@@ -567,8 +564,7 @@ Page<BoardPageData, BoardPageCustom>({
 
   onHide() {
     this.clearSweepTimer();
-    this.clearHighlightTimer();
-    this.highlightSequence += 1;
+    this.cancelHighlight();
     if (this.data.isSweeping || this.data.highlightedSlug) {
       this.setData({ isSweeping: false, highlightedSlug: "" });
     }
@@ -576,8 +572,7 @@ Page<BoardPageData, BoardPageCustom>({
 
   onUnload() {
     this.clearSweepTimer();
-    this.clearHighlightTimer();
-    this.highlightSequence += 1;
+    this.cancelHighlight();
   },
 
   onPullDownRefresh() {
@@ -604,6 +599,23 @@ Page<BoardPageData, BoardPageCustom>({
     }
   },
 
+  cancelHighlight(clearState = false) {
+    this.clearHighlightTimer();
+    this.highlightSequence += 1;
+    if (clearState && this.data.highlightedSlug) {
+      this.setData({ highlightedSlug: "" });
+    }
+  },
+
+  resolveReadReferenceTime() {
+    const parsedCaptureMs = this.loadedCapturedAt
+      ? Date.parse(this.loadedCapturedAt)
+      : Number.NaN;
+    return this.data.selectedDate && !Number.isNaN(parsedCaptureMs)
+      ? new Date(parsedCaptureMs)
+      : new Date();
+  },
+
   triggerRadarSweep() {
     this.clearSweepTimer();
     this.setData({ isSweeping: false }, () => {
@@ -615,8 +627,7 @@ Page<BoardPageData, BoardPageCustom>({
     });
   },
 
-  scrollToAndHighlightEntry(slug) {
-    const seq = ++this.highlightSequence;
+  scrollToAndHighlightEntry(slug, jumpSeq) {
     const anchorId = toEntryAnchorId(slug);
     const topClearancePx = Math.max(
       this.data.navTopPx + this.data.navHeightPx + 16,
@@ -627,7 +638,7 @@ Page<BoardPageData, BoardPageCustom>({
     query.select(`#${anchorId}`).boundingClientRect();
     query.selectViewport().scrollOffset();
     query.exec((results) => {
-      if (seq !== this.highlightSequence || this.data.status !== "ready") {
+      if (jumpSeq !== this.highlightSequence || this.data.status !== "ready") {
         return;
       }
 
@@ -652,7 +663,10 @@ Page<BoardPageData, BoardPageCustom>({
       }
 
       const startHighlight = () => {
-        if (seq !== this.highlightSequence || this.data.status !== "ready") {
+        if (
+          jumpSeq !== this.highlightSequence ||
+          this.data.status !== "ready"
+        ) {
           return;
         }
         this.clearHighlightTimer();
@@ -673,6 +687,23 @@ Page<BoardPageData, BoardPageCustom>({
     });
   },
 
+  switchLanguageScope(scope, scrollIntoView) {
+    if (scope === this.data.activeLanguageScope) {
+      return;
+    }
+
+    this.setData({
+      activeLanguageScope: scope,
+      activeLanguageLabel: formatScopeHeadingLabel(scope),
+      ...(scrollIntoView
+        ? { languageScrollIntoView: `lang-${scope}` }
+        : this.data.languageScrollIntoView
+          ? { languageScrollIntoView: "" }
+          : {}),
+    });
+    void this.loadBoard(false);
+  },
+
   onSelectPeriod(event) {
     const period = event.currentTarget.dataset.period;
     if (!period || period === this.data.activePeriod) {
@@ -690,37 +721,18 @@ Page<BoardPageData, BoardPageCustom>({
 
   onSelectLanguageScope(event) {
     const scope = event.currentTarget.dataset.scope;
-    if (!scope || scope === this.data.activeLanguageScope) {
+    if (!isLanguageScope(scope)) {
       return;
     }
-
-    this.setData({
-      activeLanguageScope: scope,
-      activeLanguageLabel: formatScopeHeadingLabel(scope),
-      ...(this.data.languageScrollIntoView
-        ? { languageScrollIntoView: "" }
-        : {}),
-    });
-    void this.loadBoard(false);
+    this.switchLanguageScope(scope, false);
   },
 
   onTapPulseLanguage(event) {
     const scope = event.currentTarget.dataset.scope;
-    if (
-      !scope ||
-      scope === "all" ||
-      scope === this.data.activeLanguageScope ||
-      !LANGUAGE_SCOPE_DEFINITIONS.some((item) => item.scope === scope)
-    ) {
+    if (!isLanguageScope(scope) || scope === "all") {
       return;
     }
-
-    this.setData({
-      activeLanguageScope: scope,
-      activeLanguageLabel: formatScopeHeadingLabel(scope),
-      languageScrollIntoView: `lang-${scope}`,
-    });
-    void this.loadBoard(false);
+    this.switchLanguageScope(scope, true);
   },
 
   onTapPulseBeacon(event) {
@@ -734,34 +746,26 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
 
+    const jumpSeq = ++this.highlightSequence;
+    const reqSeq = this.requestSequence;
     const isCurrentlyVisible = this.data.entries.some(
       (entry) => entry.slug === slug,
     );
     if (isCurrentlyVisible) {
-      this.scrollToAndHighlightEntry(slug);
+      this.scrollToAndHighlightEntry(slug, jumpSeq);
       return;
     }
 
-    const parsedCaptureMs = this.loadedCapturedAt
-      ? Date.parse(this.loadedCapturedAt)
-      : Number.NaN;
-    const referenceTime =
-      this.data.selectedDate && !Number.isNaN(parsedCaptureMs)
-        ? new Date(parsedCaptureMs)
-        : new Date();
+    const resolution = resolveBoardFiltersForTarget(targetEntry, {
+      newOnly: this.data.newOnly,
+      hideRead: this.data.hideRead,
+      readMarkersByDocId: getCachedReadMarkers(),
+      referenceTime: this.resolveReadReferenceTime(),
+    });
+    const resolvedNewOnly = resolution.changed ? resolution.newOnly : false;
+    const resolvedHideRead = resolution.changed ? resolution.hideRead : false;
 
-    const blocksNewOnly = this.data.newOnly && targetEntry.isNewEntry !== true;
-    const blocksHideRead =
-      this.data.hideRead &&
-      isRankEntryRead(targetEntry, getCachedReadMarkers(), referenceTime);
-
-    const nextNewOnly = blocksNewOnly ? false : this.data.newOnly;
-    const nextHideRead = blocksHideRead ? false : this.data.hideRead;
-    const fallbackClearAll = !blocksNewOnly && !blocksHideRead;
-    const resolvedNewOnly = fallbackClearAll ? false : nextNewOnly;
-    const resolvedHideRead = fallbackClearAll ? false : nextHideRead;
-
-    const filteredView = this.buildFilteredView(undefined, {
+    const filteredView = this.buildFilteredView({
       newOnly: resolvedNewOnly,
       hideRead: resolvedHideRead,
     });
@@ -772,12 +776,19 @@ Page<BoardPageData, BoardPageCustom>({
         ...filteredView,
       },
       () => {
+        if (
+          jumpSeq !== this.highlightSequence ||
+          reqSeq !== this.requestSequence ||
+          this.data.status !== "ready"
+        ) {
+          return;
+        }
         wx.showToast({
           title: "已取消冲突筛选并定位",
           icon: "none",
           duration: 1500,
         });
-        this.scrollToAndHighlightEntry(slug);
+        this.scrollToAndHighlightEntry(slug, jumpSeq);
       },
     );
   },
@@ -795,6 +806,7 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
 
+    this.cancelHighlight(true);
     this.setData({
       activeSortMode: mode,
       activeSortLabel: getBoardSortModeDefinition(mode).label,
@@ -820,16 +832,19 @@ Page<BoardPageData, BoardPageCustom>({
     if (!this.data.newOnly && !this.data.hideRead) {
       return;
     }
+    this.cancelHighlight(true);
     this.setData({ newOnly: false, hideRead: false });
     this.applyFilter();
   },
 
   onToggleNewOnly() {
+    this.cancelHighlight(true);
     this.setData({ newOnly: !this.data.newOnly });
     this.applyFilter();
   },
 
   onToggleHideRead() {
+    this.cancelHighlight(true);
     this.setData({ hideRead: !this.data.hideRead });
     this.applyFilter();
   },
@@ -955,17 +970,18 @@ Page<BoardPageData, BoardPageCustom>({
       .catch(() => undefined);
   },
 
-  buildFilteredView(isColdStartOverride?: boolean, filterOverride?: { readonly newOnly?: boolean; readonly hideRead?: boolean }) {
-    const isColdStart = isColdStartOverride ?? this.data.isColdStart;
-    const activeNewOnly = filterOverride?.newOnly ?? this.data.newOnly;
-    const activeHideRead = filterOverride?.hideRead ?? this.data.hideRead;
+  buildFilteredView(options?: {
+    readonly isColdStart?: boolean;
+    readonly newOnly?: boolean;
+    readonly hideRead?: boolean;
+  }) {
+    const isColdStart = options?.isColdStart ?? this.data.isColdStart;
+    const activeNewOnly = options?.newOnly ?? this.data.newOnly;
+    const activeHideRead = options?.hideRead ?? this.data.hideRead;
     const parsedCaptureMs = this.loadedCapturedAt
       ? Date.parse(this.loadedCapturedAt)
       : Number.NaN;
-    const referenceTime =
-      this.data.selectedDate && !Number.isNaN(parsedCaptureMs)
-        ? new Date(parsedCaptureMs)
-        : new Date();
+    const referenceTime = this.resolveReadReferenceTime();
 
     let maxStarsGained = 0;
     let maxSurgeRatio = 0;
@@ -1050,8 +1066,7 @@ Page<BoardPageData, BoardPageCustom>({
     const pickerDateValue = historicalDate || today;
 
     if (!isRefresh) {
-      this.clearHighlightTimer();
-      this.highlightSequence += 1;
+      this.cancelHighlight();
       this.allEntries = [];
       this.setData({
         status: "loading",
@@ -1112,8 +1127,7 @@ Page<BoardPageData, BoardPageCustom>({
       const isColdStart = Boolean(boardCapture.isColdStart);
       const shouldSweep = isRefresh || !this.hasPlayedInitialSweep;
       this.hasPlayedInitialSweep = true;
-      this.clearHighlightTimer();
-      this.highlightSequence += 1;
+      this.cancelHighlight();
       this.allEntries = [...boardCapture.entries];
       this.loadedCapturedAt = boardCapture.capturedAt;
       const observatoryPulse = buildDisplayObservatoryPulse(
@@ -1121,7 +1135,7 @@ Page<BoardPageData, BoardPageCustom>({
         board.languageScope,
         isColdStart,
       );
-      const filteredView = this.buildFilteredView(isColdStart);
+      const filteredView = this.buildFilteredView({ isColdStart });
       this.setData(
         {
           status: "ready",
@@ -1153,8 +1167,7 @@ Page<BoardPageData, BoardPageCustom>({
         return;
       }
 
-      this.clearHighlightTimer();
-      this.highlightSequence += 1;
+      this.cancelHighlight();
       this.allEntries = [];
       this.setData({
         status: "error",

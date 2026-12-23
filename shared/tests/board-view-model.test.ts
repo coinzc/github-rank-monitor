@@ -6,6 +6,7 @@ import {
   filterRankEntries,
   getBaselineDateRange,
   projectBoardRankEntries,
+  resolveBoardFiltersForTarget,
   sortProjectedRankEntries,
   toUtc8DateKey,
   type ProjectedRankEntry,
@@ -484,7 +485,7 @@ describe("computeObservatoryPulse", () => {
         isOther: false,
       },
       {
-        key: "other",
+        key: "__other__",
         label: "其他",
         count: 2,
         sharePct: 28,
@@ -531,7 +532,7 @@ describe("computeObservatoryPulse", () => {
         isOther: false,
       },
       {
-        key: "zig",
+        key: "lang:zig",
         label: "Zig",
         count: 1,
         sharePct: 33,
@@ -677,5 +678,59 @@ describe("computeObservatoryPulse", () => {
     expect(flatZeroPulse?.topGain).toBeNull();
     expect(flatZeroPulse?.topClimber).toBeNull();
     expect(flatZeroPulse?.topSupernova).toBeNull();
+  });
+
+  test("keeps synthetic 其他 key distinct from an untracked language named Other and resolves conflicting filters for beacon jumps", () => {
+    const pulse = computeObservatoryPulse(
+      [
+        makeRankEntry({
+          rank: 1,
+          slug: "org/other-lang",
+          primaryLanguage: "Other",
+          starsGained: 200,
+        }),
+        makeRankEntry({
+          rank: 2,
+          slug: "org/no-lang",
+          primaryLanguage: null,
+          starsGained: 100,
+        }),
+      ],
+      { languageScope: "all", isColdStart: false },
+    );
+    const keys = pulse?.languageShares.map((share) => share.key) ?? [];
+    expect(keys).toEqual(["lang:other", "__other__"]);
+    expect(new Set(keys).size).toBe(2);
+
+    const referenceTime = new Date("2026-12-23T12:00:00.000Z");
+    const markers = buildReadMarkerMap([
+      { slug: "org/read-new", lastReadAt: "2026-12-22T12:00:00.000Z" },
+    ]);
+
+    // Entry is new AND read: only hideRead blocks it -> newOnly stays true
+    expect(
+      resolveBoardFiltersForTarget(
+        makeRankEntry({ slug: "org/read-new", isNewEntry: true }),
+        {
+          newOnly: true,
+          hideRead: true,
+          readMarkersByDocId: markers,
+          referenceTime,
+        },
+      ),
+    ).toEqual({ newOnly: true, hideRead: false, changed: true });
+
+    // Entry is old AND unread: only newOnly blocks it -> hideRead stays true
+    expect(
+      resolveBoardFiltersForTarget(
+        makeRankEntry({ slug: "org/unread-old", isNewEntry: false }),
+        {
+          newOnly: true,
+          hideRead: true,
+          readMarkersByDocId: markers,
+          referenceTime,
+        },
+      ),
+    ).toEqual({ newOnly: false, hideRead: true, changed: true });
   });
 });

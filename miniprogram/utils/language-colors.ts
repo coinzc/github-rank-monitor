@@ -1,4 +1,5 @@
 const DEFAULT_LANGUAGE_COLOR = "#7CC4FF";
+export const OTHER_LANGUAGE_COLOR = "#4C5E7E";
 
 const LANGUAGE_COLOR_MAP: Readonly<Record<string, string>> = {
   all: "#FFB547",
