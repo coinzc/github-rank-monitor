@@ -315,13 +315,25 @@
   display: flex;
   flex-direction: column;
   gap: 6rpx;
-  margin-bottom: 16rpx;
+  margin-bottom: 12rpx;
 }
 
 .sort-explainer__factor {
   font-size: 21rpx;
   line-height: 1.48;
   color: var(--ink-muted);
+}
+
+.sort-explainer__lens-note {
+  display: block;
+  padding: 10rpx 14rpx;
+  margin-bottom: 14rpx;
+  border-radius: var(--r-tag);
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1rpx solid var(--rim-subtle);
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: var(--ink-secondary);
 }
 
 .sort-explainer__actions {
@@ -514,6 +526,11 @@
   line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.signal-glyph--compact {
+  padding: 1rpx 8rpx;
+  font-size: 18rpx;
 }
 
 .podium-medal {

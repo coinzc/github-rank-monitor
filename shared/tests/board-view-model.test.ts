@@ -74,7 +74,7 @@ describe("filterRankEntries", () => {
   });
 });
 
-describe("Board Tri-Lens surge ratio", () => {
+describe("Board Tri-Lens surge ratio and sorting", () => {
   test("computes deterministic surge ratio with a 100-star prior baseline floor", () => {
     expect(
       computeSurgeRatio(
@@ -89,7 +89,7 @@ describe("Board Tri-Lens surge ratio", () => {
       ),
     ).toBeCloseTo(1.0, 10);
 
-    // Brand-new repo where starsGained exceeds totalStars -> floored to 100, never Infinity/NaN
+    // Brand-new Repository where starsGained exceeds totalStars -> floored to 100, never Infinity/NaN
     expect(
       computeSurgeRatio(
         makeRankEntry({ totalStars: 40, starsGained: 50 }),
@@ -168,12 +168,14 @@ describe("Board Tri-Lens surge ratio", () => {
         isRead: false,
       },
     ];
-    const originalOrder = projected.map((item) => item.entry.slug);
+    const originalOrder = projected.map(
+      (projectedEntry) => projectedEntry.entry.slug,
+    );
 
     // Official order: ascending native rank 1..6
     expect(
       sortProjectedRankEntries(projected, "official").map(
-        (item) => item.entry.slug,
+        (projectedEntry) => projectedEntry.entry.slug,
       ),
     ).toEqual([
       "org/native-leader",
@@ -187,7 +189,7 @@ describe("Board Tri-Lens surge ratio", () => {
     // Stars gained lens: descending starsGained, tie-break ascending native rank
     expect(
       sortProjectedRankEntries(projected, "starsGained").map(
-        (item) => item.entry.slug,
+        (projectedEntry) => projectedEntry.entry.slug,
       ),
     ).toEqual([
       "org/peak-gain", // 1900
@@ -201,7 +203,7 @@ describe("Board Tri-Lens surge ratio", () => {
     // Surge ratio lens: descending surge ratio, tie-break descending starsGained, then ascending native rank
     expect(
       sortProjectedRankEntries(projected, "surgeRatio").map(
-        (item) => item.entry.slug,
+        (projectedEntry) => projectedEntry.entry.slug,
       ),
     ).toEqual([
       "org/supernova-breakout", // 1.40
@@ -213,7 +215,53 @@ describe("Board Tri-Lens surge ratio", () => {
     ]);
 
     // Must not mutate input array
-    expect(projected.map((item) => item.entry.slug)).toEqual(originalOrder);
+    expect(
+      projected.map((projectedEntry) => projectedEntry.entry.slug),
+    ).toEqual(originalOrder);
+  });
+
+  test("normalizes non-finite and negative starsGained consistently when sorting and breaking ties", () => {
+    const projected: ProjectedRankEntry[] = [
+      {
+        entry: makeRankEntry({
+          rank: 3,
+          slug: "org/negative-gain",
+          totalStars: 500,
+          starsGained: -10,
+        }),
+        isRead: false,
+      },
+      {
+        entry: makeRankEntry({
+          rank: 1,
+          slug: "org/nan-gain",
+          totalStars: 500,
+          starsGained: Number.NaN,
+        }),
+        isRead: false,
+      },
+      {
+        entry: makeRankEntry({
+          rank: 2,
+          slug: "org/zero-gain",
+          totalStars: 500,
+          starsGained: 0,
+        }),
+        isRead: false,
+      },
+    ];
+
+    expect(
+      sortProjectedRankEntries(projected, "starsGained").map(
+        (projectedEntry) => projectedEntry.entry.slug,
+      ),
+    ).toEqual(["org/nan-gain", "org/zero-gain", "org/negative-gain"]);
+
+    expect(
+      sortProjectedRankEntries(projected, "surgeRatio").map(
+        (projectedEntry) => projectedEntry.entry.slug,
+      ),
+    ).toEqual(["org/nan-gain", "org/zero-gain", "org/negative-gain"]);
   });
 
   test("composes Tri-Lens sorting cleanly with newOnly and hideRead filters in projectBoardRankEntries", () => {
@@ -263,9 +311,9 @@ describe("Board Tri-Lens surge ratio", () => {
       referenceTime,
     });
     expect(
-      newByGain.map((item) => ({
-        slug: item.entry.slug,
-        isRead: item.isRead,
+      newByGain.map((projectedEntry) => ({
+        slug: projectedEntry.entry.slug,
+        isRead: projectedEntry.isRead,
       })),
     ).toEqual([
       { slug: "org/read-peak", isRead: true },
@@ -281,10 +329,9 @@ describe("Board Tri-Lens surge ratio", () => {
       readMarkersByDocId: markers,
       referenceTime,
     });
-    expect(unreadNewBySurge.map((item) => item.entry.slug)).toEqual([
-      "org/resurfaced-surge",
-      "org/unread-new-mid",
-    ]);
+    expect(
+      unreadNewBySurge.map((projectedEntry) => projectedEntry.entry.slug),
+    ).toEqual(["org/resurfaced-surge", "org/unread-new-mid"]);
 
     // Omitting sortMode defaults to official native rank order
     const defaultOrder = projectBoardRankEntries(entries, {
@@ -293,7 +340,9 @@ describe("Board Tri-Lens surge ratio", () => {
       readMarkersByDocId: markers,
       referenceTime,
     });
-    expect(defaultOrder.map((item) => item.entry.slug)).toEqual([
+    expect(
+      defaultOrder.map((projectedEntry) => projectedEntry.entry.slug),
+    ).toEqual([
       "org/native-old",
       "org/unread-new-mid",
       "org/resurfaced-surge",

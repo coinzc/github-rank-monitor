@@ -27,7 +27,7 @@ export function formatSurgeRatio(ratio: number): string {
   if (pct < 0.1) {
     return "<0.1%";
   }
-  if (pct < 10) {
+  if (pct < 9.95) {
     return `+${pct.toFixed(1)}%`;
   }
   return `+${Math.round(pct).toLocaleString("en-US")}%`;

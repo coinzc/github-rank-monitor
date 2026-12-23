@@ -1,13 +1,14 @@
 import {
-  BOARD_SORT_MODES,
   BOARD_SORT_MODE_DEFINITIONS,
   DAILY_ALL_BOARD,
   LANGUAGE_SCOPE_DEFINITIONS,
   PERIODS,
   PERIOD_DEFINITIONS,
   computeSurgeRatio,
+  getBoardSortModeDefinition,
   getLanguageScopeDefinition,
   getPeriodDefinition,
+  isBoardSortMode,
   orderLanguageScopes,
   projectBoardRankEntries,
   toUtc8DateKey,
@@ -111,6 +112,7 @@ interface BoardPageData {
   periodOptions: readonly PeriodDefinition[];
   languageOptions: readonly DisplayLanguageOption[];
   sortOptions: readonly BoardSortModeDefinition[];
+  explainerJumpOptions: readonly BoardSortModeDefinition[];
   showSortExplainer: boolean;
   languageScrollIntoView: string;
   newOnly: boolean;
@@ -203,17 +205,8 @@ function safeDecodeParam(raw: string | undefined): string {
   }
 }
 
-const SORT_MODE_LABELS: Readonly<Record<BoardSortMode, string>> =
-  Object.fromEntries(
-    BOARD_SORT_MODE_DEFINITIONS.map((item) => [item.mode, item.label]),
-  ) as Record<BoardSortMode, string>;
-
-function isBoardSortMode(value: unknown): value is BoardSortMode {
-  return (
-    typeof value === "string" &&
-    (BOARD_SORT_MODES as readonly string[]).includes(value)
-  );
-}
+const EXPLAINER_JUMP_SORT_OPTIONS: readonly BoardSortModeDefinition[] =
+  BOARD_SORT_MODE_DEFINITIONS.filter((item) => item.mode !== "official");
 
 function formatScopeHeadingLabel(scope: LanguageScope): string {
   if (scope === "all") {
@@ -296,7 +289,7 @@ function toDisplayEntries(
   context: DisplayEntriesContext,
 ): DisplayRankEntry[] {
   const isOfficialOrder = context.sortMode === "official";
-  const isSurgeLens = context.sortMode === "surgeRatio";
+  const isSurgeMode = context.sortMode === "surgeRatio";
 
   return projectedEntries.map(({ entry, isRead }, index) => {
     const { movementTone, movementLabel } = describeMovement(
@@ -319,11 +312,11 @@ function toDisplayEntries(
     }
 
     const displayRank = isOfficialOrder ? entry.rank : index + 1;
-    const surgeRatio = isSurgeLens ? computeSurgeRatio(entry) : 0;
+    const surgeRatio = isSurgeMode ? computeSurgeRatio(entry) : 0;
     const barCount = resolveSpectrumBarCount(displayRank, context.usePodium);
     const spectrumBars = buildSignalSpectrum(
-      isSurgeLens ? surgeRatio : entry.starsGained,
-      isSurgeLens ? context.maxSurgeRatio : context.maxStarsGained,
+      isSurgeMode ? surgeRatio : entry.starsGained,
+      isSurgeMode ? context.maxSurgeRatio : context.maxStarsGained,
       barCount,
     );
 
@@ -335,7 +328,7 @@ function toDisplayEntries(
       officialRankLabel: isOfficialOrder
         ? ""
         : `官方 #${String(entry.rank).padStart(2, "0")}`,
-      surgeRatioLabel: isSurgeLens ? formatSurgeRatio(surgeRatio) : "",
+      surgeRatioLabel: isSurgeMode ? formatSurgeRatio(surgeRatio) : "",
       totalStarsLabel,
       starsGainedLabel: formatGainCount(entry.starsGained),
       briefOneLineText,
@@ -369,7 +362,7 @@ Page<BoardPageData, BoardPageCustom>({
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
     activeSortMode: "official",
-    activeSortLabel: SORT_MODE_LABELS.official,
+    activeSortLabel: getBoardSortModeDefinition("official").label,
     activePeriodLabel: initialPeriodDef.label,
     activeLanguageLabel: formatScopeHeadingLabel(DAILY_ALL_BOARD.languageScope),
     gainUnitLabel: initialPeriodDef.gainUnitLabel,
@@ -378,6 +371,7 @@ Page<BoardPageData, BoardPageCustom>({
       orderLanguageScopes(getCachedPinnedLanguageScopes()),
     ),
     sortOptions: BOARD_SORT_MODE_DEFINITIONS,
+    explainerJumpOptions: EXPLAINER_JUMP_SORT_OPTIONS,
     showSortExplainer: false,
     languageScrollIntoView: "",
     newOnly: false,
@@ -534,7 +528,7 @@ Page<BoardPageData, BoardPageCustom>({
 
     this.setData({
       activeSortMode: mode,
-      activeSortLabel: SORT_MODE_LABELS[mode],
+      activeSortLabel: getBoardSortModeDefinition(mode).label,
       ...(this.data.showSortExplainer ? { showSortExplainer: false } : {}),
     });
     if (this.allEntries.length > 0 && this.data.status === "ready") {

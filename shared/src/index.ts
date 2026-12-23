@@ -37,10 +37,7 @@ export {
   READ_MARKER_RESURFACE_DAYS,
   buildReadMarkerMap,
   isRankEntryRead,
-  projectBoardRankEntries,
   sortReadMarkersNewestFirst,
-  type BoardViewOptions,
-  type ProjectedRankEntry,
   type ReadMarker,
 } from "./read-markers";
 
@@ -79,10 +76,15 @@ export {
   BOARD_SORT_MODE_DEFINITIONS,
   SURGE_RATIO_PRIOR_STARS_FLOOR,
   computeSurgeRatio,
+  getBoardSortModeDefinition,
+  isBoardSortMode,
+  projectBoardRankEntries,
   sortProjectedRankEntries,
   type BoardSortMode,
   type BoardSortModeDefinition,
-} from "./board-sort";
+  type BoardViewOptions,
+  type ProjectedRankEntry,
+} from "./board-projection";
 
 import type { TrajectoryPoint } from "./trajectory";
 import type { DateKey } from "./utc8-calendar";

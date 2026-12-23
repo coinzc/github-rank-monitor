@@ -19,14 +19,14 @@ function resolveSpectrumColor(positionRatio: number): string {
 }
 
 export function buildSignalSpectrum(
-  starsGained: number,
-  maxStarsGained: number,
+  value: number,
+  maxValue: number,
   barCount: number,
 ): SignalSpectrumBar[] {
   const safeCount = Math.max(1, Math.floor(barCount));
   const normalized =
-    maxStarsGained > 0 && starsGained > 0
-      ? Math.min(1, Math.sqrt(starsGained / maxStarsGained))
+    maxValue > 0 && value > 0
+      ? Math.min(1, Math.sqrt(value / maxValue))
       : 0;
   const litCount =
     normalized > 0

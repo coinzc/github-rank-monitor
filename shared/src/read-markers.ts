@@ -1,4 +1,3 @@
-import { sortProjectedRankEntries, type BoardSortMode } from "./board-sort";
 import {
   repositoryDocId,
   type RankEntry,
@@ -12,19 +11,6 @@ const READ_MARKER_RESURFACE_MS =
 export interface ReadMarker {
   readonly slug: RepositorySlug;
   readonly lastReadAt: string;
-}
-
-export interface BoardViewOptions {
-  readonly newOnly: boolean;
-  readonly hideRead: boolean;
-  readonly sortMode?: BoardSortMode;
-  readonly readMarkersByDocId: ReadonlyMap<string, ReadMarker>;
-  readonly referenceTime: Date;
-}
-
-export interface ProjectedRankEntry {
-  readonly entry: RankEntry;
-  readonly isRead: boolean;
 }
 
 export function buildReadMarkerMap(
@@ -73,30 +59,4 @@ export function isRankEntryRead(
   }
 
   return true;
-}
-
-export function projectBoardRankEntries(
-  entries: readonly RankEntry[],
-  options: BoardViewOptions,
-): ProjectedRankEntry[] {
-  const projected: ProjectedRankEntry[] = [];
-
-  for (const entry of entries) {
-    if (options.newOnly && entry.isNewEntry !== true) {
-      continue;
-    }
-
-    const isRead = isRankEntryRead(
-      entry,
-      options.readMarkersByDocId,
-      options.referenceTime,
-    );
-    if (options.hideRead && isRead) {
-      continue;
-    }
-
-    projected.push({ entry, isRead });
-  }
-
-  return sortProjectedRankEntries(projected, options.sortMode ?? "official");
 }

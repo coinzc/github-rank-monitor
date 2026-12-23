@@ -140,26 +140,23 @@
           bind:tap="onCloseSortExplainer"
         >收起</view>
       </view>
-      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量排位，而是综合四类热度信号：</text>
+      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量或爆发倍率排位，而是综合四类热度信号：</text>
       <view class="sort-explainer__factors">
         <text class="sort-explainer__factor">· 短窗增速：近几小时的即时星标爆发权重高于整段累计</text>
         <text class="sort-explainer__factor">· 时效衰减：越接近当前时刻的新增关注权重越高</text>
         <text class="sort-explainer__factor">· 活跃加权：综合 Fork、代码提交与社区讨论等活跃信号</text>
         <text class="sort-explainer__factor">· 防刷修正：对异常集中加星或低权重账号做降权处理</text>
       </view>
+      <text class="sort-explainer__lens-note">「增量峰值」按当前周期净增星标直排；「超新星倍率」按增量占前期基数比例（基数保底 100 星）凸显黑马新秀。</text>
       <view class="sort-explainer__actions">
         <view
-          class="explainer-jump-btn {{activeSortMode === 'starsGained' ? 'explainer-jump-btn--active' : ''}}"
+          wx:for="{{explainerJumpOptions}}"
+          wx:key="mode"
+          class="explainer-jump-btn {{item.mode === 'surgeRatio' ? 'explainer-jump-btn--surge' : ''}} {{activeSortMode === item.mode ? 'explainer-jump-btn--active' : ''}}"
           hover-class="press-chip"
-          data-mode="starsGained"
+          data-mode="{{item.mode}}"
           bind:tap="onSelectSortMode"
-        >切到「增量峰值」</view>
-        <view
-          class="explainer-jump-btn explainer-jump-btn--surge {{activeSortMode === 'surgeRatio' ? 'explainer-jump-btn--active' : ''}}"
-          hover-class="press-chip"
-          data-mode="surgeRatio"
-          bind:tap="onSelectSortMode"
-        >切到「超新星倍率」</view>
+        >{{activeSortMode === item.mode ? '当前：' + item.label : '切到「' + item.label + '」'}}</view>
       </view>
     </view>
   </view>
@@ -384,7 +381,7 @@
         <view class="rank-col">
           <text class="num rank-numeral {{item.isTopRank ? 'rank-numeral--top' : ''}}">{{item.rankLabel}}</text>
           <text
-            wx:if="{{item.movementTone}}"
+            wx:if="{{item.movementTone && (activeSortMode === 'official' || item.movementTone === 'new')}}"
             class="signal-glyph signal-glyph--{{item.movementTone}}"
           >{{item.movementLabel}}</text>
         </view>
@@ -398,6 +395,10 @@
                   wx:if="{{item.officialRankLabel}}"
                   class="mono num official-rank-badge"
                 >{{item.officialRankLabel}}</text>
+                <text
+                  wx:if="{{activeSortMode !== 'official' && item.movementTone && item.movementTone !== 'new'}}"
+                  class="signal-glyph signal-glyph--compact signal-glyph--{{item.movementTone}}"
+                >{{item.movementLabel}}</text>
                 <text
                   wx:if="{{item.newbornLabel}}"
                   class="num newborn-badge newborn-badge--compact"
