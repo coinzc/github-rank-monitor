@@ -5,6 +5,7 @@ import {
   BOOKMARK_SORT_MODES,
   BOOKMARK_SORT_MODE_DEFINITIONS,
   DEFAULT_BOOKMARK_SHELF,
+  createBookmarkFromRankEntry,
   createBookmarkFromRepository,
   filterBookmarks,
   filterBookmarksByShelfAndKeyword,
@@ -21,6 +22,7 @@ import {
   type Bookmark,
   type BookmarkShelf,
   type BookmarkSortMode,
+  type RankEntry,
   type Repository,
 } from "../src/index";
 
@@ -811,5 +813,56 @@ describe("sortEnrichedBookmarks", () => {
       "owner/alpha-tie",
       "owner/brand-new",
     ]);
+  });
+});
+
+describe("createBookmarkFromRankEntry", () => {
+  test("initializes Bookmark baseline stars from RankEntry totalStars with default watch shelf and normalizes invalid metrics", () => {
+    const rankEntry: RankEntry = {
+      rank: 2,
+      slug: "astral-sh/uv",
+      owner: "astral-sh",
+      name: "uv",
+      primaryLanguage: "Rust",
+      totalStars: 48200,
+      starsGained: 920,
+      description: "An extremely fast Python package manager",
+      briefOneLine: "Rust 编写的极速 Python 包管理器",
+      rankDelta: 3,
+      isNewEntry: false,
+      consecutiveDays: 4,
+      cumulativeAppearances: null,
+    };
+
+    const bookmark = createBookmarkFromRankEntry(
+      rankEntry,
+      "2026-12-23T08:00:00.000Z",
+    );
+
+    expect(bookmark).toEqual({
+      slug: "astral-sh/uv",
+      owner: "astral-sh",
+      name: "uv",
+      primaryLanguage: "Rust",
+      totalStars: 48200,
+      initialStars: 48200,
+      shelf: "watch",
+      description: "An extremely fast Python package manager",
+      briefOneLine: "Rust 编写的极速 Python 包管理器",
+      technologyTags: [],
+      bookmarkedAt: "2026-12-23T08:00:00.000Z",
+    });
+
+    const explicitShelfBookmark = createBookmarkFromRankEntry(
+      {
+        ...rankEntry,
+        totalStars: -10,
+      },
+      "2026-12-23T09:00:00.000Z",
+      "try",
+    );
+    expect(explicitShelfBookmark.totalStars).toBe(0);
+    expect(explicitShelfBookmark.initialStars).toBe(0);
+    expect(explicitShelfBookmark.shelf).toBe("try");
   });
 });

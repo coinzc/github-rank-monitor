@@ -1,9 +1,11 @@
 import {
   COLLECTIONS,
   buildReadMarkerMap,
+  createReadMarker,
   repositoryDocId,
   sortReadMarkersNewestFirst,
   type ReadMarker,
+  type ReadMarkerMetadata,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
@@ -19,8 +21,9 @@ const DELETE_BATCH_CONCURRENCY = 5;
 interface StoredReadMarkerDoc extends ReadMarker, StoredSlugDoc {}
 
 interface PendingReadMarkerOverlay {
-  readonly marker: ReadMarker;
+  readonly marker: ReadMarker | null;
   readonly generation: number;
+  readonly sequence: number;
 }
 
 let hydratedMarkersByDocId = new Map<string, ReadMarker>();
@@ -40,8 +43,18 @@ function mergeNewestMarker(
   marker: ReadMarker,
 ): void {
   const existing = target.get(docId);
-  if (!existing || marker.lastReadAt >= existing.lastReadAt) {
+  if (!existing) {
     target.set(docId, marker);
+    return;
+  }
+  if (marker.lastReadAt >= existing.lastReadAt) {
+    target.set(
+      docId,
+      createReadMarker(marker.slug, marker.lastReadAt, {
+        primaryLanguage: marker.primaryLanguage ?? existing.primaryLanguage,
+        summary: marker.summary ?? existing.summary,
+      }),
+    );
   }
 }
 
@@ -51,7 +64,11 @@ function composeReadMarkers(): Map<string, ReadMarker> {
     mergeNewestMarker(merged, docId, marker);
   }
   for (const [docId, overlay] of pendingOverlays.entries()) {
-    mergeNewestMarker(merged, docId, overlay.marker);
+    if (overlay.marker === null) {
+      merged.delete(docId);
+    } else {
+      mergeNewestMarker(merged, docId, overlay.marker);
+    }
   }
   return merged;
 }
@@ -65,10 +82,12 @@ async function fetchReaderReadMarkers(): Promise<Map<string, ReadMarker>> {
   const markers: ReadMarker[] = [];
   for (const doc of docs) {
     if (doc?.slug && doc?.lastReadAt) {
-      markers.push({
-        slug: doc.slug,
-        lastReadAt: doc.lastReadAt,
-      });
+      markers.push(
+        createReadMarker(doc.slug, doc.lastReadAt, {
+          primaryLanguage: doc.primaryLanguage,
+          summary: doc.summary,
+        }),
+      );
     }
   }
   return buildReadMarkerMap(markers);
@@ -142,14 +161,23 @@ export function listRecentReadMarkers(limit?: number): ReadMarker[] {
 
 export async function markRepositoryAsRead(
   slug: RepositorySlug,
+  metadata?: ReadMarkerMetadata,
 ): Promise<ReadMarker> {
   const slugKey = repositoryDocId(slug);
   const lastReadAt = new Date().toISOString();
-  const marker: ReadMarker = { slug, lastReadAt };
+  const existing = composeReadMarkers().get(slugKey);
+  const marker = createReadMarker(slug, lastReadAt, {
+    primaryLanguage: metadata?.primaryLanguage ?? existing?.primaryLanguage,
+    summary: metadata?.summary ?? existing?.summary,
+  });
   const writeGeneration = clearGeneration;
-  writeSequence++;
+  const seq = ++writeSequence;
 
-  pendingOverlays.set(slugKey, { marker, generation: writeGeneration });
+  pendingOverlays.set(slugKey, {
+    marker,
+    generation: writeGeneration,
+    sequence: seq,
+  });
 
   const activeClear = inFlightClear ?? Promise.resolve();
   const priorWrite = inFlightWriteBySlugKey.get(slugKey) ?? Promise.resolve();
@@ -159,20 +187,17 @@ export async function markRepositoryAsRead(
         return marker;
       }
 
-      await upsertReaderDocBySlugKey(
-        COLLECTIONS.READER_READ_MARKERS,
+      await upsertReaderDocBySlugKey(COLLECTIONS.READER_READ_MARKERS, slugKey, {
         slugKey,
-        { slugKey, slug, lastReadAt },
-      );
+        ...marker,
+      });
 
-      if (writeGeneration === clearGeneration) {
-        mergeNewestMarker(confirmedLocalMarkers, slugKey, marker);
-      }
       const currentOverlay = pendingOverlays.get(slugKey);
       if (
-        currentOverlay?.marker.lastReadAt === lastReadAt &&
-        currentOverlay.generation === writeGeneration
+        writeGeneration === clearGeneration &&
+        currentOverlay?.sequence === seq
       ) {
+        mergeNewestMarker(confirmedLocalMarkers, slugKey, marker);
         pendingOverlays.delete(slugKey);
       }
       return marker;
@@ -180,7 +205,7 @@ export async function markRepositoryAsRead(
     .catch((error) => {
       const currentOverlay = pendingOverlays.get(slugKey);
       if (
-        currentOverlay?.marker.lastReadAt === lastReadAt &&
+        currentOverlay?.sequence === seq &&
         currentOverlay.generation === writeGeneration
       ) {
         pendingOverlays.delete(slugKey);
@@ -198,6 +223,81 @@ export async function markRepositoryAsRead(
     });
 
   return writePromise;
+}
+
+export async function unmarkRepositoryAsRead(
+  slug: RepositorySlug,
+): Promise<void> {
+  const slugKey = repositoryDocId(slug);
+  const writeGeneration = clearGeneration;
+  const seq = ++writeSequence;
+
+  pendingOverlays.set(slugKey, {
+    marker: null,
+    generation: writeGeneration,
+    sequence: seq,
+  });
+
+  const activeClear = inFlightClear ?? Promise.resolve();
+  const priorWrite = inFlightWriteBySlugKey.get(slugKey) ?? Promise.resolve();
+  const deletePromise = Promise.allSettled([activeClear, priorWrite])
+    .then(async () => {
+      if (writeGeneration < clearGeneration) {
+        const currentOverlay = pendingOverlays.get(slugKey);
+        if (currentOverlay?.sequence === seq) {
+          pendingOverlays.delete(slugKey);
+        }
+        return;
+      }
+
+      const db = wx.cloud.database();
+      const existing = await db
+        .collection(COLLECTIONS.READER_READ_MARKERS)
+        .where({ slugKey })
+        .limit(CLOUDBASE_CLIENT_PAGE_LIMIT)
+        .get();
+      const docs = existing.data as unknown as StoredReadMarkerDoc[];
+
+      for (const doc of docs) {
+        if (doc._id) {
+          await db
+            .collection(COLLECTIONS.READER_READ_MARKERS)
+            .doc(doc._id)
+            .remove();
+        }
+      }
+
+      const currentOverlay = pendingOverlays.get(slugKey);
+      if (
+        writeGeneration === clearGeneration &&
+        currentOverlay?.sequence === seq
+      ) {
+        hydratedMarkersByDocId.delete(slugKey);
+        confirmedLocalMarkers.delete(slugKey);
+        pendingOverlays.delete(slugKey);
+      }
+    })
+    .catch((error) => {
+      const currentOverlay = pendingOverlays.get(slugKey);
+      if (
+        currentOverlay?.sequence === seq &&
+        currentOverlay.generation === writeGeneration
+      ) {
+        pendingOverlays.delete(slugKey);
+      }
+      throw error;
+    });
+
+  inFlightWriteBySlugKey.set(slugKey, deletePromise);
+  deletePromise
+    .catch(() => undefined)
+    .finally(() => {
+      if (inFlightWriteBySlugKey.get(slugKey) === deletePromise) {
+        inFlightWriteBySlugKey.delete(slugKey);
+      }
+    });
+
+  return deletePromise;
 }
 
 export async function clearAllReadMarkers(): Promise<void> {

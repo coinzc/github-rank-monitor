@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
   buildReadMarkerMap,
+  createReadMarker,
   isRankEntryRead,
   projectBoardRankEntries,
   sortReadMarkersNewestFirst,
   type RankEntry,
+  type ReadMarker,
 } from "../src/index";
 
 function makeRankEntry(overrides: Partial<RankEntry> = {}): RankEntry {
@@ -177,5 +179,79 @@ describe("sortReadMarkersNewestFirst", () => {
       "org/older",
     ]);
     expect(input).toEqual(snapshot);
+  });
+});
+
+describe("ReadMarker optional metadata creation and merging", () => {
+  test("creates ReadMarkers with trimmed optional primaryLanguage and summary and omits blank metadata", () => {
+    const rich = createReadMarker(
+      "astral-sh/uv",
+      "2026-12-23T08:00:00.000Z",
+      {
+        primaryLanguage: "  Rust  ",
+        summary: "  极速 Python 包管理器  ",
+      },
+    );
+    expect(rich).toEqual({
+      slug: "astral-sh/uv",
+      lastReadAt: "2026-12-23T08:00:00.000Z",
+      primaryLanguage: "Rust",
+      summary: "极速 Python 包管理器",
+    });
+
+    const minimal = createReadMarker(
+      "owner/minimal",
+      "2026-12-23T08:00:00.000Z",
+      {
+        primaryLanguage: "   ",
+        summary: null,
+      },
+    );
+    expect(minimal).toEqual({
+      slug: "owner/minimal",
+      lastReadAt: "2026-12-23T08:00:00.000Z",
+    });
+  });
+
+  test("preserves optional primaryLanguage and summary when buildReadMarkerMap merges legacy and enriched markers", () => {
+    const markers: readonly ReadMarker[] = [
+      {
+        slug: "Astral-Sh/uv",
+        lastReadAt: "2026-12-20T08:00:00.000Z",
+        primaryLanguage: "Rust",
+        summary: "极速 Python 包管理器",
+      },
+      {
+        slug: "astral-sh/uv",
+        lastReadAt: "2026-12-23T08:00:00.000Z",
+      },
+      {
+        slug: "vercel/next.js",
+        lastReadAt: "2026-12-23T09:00:00.000Z",
+        primaryLanguage: "TypeScript",
+        summary: "最新全栈 React 框架",
+      },
+      {
+        slug: "vercel/next.js",
+        lastReadAt: "2026-12-21T09:00:00.000Z",
+        primaryLanguage: "JavaScript",
+        summary: "旧版简介",
+      },
+    ];
+
+    const byDocId = buildReadMarkerMap(markers);
+
+    expect(byDocId.get("astral-sh__uv")).toEqual({
+      slug: "astral-sh/uv",
+      lastReadAt: "2026-12-23T08:00:00.000Z",
+      primaryLanguage: "Rust",
+      summary: "极速 Python 包管理器",
+    });
+    expect(byDocId.get("vercel__next.js")).toEqual({
+      slug: "vercel/next.js",
+      lastReadAt: "2026-12-23T09:00:00.000Z",
+      primaryLanguage: "TypeScript",
+      summary: "最新全栈 React 框架",
+    });
   });
 });

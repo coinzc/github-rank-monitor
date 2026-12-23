@@ -8,9 +8,54 @@ export const READ_MARKER_RESURFACE_DAYS = 7;
 const READ_MARKER_RESURFACE_MS =
   READ_MARKER_RESURFACE_DAYS * 24 * 60 * 60 * 1000;
 
-export interface ReadMarker {
+export interface ReadMarkerMetadata {
+  readonly primaryLanguage?: string | null;
+  readonly summary?: string | null;
+}
+
+export interface ReadMarker extends ReadMarkerMetadata {
   readonly slug: RepositorySlug;
   readonly lastReadAt: string;
+}
+
+function normalizeOptionalMetadataText(
+  value: string | null | undefined,
+): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function createReadMarker(
+  slug: RepositorySlug,
+  lastReadAt: string,
+  metadata?: ReadMarkerMetadata,
+): ReadMarker {
+  const primaryLanguage = normalizeOptionalMetadataText(
+    metadata?.primaryLanguage,
+  );
+  const summary = normalizeOptionalMetadataText(metadata?.summary);
+  return {
+    slug,
+    lastReadAt,
+    ...(primaryLanguage !== undefined ? { primaryLanguage } : {}),
+    ...(summary !== undefined ? { summary } : {}),
+  };
+}
+
+function mergeReadMarkerPair(existing: ReadMarker, incoming: ReadMarker): ReadMarker {
+  const newer = incoming.lastReadAt > existing.lastReadAt ? incoming : existing;
+  const older = newer === incoming ? existing : incoming;
+  return createReadMarker(newer.slug, newer.lastReadAt, {
+    primaryLanguage:
+      normalizeOptionalMetadataText(newer.primaryLanguage) ??
+      normalizeOptionalMetadataText(older.primaryLanguage),
+    summary:
+      normalizeOptionalMetadataText(newer.summary) ??
+      normalizeOptionalMetadataText(older.summary),
+  });
 }
 
 export function buildReadMarkerMap(
@@ -20,8 +65,10 @@ export function buildReadMarkerMap(
   for (const marker of markers) {
     const docId = repositoryDocId(marker.slug);
     const existing = byDocId.get(docId);
-    if (!existing || marker.lastReadAt > existing.lastReadAt) {
-      byDocId.set(docId, marker);
+    if (!existing) {
+      byDocId.set(docId, createReadMarker(marker.slug, marker.lastReadAt, marker));
+    } else {
+      byDocId.set(docId, mergeReadMarkerPair(existing, marker));
     }
   }
   return byDocId;

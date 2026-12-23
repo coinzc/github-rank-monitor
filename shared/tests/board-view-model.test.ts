@@ -8,6 +8,7 @@ import {
   getBaselineDateRange,
   parseBoardRouteParams,
   projectBoardRankEntries,
+  resolveAdjacentArchiveDates,
   resolveBoardFiltersForTarget,
   serializeBoardShareQuery,
   sortProjectedRankEntries,
@@ -914,6 +915,48 @@ describe("Board plain-language Sort Lenses and share query round-trip", () => {
       sortMode: "surgeRatio",
       selectedDate: "",
       hasExplicitScope: true,
+    });
+  });
+
+  test("resolves previous (older) and next (newer) real archive dates across in-list and out-of-list selections", () => {
+    const available = [
+      "2026-12-22",
+      "2026-12-20",
+      "2026-12-18",
+    ] as const;
+
+    // Middle date
+    expect(resolveAdjacentArchiveDates(available, "2026-12-20")).toEqual({
+      previousDate: "2026-12-18",
+      nextDate: "2026-12-22",
+    });
+
+    // Newest archived date has older previousDate, no newer archived nextDate
+    expect(resolveAdjacentArchiveDates(available, "2026-12-22")).toEqual({
+      previousDate: "2026-12-20",
+      nextDate: null,
+    });
+
+    // Oldest archived date has newer nextDate, no older previousDate
+    expect(resolveAdjacentArchiveDates(available, "2026-12-18")).toEqual({
+      previousDate: null,
+      nextDate: "2026-12-20",
+    });
+
+    // Gap date (e.g. from shared link) still resolves exact surrounding real archives
+    expect(resolveAdjacentArchiveDates(available, "2026-12-21")).toEqual({
+      previousDate: "2026-12-20",
+      nextDate: "2026-12-22",
+    });
+
+    // Live view or empty list
+    expect(resolveAdjacentArchiveDates(available, "")).toEqual({
+      previousDate: null,
+      nextDate: null,
+    });
+    expect(resolveAdjacentArchiveDates([], "2026-12-20")).toEqual({
+      previousDate: null,
+      nextDate: null,
     });
   });
 });

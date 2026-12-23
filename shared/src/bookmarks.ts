@@ -4,6 +4,7 @@ import {
 } from "./board-projection";
 import {
   repositoryDocId,
+  type RankEntry,
   type Repository,
   type RepositorySlug,
 } from "./index";
@@ -162,6 +163,27 @@ export function createBookmarkFromRepository(
     description: repository.description,
     briefOneLine: repository.brief?.oneLinePositioning ?? null,
     technologyTags: repository.brief?.technologyTags ?? [],
+    bookmarkedAt,
+  };
+}
+
+export function createBookmarkFromRankEntry(
+  entry: RankEntry,
+  bookmarkedAt: string,
+  shelf: BookmarkShelf = DEFAULT_BOOKMARK_SHELF,
+): Bookmark {
+  const safeTotalStars = normalizeNonNegativeMetric(entry.totalStars);
+  return {
+    slug: entry.slug,
+    owner: entry.owner,
+    name: entry.name,
+    primaryLanguage: entry.primaryLanguage,
+    totalStars: safeTotalStars,
+    initialStars: safeTotalStars,
+    shelf: normalizeBookmarkShelf(shelf),
+    description: entry.description,
+    briefOneLine: entry.briefOneLine,
+    technologyTags: [],
     bookmarkedAt,
   };
 }

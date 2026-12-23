@@ -75,3 +75,34 @@ export function parseBoardRouteParams(
     hasExplicitScope,
   };
 }
+
+export interface AdjacentArchiveDates {
+  readonly previousDate: DateKey | null;
+  readonly nextDate: DateKey | null;
+}
+
+export function resolveAdjacentArchiveDates(
+  availableDatesDesc: readonly DateKey[],
+  selectedDate: DateKey | "",
+): AdjacentArchiveDates {
+  if (!selectedDate || availableDatesDesc.length === 0) {
+    return { previousDate: null, nextDate: null };
+  }
+
+  let previousDate: DateKey | null = null;
+  let nextDate: DateKey | null = null;
+
+  for (const candidate of availableDatesDesc) {
+    if (candidate > selectedDate) {
+      if (nextDate === null || candidate < nextDate) {
+        nextDate = candidate;
+      }
+    } else if (candidate < selectedDate) {
+      if (previousDate === null || candidate > previousDate) {
+        previousDate = candidate;
+      }
+    }
+  }
+
+  return { previousDate, nextDate };
+}

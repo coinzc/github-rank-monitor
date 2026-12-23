@@ -523,7 +523,10 @@ Page<DetailPageData, DetailPageCustom>({
       }
 
       this.loadedRepository = repository;
-      void markRepositoryAsRead(repository.slug).catch((error) => {
+      void markRepositoryAsRead(repository.slug, {
+        primaryLanguage: repository.primaryLanguage,
+        summary: repository.brief?.oneLinePositioning ?? null,
+      }).catch((error) => {
         console.warn("Silent read-marker update failed:", error);
       });
       const now = new Date();

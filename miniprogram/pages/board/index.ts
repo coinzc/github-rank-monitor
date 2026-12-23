@@ -9,9 +9,11 @@ import {
   getPeriodDefinition,
   isBoardSortMode,
   isLanguageScope,
+  makeBoardKey,
   orderLanguageScopes,
   parseBoardRouteParams,
   projectBoardRankEntries,
+  resolveAdjacentArchiveDates,
   serializeBoardShareQuery,
   toUtc8DateKey,
   type BoardCapture,
@@ -29,8 +31,16 @@ import {
 } from "@github-rank-monitor/shared";
 import {
   fetchArchivedSnapshot,
+  fetchAvailableArchiveDates,
   fetchBoardLatest,
 } from "../../services/board-service";
+import {
+  addBookmarkFromRankEntry,
+  ensureBookmarksHydrated,
+  isBookmarksHydrated,
+  isSlugBookmarkedInCache,
+  removeBookmark,
+} from "../../services/bookmark-service";
 import {
   ensurePreferencesHydrated,
   getCachedPinnedLanguageScopes,
@@ -41,6 +51,7 @@ import {
   getCachedReadMarkers,
   isReadMarkersHydrated,
   markRepositoryAsRead,
+  unmarkRepositoryAsRead,
 } from "../../services/read-marker-service";
 import {
   formatCompactNumber,
@@ -59,19 +70,18 @@ import {
   syncPageNavMetrics,
 } from "../../utils/nav-metrics";
 import {
-  buildSignalSpectrum,
-  type SignalSpectrumBar,
-} from "../../utils/signal-spectrum";
-import {
   clearMePinnedLanguageScopesFocus,
   requestMePinnedLanguageScopesFocus,
 } from "../../utils/tab-focus";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
+type ArchiveDatesStatus = "idle" | "loading" | "ready" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
 type PodiumTier = "gold" | "silver" | "bronze" | "";
 
 const RADAR_SWEEP_RESET_MS = 1350;
+const READ_HIDE_UNDO_MS = 5000;
+const ARCHIVE_DATES_LIMIT = 60;
 
 type DisplayLanguageOption = LanguageScopeDefinition & {
   readonly dotColor: string;
@@ -105,8 +115,8 @@ interface DisplayObservatoryPulse {
 
 interface DisplayRankEntry extends RankEntry {
   readonly isRead: boolean;
+  readonly isBookmarked: boolean;
   readonly rankLabel: string;
-  readonly isTopRank: boolean;
   readonly officialRankLabel: string;
   readonly surgeRatioLabel: string;
   readonly totalStarsLabel: string;
@@ -121,15 +131,11 @@ interface DisplayRankEntry extends RankEntry {
   readonly streakLabel: string;
   readonly newbornLabel: string;
   readonly podiumTier: PodiumTier;
-  readonly spectrumBars: readonly SignalSpectrumBar[];
 }
 
 interface DisplayEntriesContext {
   readonly sortMode: BoardSortMode;
   readonly isColdStart: boolean;
-  readonly maxStarsGained: number;
-  readonly maxSurgeRatio: number;
-  readonly usePodium: boolean;
   readonly snapshotReferenceTime: Date;
 }
 
@@ -157,17 +163,21 @@ interface BoardPageData {
   hideRead: boolean;
   todayDateKey: DateKey;
   selectedDate: DateKey | "";
-  pickerDateValue: DateKey;
+  archiveSheetVisible: boolean;
+  archiveDatesStatus: ArchiveDatesStatus;
+  availableArchiveDates: readonly DateKey[];
+  previousArchiveDate: DateKey | "";
+  nextArchiveDate: DateKey | "";
+  archivePeriodNote: string;
   isColdStart: boolean;
   isSweeping: boolean;
   observatoryPulse: DisplayObservatoryPulse | null;
   totalEntryCount: number;
   newEntryCount: number;
-  usePodium: boolean;
-  podiumHero: DisplayRankEntry | null;
-  podiumPair: DisplayRankEntry[];
-  streamEntries: DisplayRankEntry[];
   entries: DisplayRankEntry[];
+  undoVisible: boolean;
+  undoSlug: RepositorySlug | "";
+  undoMessage: string;
   updatedLabel: string;
   emptyMessage: string;
   filteredEmptyMessage: string;
@@ -176,17 +186,31 @@ interface BoardPageData {
 
 interface BoardPageCustom {
   requestSequence: number;
+  archiveDatesRequestSequence: number;
   allEntries: RankEntry[];
   loadedCapturedAt: string;
   hasPlayedInitialSweep: boolean;
   sweepTimer: ReturnType<typeof setTimeout> | null;
+  undoTimer: ReturnType<typeof setTimeout> | null;
+  archiveDatesCache: Map<string, readonly DateKey[]>;
+  inFlightBookmarkSlugs: Set<RepositorySlug>;
+  inFlightReadMarkerSlugs: Set<RepositorySlug>;
+  noop(): void;
   clearSweepTimer(): void;
+  clearUndoState(): void;
+  showReadHideUndo(slug: RepositorySlug): void;
   resolveReadReferenceTime(): Date;
   triggerRadarSweep(): void;
   switchLanguageScope(scope: LanguageScope, scrollIntoView: boolean): void;
   loadBoard(isRefresh?: boolean): Promise<void>;
+  loadAvailableArchiveDates(forceRefresh?: boolean): Promise<void>;
+  syncAdjacentArchiveDates(
+    availableDates: readonly DateKey[],
+    selectedDate?: DateKey | "",
+  ): void;
   syncLanguageOptions(): void;
   ensurePreferencesSynced(): void;
+  ensureBookmarksSynced(): void;
   ensureReadMarkersSynced(): void;
   buildFilteredView(options?: {
     readonly isColdStart?: boolean;
@@ -195,10 +219,6 @@ interface BoardPageCustom {
   }): {
     totalEntryCount: number;
     newEntryCount: number;
-    usePodium: boolean;
-    podiumHero: DisplayRankEntry | null;
-    podiumPair: DisplayRankEntry[];
-    streamEntries: DisplayRankEntry[];
     entries: DisplayRankEntry[];
     filteredEmptyMessage: string;
   };
@@ -225,15 +245,26 @@ interface BoardPageCustom {
   onResetFilters(): void;
   onToggleNewOnly(): void;
   onToggleHideRead(): void;
-  onSelectDate(event: WechatMiniprogram.CustomEvent<{ value: string }>): void;
+  onOpenArchiveSheet(): void;
+  onCloseArchiveSheet(): void;
+  onRetryArchiveDates(): void;
+  onPickArchiveDate(
+    event: WechatMiniprogram.TouchEvent<{ date?: DateKey }>,
+  ): void;
+  onStepPreviousArchive(): void;
+  onStepNextArchive(): void;
   onReturnToToday(): void;
   onOpenSearch(): void;
   onTapRankEntry(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
-  onMarkAsRead(
+  onToggleBookmark(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): Promise<void>;
+  onToggleReadMarker(
+    event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
+  ): Promise<void>;
+  onUndoHideRead(): Promise<void>;
   onRetry(): void;
 }
 
@@ -256,6 +287,16 @@ function formatScopeHeadingLabel(scope: LanguageScope): string {
   return getLanguageScopeDefinition(scope)?.label ?? scope;
 }
 
+function describeArchivePeriodNote(period: Period): string {
+  if (period === "weekly") {
+    return "周榜历史归档为所选日期当日采集的周榜快照";
+  }
+  if (period === "monthly") {
+    return "月榜历史归档为所选日期当日采集的月榜快照";
+  }
+  return "";
+}
+
 function describeMovement(
   entry: RankEntry,
   isColdStart: boolean,
@@ -264,7 +305,7 @@ function describeMovement(
     return { movementTone: "", movementLabel: "" };
   }
   if (entry.isNewEntry === true) {
-    return { movementTone: "new", movementLabel: "✦新" };
+    return { movementTone: "new", movementLabel: "新上榜" };
   }
   if (typeof entry.rankDelta !== "number") {
     return { movementTone: "", movementLabel: "" };
@@ -313,16 +354,6 @@ function describeFilteredEmpty(
     return "当前榜单的仓库都已阅读";
   }
   return "当前榜单暂无新上榜仓库";
-}
-
-function resolveSpectrumBarCount(rank: number, usePodium: boolean): number {
-  if (usePodium && rank === 1) {
-    return 12;
-  }
-  if (usePodium && (rank === 2 || rank === 3)) {
-    return 8;
-  }
-  return 10;
 }
 
 function buildDisplayObservatoryPulse(
@@ -418,18 +449,12 @@ function toDisplayEntries(
 
     const displayRank = isOfficialOrder ? entry.rank : index + 1;
     const surgeRatio = isSurgeMode ? computeSurgeRatio(entry) : 0;
-    const barCount = resolveSpectrumBarCount(displayRank, context.usePodium);
-    const spectrumBars = buildSignalSpectrum(
-      isSurgeMode ? surgeRatio : entry.starsGained,
-      isSurgeMode ? context.maxSurgeRatio : context.maxStarsGained,
-      barCount,
-    );
 
     return {
       ...entry,
       isRead,
+      isBookmarked: isSlugBookmarkedInCache(entry.slug),
       rankLabel: String(displayRank).padStart(2, "0"),
-      isTopRank: displayRank <= 3,
       officialRankLabel: isOfficialOrder
         ? ""
         : `官方 #${String(entry.rank).padStart(2, "0")}`,
@@ -445,8 +470,7 @@ function toDisplayEntries(
       movementLabel,
       streakLabel,
       newbornLabel,
-      podiumTier: resolvePodiumTier(entry.rank),
-      spectrumBars,
+      podiumTier: resolvePodiumTier(displayRank),
     };
   });
 }
@@ -456,10 +480,15 @@ const initialPeriodDef = getPeriodDefinition(DAILY_ALL_BOARD.period);
 
 Page<BoardPageData, BoardPageCustom>({
   requestSequence: 0,
+  archiveDatesRequestSequence: 0,
   allEntries: [],
   loadedCapturedAt: "",
   hasPlayedInitialSweep: false,
   sweepTimer: null,
+  undoTimer: null,
+  archiveDatesCache: new Map(),
+  inFlightBookmarkSlugs: new Set(),
+  inFlightReadMarkerSlugs: new Set(),
 
   data: {
     ...DEFAULT_NAV_METRICS_DATA,
@@ -484,21 +513,29 @@ Page<BoardPageData, BoardPageCustom>({
     hideRead: false,
     todayDateKey: initialToday,
     selectedDate: "",
-    pickerDateValue: initialToday,
+    archiveSheetVisible: false,
+    archiveDatesStatus: "idle",
+    availableArchiveDates: [],
+    previousArchiveDate: "",
+    nextArchiveDate: "",
+    archivePeriodNote: describeArchivePeriodNote(DAILY_ALL_BOARD.period),
     isColdStart: false,
     isSweeping: false,
     observatoryPulse: null,
     totalEntryCount: 0,
     newEntryCount: 0,
-    usePodium: false,
-    podiumHero: null,
-    podiumPair: [],
-    streamEntries: [],
     entries: [],
+    undoVisible: false,
+    undoSlug: "",
+    undoMessage: "",
     updatedLabel: "",
     emptyMessage: "该榜单暂无数据，等待同步",
     filteredEmptyMessage: "",
     errorMessage: "",
+  },
+
+  noop() {
+    // Blocks touchmove / tap bubbling inside modal bottom sheets.
   },
 
   onLoad(options?: Record<string, string | undefined>) {
@@ -507,6 +544,9 @@ Page<BoardPageData, BoardPageCustom>({
     const periodDef = getPeriodDefinition(route.period);
     const navMetrics = getNavMetricsData();
 
+    this.archiveDatesCache = new Map();
+    this.inFlightBookmarkSlugs = new Set();
+    this.inFlightReadMarkerSlugs = new Set();
     this.setData({
       ...navMetrics,
       activePeriod: route.period,
@@ -518,7 +558,7 @@ Page<BoardPageData, BoardPageCustom>({
       gainUnitLabel: periodDef.gainUnitLabel,
       todayDateKey: today,
       selectedDate: route.selectedDate,
-      pickerDateValue: route.selectedDate || today,
+      archivePeriodNote: describeArchivePeriodNote(route.period),
       languageScrollIntoView:
         route.hasExplicitScope && route.languageScope !== "all"
           ? `lang-${route.languageScope}`
@@ -526,9 +566,14 @@ Page<BoardPageData, BoardPageCustom>({
     });
     this.hasPlayedInitialSweep = false;
     this.sweepTimer = null;
+    this.undoTimer = null;
     this.syncLanguageOptions();
     void this.loadBoard(false);
+    if (route.selectedDate) {
+      void this.loadAvailableArchiveDates(false);
+    }
     this.ensurePreferencesSynced();
+    this.ensureBookmarksSynced();
     this.ensureReadMarkersSynced();
   },
 
@@ -541,6 +586,9 @@ Page<BoardPageData, BoardPageCustom>({
     if (!isPreferencesHydrated()) {
       this.ensurePreferencesSynced();
     }
+    if (!isBookmarksHydrated()) {
+      this.ensureBookmarksSynced();
+    }
     if (!isReadMarkersHydrated()) {
       this.ensureReadMarkersSynced();
     }
@@ -548,19 +596,30 @@ Page<BoardPageData, BoardPageCustom>({
 
   onHide() {
     this.clearSweepTimer();
-    if (this.data.isSweeping) {
-      this.setData({ isSweeping: false });
+    this.clearUndoState();
+    if (this.data.isSweeping || this.data.archiveSheetVisible) {
+      this.setData({
+        isSweeping: false,
+        archiveSheetVisible: false,
+      });
     }
   },
 
   onUnload() {
     this.clearSweepTimer();
+    this.clearUndoState();
   },
 
   onPullDownRefresh() {
     void this.loadBoard(true);
+    if (this.data.selectedDate || this.data.archiveSheetVisible) {
+      void this.loadAvailableArchiveDates(true);
+    }
     if (!isPreferencesHydrated()) {
       this.ensurePreferencesSynced();
+    }
+    if (!isBookmarksHydrated()) {
+      this.ensureBookmarksSynced();
     }
     if (!isReadMarkersHydrated()) {
       this.ensureReadMarkersSynced();
@@ -572,6 +631,40 @@ Page<BoardPageData, BoardPageCustom>({
       clearTimeout(this.sweepTimer);
       this.sweepTimer = null;
     }
+  },
+
+  clearUndoState() {
+    if (this.undoTimer !== null) {
+      clearTimeout(this.undoTimer);
+      this.undoTimer = null;
+    }
+    if (this.data.undoVisible || this.data.undoSlug) {
+      this.setData({
+        undoVisible: false,
+        undoSlug: "",
+        undoMessage: "",
+      });
+    }
+  },
+
+  showReadHideUndo(slug) {
+    if (this.undoTimer !== null) {
+      clearTimeout(this.undoTimer);
+      this.undoTimer = null;
+    }
+    this.setData({
+      undoVisible: true,
+      undoSlug: slug,
+      undoMessage: "已隐藏该仓库",
+    });
+    this.undoTimer = setTimeout(() => {
+      this.undoTimer = null;
+      this.setData({
+        undoVisible: false,
+        undoSlug: "",
+        undoMessage: "",
+      });
+    }, READ_HIDE_UNDO_MS);
   },
 
   resolveReadReferenceTime() {
@@ -594,14 +687,93 @@ Page<BoardPageData, BoardPageCustom>({
     });
   },
 
+  syncAdjacentArchiveDates(availableDates, selectedDate) {
+    const targetDate =
+      selectedDate !== undefined ? selectedDate : this.data.selectedDate;
+    const adjacent = resolveAdjacentArchiveDates(availableDates, targetDate);
+    this.setData({
+      previousArchiveDate: adjacent.previousDate ?? "",
+      nextArchiveDate: adjacent.nextDate ?? "",
+    });
+  },
+
+  async loadAvailableArchiveDates(forceRefresh = false) {
+    const today = toUtc8DateKey(new Date());
+    const board = {
+      period: this.data.activePeriod,
+      languageScope: this.data.activeLanguageScope,
+    };
+    const cacheKey = `${makeBoardKey(board)}@${today}`;
+
+    if (!forceRefresh && this.archiveDatesCache.has(cacheKey)) {
+      const cached = this.archiveDatesCache.get(cacheKey) ?? [];
+      const adjacent = resolveAdjacentArchiveDates(
+        cached,
+        this.data.selectedDate,
+      );
+      this.setData({
+        todayDateKey: today,
+        archiveDatesStatus: "ready",
+        availableArchiveDates: cached,
+        previousArchiveDate: adjacent.previousDate ?? "",
+        nextArchiveDate: adjacent.nextDate ?? "",
+      });
+      return;
+    }
+
+    const requestId = ++this.archiveDatesRequestSequence;
+    this.setData({
+      todayDateKey: today,
+      archiveDatesStatus: "loading",
+    });
+
+    try {
+      const dates = await fetchAvailableArchiveDates(
+        board,
+        today,
+        ARCHIVE_DATES_LIMIT,
+      );
+      if (requestId !== this.archiveDatesRequestSequence) {
+        return;
+      }
+      this.archiveDatesCache.set(cacheKey, dates);
+      const adjacent = resolveAdjacentArchiveDates(
+        dates,
+        this.data.selectedDate,
+      );
+      this.setData({
+        todayDateKey: today,
+        archiveDatesStatus: "ready",
+        availableArchiveDates: dates,
+        previousArchiveDate: adjacent.previousDate ?? "",
+        nextArchiveDate: adjacent.nextDate ?? "",
+      });
+    } catch (error) {
+      if (requestId !== this.archiveDatesRequestSequence) {
+        return;
+      }
+      console.error("Failed to fetch available archive dates:", board, error);
+      this.setData({
+        archiveDatesStatus: "error",
+      });
+    }
+  },
+
   switchLanguageScope(scope, scrollIntoView) {
     if (scope === this.data.activeLanguageScope) {
       return;
     }
 
+    this.clearUndoState();
+    this.archiveDatesRequestSequence++;
     this.setData({
       activeLanguageScope: scope,
       activeLanguageLabel: formatScopeHeadingLabel(scope),
+      archiveSheetVisible: false,
+      archiveDatesStatus: "idle",
+      availableArchiveDates: [],
+      previousArchiveDate: "",
+      nextArchiveDate: "",
       ...(scrollIntoView
         ? { languageScrollIntoView: `lang-${scope}` }
         : this.data.languageScrollIntoView
@@ -609,6 +781,9 @@ Page<BoardPageData, BoardPageCustom>({
           : {}),
     });
     void this.loadBoard(false);
+    if (this.data.selectedDate) {
+      void this.loadAvailableArchiveDates(false);
+    }
   },
 
   onSelectPeriod(event) {
@@ -618,12 +793,23 @@ Page<BoardPageData, BoardPageCustom>({
     }
 
     const definition = getPeriodDefinition(period);
+    this.clearUndoState();
+    this.archiveDatesRequestSequence++;
     this.setData({
       activePeriod: period,
       activePeriodLabel: definition.label,
       gainUnitLabel: definition.gainUnitLabel,
+      archivePeriodNote: describeArchivePeriodNote(period),
+      archiveSheetVisible: false,
+      archiveDatesStatus: "idle",
+      availableArchiveDates: [],
+      previousArchiveDate: "",
+      nextArchiveDate: "",
     });
     void this.loadBoard(false);
+    if (this.data.selectedDate) {
+      void this.loadAvailableArchiveDates(false);
+    }
   },
 
   onSelectLanguageScope(event) {
@@ -705,6 +891,7 @@ Page<BoardPageData, BoardPageCustom>({
     if (!this.data.newOnly && !this.data.hideRead) {
       return;
     }
+    this.clearUndoState();
     this.setData({ newOnly: false, hideRead: false });
     this.applyFilter();
   },
@@ -715,7 +902,11 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onToggleHideRead() {
-    this.setData({ hideRead: !this.data.hideRead });
+    const nextHideRead = !this.data.hideRead;
+    if (!nextHideRead) {
+      this.clearUndoState();
+    }
+    this.setData({ hideRead: nextHideRead });
     this.applyFilter();
   },
 
@@ -723,24 +914,69 @@ Page<BoardPageData, BoardPageCustom>({
     const today = toUtc8DateKey(new Date());
     const normalized: DateKey | "" =
       nextSelectedDate && nextSelectedDate < today ? nextSelectedDate : "";
+    this.clearUndoState();
+    const adjacent = resolveAdjacentArchiveDates(
+      this.data.availableArchiveDates,
+      normalized,
+    );
     this.setData({
       todayDateKey: today,
       selectedDate: normalized,
-      pickerDateValue: normalized || today,
+      archiveSheetVisible: false,
+      previousArchiveDate: adjacent.previousDate ?? "",
+      nextArchiveDate: adjacent.nextDate ?? "",
     });
     void this.loadBoard(false);
+    if (normalized && this.data.archiveDatesStatus !== "ready") {
+      void this.loadAvailableArchiveDates(false);
+    }
   },
 
-  onSelectDate(event) {
-    const picked = event.detail.value as DateKey;
-    if (!picked) {
+  onOpenArchiveSheet() {
+    this.setData({ archiveSheetVisible: true });
+    void this.loadAvailableArchiveDates(false);
+  },
+
+  onCloseArchiveSheet() {
+    if (!this.data.archiveSheetVisible) {
       return;
     }
-    this.applyDateSelection(picked);
+    this.setData({ archiveSheetVisible: false });
+  },
+
+  onRetryArchiveDates() {
+    void this.loadAvailableArchiveDates(true);
+  },
+
+  onPickArchiveDate(event) {
+    const date = event.currentTarget.dataset.date;
+    if (!date) {
+      return;
+    }
+    if (date === this.data.selectedDate) {
+      this.onCloseArchiveSheet();
+      return;
+    }
+    this.applyDateSelection(date);
+  },
+
+  onStepPreviousArchive() {
+    if (!this.data.previousArchiveDate) {
+      return;
+    }
+    this.applyDateSelection(this.data.previousArchiveDate);
+  },
+
+  onStepNextArchive() {
+    if (!this.data.nextArchiveDate) {
+      return;
+    }
+    this.applyDateSelection(this.data.nextArchiveDate);
   },
 
   onReturnToToday() {
     if (!this.data.selectedDate) {
+      this.onCloseArchiveSheet();
       return;
     }
     this.applyDateSelection("");
@@ -762,22 +998,106 @@ Page<BoardPageData, BoardPageCustom>({
     });
   },
 
-  async onMarkAsRead(event) {
+  async onToggleBookmark(event) {
     const slug = event.currentTarget.dataset.slug;
-    if (!slug) {
+    if (!slug || this.inFlightBookmarkSlugs.has(slug)) {
       return;
     }
 
-    const syncPromise = markRepositoryAsRead(slug);
+    const entry = this.allEntries.find((item) => item.slug === slug);
+    if (!entry) {
+      return;
+    }
+
+    const wasBookmarked = isSlugBookmarkedInCache(slug);
+    this.inFlightBookmarkSlugs.add(slug);
+
+    const syncPromise = wasBookmarked
+      ? removeBookmark(slug)
+      : addBookmarkFromRankEntry(entry);
     this.applyFilter();
 
     try {
       await syncPromise;
+      this.applyFilter();
     } catch (error) {
-      console.error("Failed to persist read marker:", slug, error);
+      console.error("Failed to toggle bookmark on board:", slug, error);
       this.applyFilter();
       wx.showToast({
-        title: "已读状态同步失败，请重试",
+        title: wasBookmarked ? "取消收藏失败，请重试" : "收藏失败，请重试",
+        icon: "none",
+      });
+    } finally {
+      this.inFlightBookmarkSlugs.delete(slug);
+    }
+  },
+
+  async onToggleReadMarker(event) {
+    const slug = event.currentTarget.dataset.slug;
+    if (!slug || this.inFlightReadMarkerSlugs.has(slug)) {
+      return;
+    }
+
+    const displayEntry = this.data.entries.find((item) => item.slug === slug);
+    const rawEntry = this.allEntries.find((item) => item.slug === slug);
+    if (!displayEntry || !rawEntry) {
+      return;
+    }
+
+    const wasRead = displayEntry.isRead;
+    this.inFlightReadMarkerSlugs.add(slug);
+
+    const syncPromise = wasRead
+      ? unmarkRepositoryAsRead(slug)
+      : markRepositoryAsRead(slug, {
+          primaryLanguage: rawEntry.primaryLanguage,
+          summary: rawEntry.briefOneLine ?? null,
+        });
+
+    this.applyFilter();
+
+    if (!wasRead && this.data.hideRead) {
+      this.showReadHideUndo(slug);
+    } else if (this.data.undoSlug === slug) {
+      this.clearUndoState();
+    }
+
+    try {
+      await syncPromise;
+      this.applyFilter();
+    } catch (error) {
+      console.error("Failed to toggle read marker:", slug, error);
+      if (this.data.undoSlug === slug) {
+        this.clearUndoState();
+      }
+      this.applyFilter();
+      wx.showToast({
+        title: wasRead ? "恢复未读失败，请重试" : "已读状态同步失败，请重试",
+        icon: "none",
+      });
+    } finally {
+      this.inFlightReadMarkerSlugs.delete(slug);
+    }
+  },
+
+  async onUndoHideRead() {
+    const slug = this.data.undoSlug;
+    this.clearUndoState();
+    if (!slug) {
+      return;
+    }
+
+    const syncPromise = unmarkRepositoryAsRead(slug);
+    this.applyFilter();
+
+    try {
+      await syncPromise;
+      this.applyFilter();
+    } catch (error) {
+      console.error("Failed to undo read-hide:", slug, error);
+      this.applyFilter();
+      wx.showToast({
+        title: "撤销失败，请重试",
         icon: "none",
       });
     }
@@ -820,8 +1140,14 @@ Page<BoardPageData, BoardPageCustom>({
 
   onRetry() {
     void this.loadBoard(false);
+    if (this.data.selectedDate) {
+      void this.loadAvailableArchiveDates(false);
+    }
     if (!isPreferencesHydrated()) {
       this.ensurePreferencesSynced();
+    }
+    if (!isBookmarksHydrated()) {
+      this.ensureBookmarksSynced();
     }
     if (!isReadMarkersHydrated()) {
       this.ensureReadMarkersSynced();
@@ -849,6 +1175,16 @@ Page<BoardPageData, BoardPageCustom>({
       .catch(() => undefined);
   },
 
+  ensureBookmarksSynced() {
+    void ensureBookmarksHydrated()
+      .then(() => {
+        if (this.allEntries.length > 0 && this.data.status === "ready") {
+          this.applyFilter();
+        }
+      })
+      .catch(() => undefined);
+  },
+
   ensureReadMarkersSynced() {
     void ensureReadMarkersHydrated()
       .then(() => {
@@ -872,17 +1208,6 @@ Page<BoardPageData, BoardPageCustom>({
       : Number.NaN;
     const referenceTime = this.resolveReadReferenceTime();
 
-    let maxStarsGained = 0;
-    let maxSurgeRatio = 0;
-    for (const entry of this.allEntries) {
-      if (entry.starsGained > maxStarsGained) {
-        maxStarsGained = entry.starsGained;
-      }
-      const surgeRatio = computeSurgeRatio(entry);
-      if (surgeRatio > maxSurgeRatio) {
-        maxSurgeRatio = surgeRatio;
-      }
-    }
     const totalEntryCount = this.allEntries.length;
     const newEntryCount = isColdStart
       ? 0
@@ -897,15 +1222,6 @@ Page<BoardPageData, BoardPageCustom>({
       referenceTime,
     });
 
-    const usePodium =
-      sortMode === "official" &&
-      !activeNewOnly &&
-      !activeHideRead &&
-      projected.length >= 3 &&
-      projected[0]?.entry.rank === 1 &&
-      projected[1]?.entry.rank === 2 &&
-      projected[2]?.entry.rank === 3;
-
     const snapshotReferenceTime = !Number.isNaN(parsedCaptureMs)
       ? new Date(parsedCaptureMs)
       : referenceTime;
@@ -913,24 +1229,12 @@ Page<BoardPageData, BoardPageCustom>({
     const entries = toDisplayEntries(projected, {
       sortMode,
       isColdStart,
-      maxStarsGained,
-      maxSurgeRatio,
-      usePodium,
       snapshotReferenceTime,
     });
-
-    const podiumHero = usePodium ? (entries[0] ?? null) : null;
-    const podiumPair =
-      usePodium && entries[1] && entries[2] ? [entries[1], entries[2]] : [];
-    const streamEntries = usePodium ? entries.slice(3) : entries;
 
     return {
       totalEntryCount,
       newEntryCount,
-      usePodium,
-      podiumHero,
-      podiumPair,
-      streamEntries,
       entries,
       filteredEmptyMessage: describeFilteredEmpty(
         activeNewOnly,
@@ -956,7 +1260,6 @@ Page<BoardPageData, BoardPageCustom>({
       languageScope: this.data.activeLanguageScope,
     };
     const historicalDate = this.data.selectedDate;
-    const pickerDateValue = historicalDate || today;
 
     if (!isRefresh) {
       this.allEntries = [];
@@ -964,14 +1267,9 @@ Page<BoardPageData, BoardPageCustom>({
       this.setData({
         status: "loading",
         todayDateKey: today,
-        pickerDateValue,
         observatoryPulse: null,
         totalEntryCount: 0,
         newEntryCount: 0,
-        usePodium: false,
-        podiumHero: null,
-        podiumPair: [],
-        streamEntries: [],
         entries: [],
         updatedLabel: "",
         errorMessage: "",
@@ -993,15 +1291,10 @@ Page<BoardPageData, BoardPageCustom>({
         this.setData({
           status: "empty",
           todayDateKey: today,
-          pickerDateValue,
           isColdStart: false,
           observatoryPulse: null,
           totalEntryCount: 0,
           newEntryCount: 0,
-          usePodium: false,
-          podiumHero: null,
-          podiumPair: [],
-          streamEntries: [],
           entries: [],
           updatedLabel: boardCapture
             ? formatUtc8DateTime(boardCapture.capturedAt)
@@ -1033,7 +1326,6 @@ Page<BoardPageData, BoardPageCustom>({
         {
           status: "ready",
           todayDateKey: today,
-          pickerDateValue,
           isColdStart,
           observatoryPulse,
           ...filteredView,
@@ -1071,14 +1363,9 @@ Page<BoardPageData, BoardPageCustom>({
       this.setData({
         status: "error",
         todayDateKey: today,
-        pickerDateValue,
         observatoryPulse: null,
         totalEntryCount: 0,
         newEntryCount: 0,
-        usePodium: false,
-        podiumHero: null,
-        podiumPair: [],
-        streamEntries: [],
         entries: [],
         updatedLabel: "",
         errorMessage: "榜单加载失败，请下拉或点击重试",

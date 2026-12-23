@@ -31,6 +31,7 @@ export {
   BOOKMARK_SORT_MODES,
   BOOKMARK_SORT_MODE_DEFINITIONS,
   DEFAULT_BOOKMARK_SHELF,
+  createBookmarkFromRankEntry,
   createBookmarkFromRepository,
   filterBookmarks,
   filterBookmarksByShelfAndKeyword,
@@ -59,9 +60,11 @@ export {
 export {
   READ_MARKER_RESURFACE_DAYS,
   buildReadMarkerMap,
+  createReadMarker,
   isRankEntryRead,
   sortReadMarkersNewestFirst,
   type ReadMarker,
+  type ReadMarkerMetadata,
 } from "./read-markers";
 
 export {
@@ -114,7 +117,9 @@ export {
 
 export {
   parseBoardRouteParams,
+  resolveAdjacentArchiveDates,
   serializeBoardShareQuery,
+  type AdjacentArchiveDates,
   type BoardShareState,
   type ParsedBoardRouteParams,
 } from "./board-route";

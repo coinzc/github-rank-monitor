@@ -70,7 +70,7 @@ export function formatRepositoryAgePill(
     return { label: "", isNewborn: false };
   }
   if (ageDays <= NEWBORN_REPOSITORY_MAX_AGE_DAYS) {
-    return { label: `✦ 建仓 ${ageDays} 天`, isNewborn: true };
+    return { label: `建仓 ${ageDays} 天`, isNewborn: true };
   }
   if (ageDays < 60) {
     return { label: `建仓 ${ageDays} 天`, isNewborn: false };
