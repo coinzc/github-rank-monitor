@@ -94,33 +94,33 @@ describe("ActiveBoardPlacement sorting and freshness", () => {
 
   test("returns sorted fresh active placements and drops stale, empty, or missing placements", () => {
     const watermark = "2026-12-18T12:00:00.000Z";
-    const freshRepo = makeRepository({
+    const freshRepository = makeRepository({
       activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
       activePlacements: [
         { boardKey: "weekly:python", period: "weekly", languageScope: "python", rank: 1 },
         { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 3 },
       ],
     });
-    const staleRepo = makeRepository({
+    const staleRepository = makeRepository({
       activePlacementsCapturedAt: "2026-12-18T00:00:00.000Z",
       activePlacements: [
         { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 1 },
       ],
     });
-    const clearedRepo = makeRepository({
+    const clearedRepository = makeRepository({
       activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
       activePlacements: [],
     });
-    const legacyRepo = makeRepository();
+    const legacyRepository = makeRepository();
 
-    expect(getFreshActivePlacements(freshRepo, watermark)).toEqual([
+    expect(getFreshActivePlacements(freshRepository, watermark)).toEqual([
       { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 3 },
       { boardKey: "weekly:python", period: "weekly", languageScope: "python", rank: 1 },
     ]);
-    expect(getFreshActivePlacements(staleRepo, watermark)).toEqual([]);
-    expect(getFreshActivePlacements(clearedRepo, watermark)).toEqual([]);
-    expect(getFreshActivePlacements(legacyRepo, watermark)).toEqual([]);
+    expect(getFreshActivePlacements(staleRepository, watermark)).toEqual([]);
+    expect(getFreshActivePlacements(clearedRepository, watermark)).toEqual([]);
+    expect(getFreshActivePlacements(legacyRepository, watermark)).toEqual([]);
     expect(getFreshActivePlacements(null, watermark)).toEqual([]);
-    expect(getFreshActivePlacements(freshRepo, null)).toEqual([]);
+    expect(getFreshActivePlacements(freshRepository, null)).toEqual([]);
   });
 });

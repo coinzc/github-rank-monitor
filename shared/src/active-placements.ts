@@ -1,4 +1,5 @@
 import type { BoardKey, LanguageScope, Period, Repository } from "./index";
+import { isTimestampAtOrAfterWatermark } from "./repository-lifecycle";
 
 export interface ActiveBoardPlacement {
   readonly boardKey: BoardKey;
@@ -41,21 +42,6 @@ export function sortActiveBoardPlacements(
   placements: readonly ActiveBoardPlacement[],
 ): ActiveBoardPlacement[] {
   return [...placements].sort(compareActiveBoardPlacements);
-}
-
-export function isTimestampAtOrAfterWatermark(
-  candidateTimestamp: string | null | undefined,
-  watermarkTimestamp: string | null | undefined,
-): boolean {
-  if (!candidateTimestamp || !watermarkTimestamp) {
-    return false;
-  }
-  const candidateMs = Date.parse(candidateTimestamp);
-  const watermarkMs = Date.parse(watermarkTimestamp);
-  if (Number.isNaN(candidateMs) || Number.isNaN(watermarkMs)) {
-    return false;
-  }
-  return candidateMs >= watermarkMs;
 }
 
 export function areActivePlacementsFresh(

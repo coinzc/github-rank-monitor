@@ -1,4 +1,3 @@
-import { isTimestampAtOrAfterWatermark } from "./active-placements";
 import {
   isNonNegativeFiniteNumber,
   normalizeNonNegativeMetric,
@@ -8,7 +7,10 @@ import {
   type Repository,
   type RepositorySlug,
 } from "./index";
-import { normalizeIsoTimestamp } from "./repository-lifecycle";
+import {
+  isTimestampAtOrAfterWatermark,
+  normalizeIsoTimestamp,
+} from "./repository-lifecycle";
 
 export const BOOKMARK_SHELVES = ["try", "in-use", "study", "watch"] as const;
 

@@ -132,6 +132,22 @@ function createInMemoryRankingStore(): InMemoryRankingStore {
     async getRepository(slug: RepositorySlug) {
       return repositories.get(repositoryDocId(slug)) ?? null;
     },
+    async getRepositories(slugs: readonly RepositorySlug[]) {
+      const results: Repository[] = [];
+      const seenDocIds = new Set<string>();
+      for (const slug of slugs) {
+        const docId = repositoryDocId(slug);
+        if (seenDocIds.has(docId)) {
+          continue;
+        }
+        seenDocIds.add(docId);
+        const repository = repositories.get(docId);
+        if (repository) {
+          results.push(repository);
+        }
+      }
+      return results;
+    },
     async listDistinctBookmarkedSlugs() {
       return [...bookmarkedSlugs];
     },
@@ -1834,9 +1850,9 @@ describe("runSyncCycle", () => {
       openIssues: 0,
       isArchived: true,
     });
-    const awesomeRepo = await store.getRepository("sindresorhus/awesome");
-    expect(awesomeRepo?.openIssues).toBeUndefined();
-    expect(awesomeRepo?.isArchived).toBeUndefined();
+    const awesomeRepository = await store.getRepository("sindresorhus/awesome");
+    expect(awesomeRepository?.openIssues).toBeUndefined();
+    expect(awesomeRepository?.isArchived).toBeUndefined();
   });
 
   test("preserves stored openIssues and isArchived when metadata fetch fails and updates them on recovery", async () => {
@@ -2060,7 +2076,132 @@ describe("runSyncCycle", () => {
     ]);
   });
 
-  test("refreshes off-board bookmarked Repositories stalest-first within quota, excludes on-board repos, clears stale activePlacements, and preserves Trajectory", async () => {
+  test("preserves prior activePlacements mid-cycle and skips overwriting or off-board wiping when daily:all fails in isolation", async () => {
+    const store = createInMemoryRankingStore();
+
+    // Cycle 1: both Repositories rank on daily:all (and astral-sh/ruff also ranks on weekly:python)
+    await runSyncCycle(
+      {
+        github: {
+          async fetchTrendingHtml(board) {
+            if (makeBoardKey(board) === "daily:all") {
+              return buildTrendingHtml([
+                { owner: "astral-sh", name: "ruff", stars: 34000, gain: 300 },
+                { owner: "daily", name: "only", stars: 9000, gain: 200 },
+              ]);
+            }
+            return buildTrendingHtml([
+              { owner: "astral-sh", name: "ruff", stars: 34000, gain: 1200 },
+            ]);
+          },
+          async fetchRepositoryMetadata() {
+            return null;
+          },
+          async fetchRepositoryReadmeExcerpt() {
+            return null;
+          },
+        },
+        store,
+        clock: createFixedClock("2026-12-18T00:00:00.000Z"),
+      },
+      {
+        boards: [
+          { period: "weekly", languageScope: "python" },
+          DAILY_ALL_BOARD,
+        ],
+      },
+    );
+
+    store.seedBookmarkedSlugs(["daily/only"]);
+
+    // Cycle 2: 5 non-daily:all Boards succeed, daily:all fails in isolation (1/6 < 20% threshold)
+    const midCyclePlacementsSnapshot: Array<{
+      readonly capturedAt: string | undefined;
+      readonly boardKeys: readonly BoardKey[];
+    }> = [];
+    const metadataFetchesForDailyOnly: string[] = [];
+
+    const cycle2Result = await runSyncCycle(
+      {
+        github: {
+          async fetchTrendingHtml(board) {
+            const key = makeBoardKey(board);
+            if (key === "daily:all") {
+              const midCycleRuff = await store.getRepository("astral-sh/ruff");
+              midCyclePlacementsSnapshot.push({
+                capturedAt: midCycleRuff?.activePlacementsCapturedAt,
+                boardKeys: (midCycleRuff?.activePlacements ?? []).map(
+                  (placement) => placement.boardKey,
+                ),
+              });
+              throw new Error("GitHub Trending 503 on daily:all");
+            }
+            return buildTrendingHtml([
+              { owner: "astral-sh", name: "ruff", stars: 34200, gain: 150 },
+            ]);
+          },
+          async fetchRepositoryMetadata(owner, name) {
+            if (`${owner}/${name}` === "daily/only") {
+              metadataFetchesForDailyOnly.push(`${owner}/${name}`);
+            }
+            return null;
+          },
+          async fetchRepositoryReadmeExcerpt() {
+            return null;
+          },
+        },
+        store,
+        clock: createFixedClock("2026-12-18T12:00:00.000Z"),
+      },
+      {
+        boards: [
+          { period: "daily", languageScope: "python" },
+          { period: "weekly", languageScope: "python" },
+          { period: "monthly", languageScope: "python" },
+          { period: "daily", languageScope: "rust" },
+          { period: "weekly", languageScope: "rust" },
+          DAILY_ALL_BOARD,
+        ],
+      },
+    );
+
+    expect(cycle2Result.exceededFailureThreshold).toBe(false);
+    expect(cycle2Result.failedBoards.map((f) => f.boardKey)).toEqual([
+      "daily:all",
+    ]);
+    expect(cycle2Result.refreshedBookmarkedRepositoryCount).toBe(0);
+
+    // Mid-cycle before daily:all ran: prior Cycle 1 placements were NOT prematurely overwritten
+    expect(midCyclePlacementsSnapshot).toEqual([
+      {
+        capturedAt: "2026-12-18T00:00:00.000Z",
+        boardKeys: ["daily:all", "weekly:python"],
+      },
+    ]);
+
+    // After isolated daily:all failure: Cycle 1 placements remain intact on both Repositories
+    expect(await store.getRepository("astral-sh/ruff")).toMatchObject({
+      activePlacementsCapturedAt: "2026-12-18T00:00:00.000Z",
+      activePlacements: [
+        { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 1 },
+        {
+          boardKey: "weekly:python",
+          period: "weekly",
+          languageScope: "python",
+          rank: 1,
+        },
+      ],
+    });
+    expect(metadataFetchesForDailyOnly).toEqual([]);
+    expect(await store.getRepository("daily/only")).toMatchObject({
+      activePlacementsCapturedAt: "2026-12-18T00:00:00.000Z",
+      activePlacements: [
+        { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 2 },
+      ],
+    });
+  });
+
+  test("refreshes off-board bookmarked Repositories stalest-first within quota, excludes on-board Repositories, clears stale activePlacements, and preserves Trajectory", async () => {
     const store = createInMemoryRankingStore();
 
     await store.upsertRepository({
@@ -2068,7 +2209,7 @@ describe("runSyncCycle", () => {
       owner: "stale",
       name: "oldest",
       url: "https://github.com/stale/oldest",
-      description: "Oldest bookmarked repo",
+      description: "Oldest bookmarked Repository",
       primaryLanguage: "Go",
       totalStars: 1000,
       forks: 80,
@@ -2096,7 +2237,7 @@ describe("runSyncCycle", () => {
       owner: "stale",
       name: "middle",
       url: "https://github.com/stale/middle",
-      description: "Middle bookmarked repo",
+      description: "Middle bookmarked Repository",
       primaryLanguage: "Rust",
       totalStars: 5000,
       forks: 200,
@@ -2125,7 +2266,7 @@ describe("runSyncCycle", () => {
       owner: "stale",
       name: "recent",
       url: "https://github.com/stale/recent",
-      description: "Most recently updated off-board repo",
+      description: "Most recently updated off-board Repository",
       primaryLanguage: "TypeScript",
       totalStars: 9000,
       forks: 300,
@@ -2148,14 +2289,14 @@ describe("runSyncCycle", () => {
       updatedAt: "2026-12-17T00:00:00.000Z",
     });
 
-    // Includes on-board repo with different casing, duplicate slug, and missing repo
+    // Includes on-board Repository with different casing, duplicate slug, and missing Repository
     store.seedBookmarkedSlugs([
       "Vercel/Next.js",
       "stale/recent",
       "stale/oldest",
       "STALE/OLDEST",
       "stale/middle",
-      "missing/repo",
+      "missing/repository",
     ]);
 
     const metadataCalls: string[] = [];
@@ -2181,7 +2322,7 @@ describe("runSyncCycle", () => {
         topics: ["react"],
       },
       "stale/oldest": {
-        description: "Oldest bookmarked repo",
+        description: "Oldest bookmarked Repository",
         primaryLanguage: "Go",
         totalStars: 1450,
         forks: 115,
@@ -2192,7 +2333,7 @@ describe("runSyncCycle", () => {
         pushedAt: "2026-12-18T06:00:00.000Z",
       },
       "stale/middle": {
-        description: "Middle bookmarked repo",
+        description: "Middle bookmarked Repository",
         primaryLanguage: "Rust",
         totalStars: 5820,
         forks: 260,
@@ -2241,15 +2382,15 @@ describe("runSyncCycle", () => {
     );
 
     expect(result.exceededFailureThreshold).toBe(false);
-    expect(result.refreshedBookmarkCount).toBe(2);
-    // On-board repo fetched once; stalest 2 off-board repos fetched; stale/recent skipped by quota
+    expect(result.refreshedBookmarkedRepositoryCount).toBe(2);
+    // On-board Repository fetched once; stalest 2 off-board Repositories fetched; stale/recent skipped by quota
     expect(metadataCalls).toEqual([
       "vercel/next.js",
       "stale/oldest",
       "stale/middle",
     ]);
 
-    // On-board repo retains its fresh activePlacements
+    // On-board Repository retains its fresh activePlacements
     expect(await store.getRepository("vercel/next.js")).toMatchObject({
       totalStars: 130100,
       activePlacements: [
@@ -2258,7 +2399,7 @@ describe("runSyncCycle", () => {
       activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
     });
 
-    // Stalest off-board repos updated with fresh stats/health, cleared activePlacements, and untouched Trajectory & latestRankedAt
+    // Stalest off-board Repositories updated with fresh stats/health, cleared activePlacements, and untouched Trajectory & latestRankedAt
     expect(await store.getRepository("stale/oldest")).toMatchObject({
       totalStars: 1450,
       forks: 115,
@@ -2289,14 +2430,14 @@ describe("runSyncCycle", () => {
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
 
-    // Third off-board repo stayed untouched because quota was 2
+    // Third off-board Repository stayed untouched because quota was 2
     expect(await store.getRepository("stale/recent")).toMatchObject({
       totalStars: 9000,
       updatedAt: "2026-12-17T00:00:00.000Z",
     });
   });
 
-  test("tolerates individual GitHub failures during off-board Bookmark refresh, respects zero quota, and skips pass when Board sync exceeds failure threshold", async () => {
+  test("tolerates individual GitHub failures during off-board Bookmark refresh, rotates 404 Repositories out of queue head, respects zero quota, and skips pass when Board sync exceeds failure threshold", async () => {
     const store = createInMemoryRankingStore();
 
     for (const [slug, updatedAt] of [
@@ -2333,7 +2474,7 @@ describe("runSyncCycle", () => {
     ]);
 
     const boardHtml = buildTrendingHtml([
-      { owner: "active", name: "repo", stars: 2000, gain: 100 },
+      { owner: "active", name: "repository", stars: 2000, gain: 100 },
     ]);
 
     const github: GitHubDataSource = {
@@ -2380,10 +2521,10 @@ describe("runSyncCycle", () => {
         maxBookmarkRefreshesPerCycle: 0,
       },
     );
-    expect(zeroQuotaResult.refreshedBookmarkCount).toBe(0);
+    expect(zeroQuotaResult.refreshedBookmarkedRepositoryCount).toBe(0);
     expect((await store.getRepository("offboard/healthy"))?.totalStars).toBe(500);
 
-    // Outage (failed board exceeding threshold) skips off-board pass so placements are not falsely wiped
+    // Outage (failed Board exceeding threshold) skips off-board pass so placements are not falsely wiped
     const outageResult = await runSyncCycle(
       {
         github: {
@@ -2400,10 +2541,10 @@ describe("runSyncCycle", () => {
       },
     );
     expect(outageResult.exceededFailureThreshold).toBe(true);
-    expect(outageResult.refreshedBookmarkCount).toBe(0);
+    expect(outageResult.refreshedBookmarkedRepositoryCount).toBe(0);
     expect((await store.getRepository("offboard/healthy"))?.activePlacements).toHaveLength(1);
 
-    // Normal cycle tolerates thrown error + 404 null and still refreshes healthy off-board repo
+    // Normal cycle tolerates thrown error + 404 null and still refreshes healthy off-board Repository
     const healthyResult = await runSyncCycle(
       {
         github,
@@ -2416,14 +2557,18 @@ describe("runSyncCycle", () => {
     );
 
     expect(healthyResult.exceededFailureThreshold).toBe(false);
-    expect(healthyResult.refreshedBookmarkCount).toBe(1);
+    expect(healthyResult.refreshedBookmarkedRepositoryCount).toBe(1);
+    // Transient 503 preserves updatedAt so it retries next cycle
     expect(await store.getRepository("offboard/throws")).toMatchObject({
       totalStars: 500,
       updatedAt: "2026-12-10T00:00:00.000Z",
     });
+    // Permanent 404 advances updatedAt and clears stale activePlacements without modifying stars or Trajectory
     expect(await store.getRepository("offboard/deleted")).toMatchObject({
       totalStars: 500,
-      updatedAt: "2026-12-11T00:00:00.000Z",
+      activePlacements: [],
+      trajectory: [{ dateKey: "2026-12-10", bestRank: 10, totalStars: 500 }],
+      updatedAt: "2026-12-18T12:00:00.000Z",
     });
     expect(await store.getRepository("offboard/healthy")).toMatchObject({
       totalStars: 777,

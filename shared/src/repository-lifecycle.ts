@@ -27,6 +27,21 @@ export function normalizeIsoTimestamp(value: unknown): string | null {
   return trimmed;
 }
 
+export function isTimestampAtOrAfterWatermark(
+  candidateTimestamp: string | null | undefined,
+  watermarkTimestamp: string | null | undefined,
+): boolean {
+  if (!candidateTimestamp || !watermarkTimestamp) {
+    return false;
+  }
+  const candidateMs = Date.parse(candidateTimestamp);
+  const watermarkMs = Date.parse(watermarkTimestamp);
+  if (Number.isNaN(candidateMs) || Number.isNaN(watermarkMs)) {
+    return false;
+  }
+  return candidateMs >= watermarkMs;
+}
+
 export function computeRepositoryAgeDays(
   createdAt: string | null | undefined,
   referenceTime: Date | string,

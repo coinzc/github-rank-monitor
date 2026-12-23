@@ -64,6 +64,7 @@ export interface RankingStore {
   ): Promise<void>;
   upsertRepository(repository: Repository): Promise<void>;
   getRepository(slug: RepositorySlug): Promise<Repository | null>;
+  getRepositories(slugs: readonly RepositorySlug[]): Promise<Repository[]>;
   listDistinctBookmarkedSlugs(): Promise<RepositorySlug[]>;
 }
 

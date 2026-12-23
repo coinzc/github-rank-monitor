@@ -4,7 +4,6 @@ import {
   computeRankMetrics,
   getBaselineDateRange,
   isBriefFresh,
-  isNonNegativeFiniteNumber,
   makeBoardKey,
   normalizeIsoTimestamp,
   repositoryDocId,
@@ -28,6 +27,11 @@ import {
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import { validateBriefPayload } from "./brief-validator.js";
+import {
+  DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE,
+  refreshOffBoardBookmarkedRepositories,
+  resolveBookmarkRefreshQuota,
+} from "./off-board-bookmark-refresh.js";
 import type {
   BriefGenerationInput,
   BriefGenerator,
@@ -36,10 +40,13 @@ import type {
   GitHubRepositoryMetadata,
   RankingStore,
 } from "./ports.js";
+import { mapWithConcurrency, resolveHealthSignals } from "./sync-helpers.js";
 import {
   parseTrendingHtml,
   type ParsedTrendingEntry,
 } from "./trending-parser.js";
+
+export { DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE };
 
 export interface SyncCycleDeps {
   readonly github: GitHubDataSource;
@@ -57,8 +64,6 @@ export interface BoardProgressEvent {
   readonly briefCount: number;
   readonly reason?: string;
 }
-
-export const DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE = 150;
 
 export interface SyncCycleOptions {
   readonly boards?: readonly Board[];
@@ -85,7 +90,7 @@ export interface SyncCycleResult {
   readonly syncedBoards: readonly BoardLatest[];
   readonly failedBoards: readonly BoardSyncFailure[];
   readonly briefFailures: readonly BriefGenerationFailure[];
-  readonly refreshedBookmarkCount: number;
+  readonly refreshedBookmarkedRepositoryCount: number;
   readonly exceededFailureThreshold: boolean;
 }
 
@@ -123,78 +128,11 @@ interface ResolveBriefContext {
   readonly isHomepageBoard: boolean;
 }
 
-async function mapWithConcurrency<TInput, TOutput>(
-  items: readonly TInput[],
-  concurrency: number,
-  worker: (value: TInput, index: number) => Promise<TOutput>,
-): Promise<TOutput[]> {
-  if (items.length === 0) {
-    return [];
-  }
-  const limit = Math.max(1, Math.min(Math.floor(concurrency), items.length));
-  const results = new Array<TOutput>(items.length);
-  let nextIndex = 0;
-
-  async function runWorker(): Promise<void> {
-    while (nextIndex < items.length) {
-      const currentIndex = nextIndex++;
-      results[currentIndex] = await worker(items[currentIndex]!, currentIndex);
-    }
-  }
-
-  await Promise.all(Array.from({ length: limit }, () => runWorker()));
-  return results;
-}
-
 function toErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }
   return String(error);
-}
-
-function resolveHealthSignals(
-  metadata: GitHubRepositoryMetadata | null | undefined,
-  existing: Pick<Repository, "openIssues" | "isArchived"> | null | undefined,
-): { readonly openIssues?: number; readonly isArchived?: boolean } {
-  const openIssues = isNonNegativeFiniteNumber(metadata?.openIssues)
-    ? metadata.openIssues
-    : isNonNegativeFiniteNumber(existing?.openIssues)
-      ? existing.openIssues
-      : undefined;
-  const isArchived =
-    typeof metadata?.isArchived === "boolean"
-      ? metadata.isArchived
-      : typeof existing?.isArchived === "boolean"
-        ? existing.isArchived
-        : undefined;
-  return {
-    ...(openIssues !== undefined ? { openIssues } : {}),
-    ...(isArchived !== undefined ? { isArchived } : {}),
-  };
-}
-
-function compareRepositoriesStalestFirst(
-  left: Repository,
-  right: Repository,
-): number {
-  const leftMs = Date.parse(left.updatedAt);
-  const rightMs = Date.parse(right.updatedAt);
-  const safeLeftMs = Number.isNaN(leftMs) ? Number.NEGATIVE_INFINITY : leftMs;
-  const safeRightMs = Number.isNaN(rightMs)
-    ? Number.NEGATIVE_INFINITY
-    : rightMs;
-  if (safeLeftMs !== safeRightMs) {
-    return safeLeftMs - safeRightMs;
-  }
-  return repositoryDocId(left.slug).localeCompare(repositoryDocId(right.slug));
-}
-
-function resolveBookmarkRefreshQuota(rawQuota: number | undefined): number {
-  if (rawQuota === undefined || !Number.isFinite(rawQuota)) {
-    return DEFAULT_MAX_BOOKMARK_REFRESHES_PER_CYCLE;
-  }
-  return Math.max(0, Math.floor(rawQuota));
 }
 
 async function resolveRepositoryMetadata(
@@ -353,6 +291,12 @@ async function resolveRepositoryRecord(
       ...(existing?.latestRankedAt
         ? { latestRankedAt: existing.latestRankedAt }
         : {}),
+      ...(existing?.activePlacements !== undefined
+        ? { activePlacements: existing.activePlacements }
+        : {}),
+      ...(existing?.activePlacementsCapturedAt
+        ? { activePlacementsCapturedAt: existing.activePlacementsCapturedAt }
+        : {}),
       ...(existing?.trajectory ? { trajectory: existing.trajectory } : {}),
       ...(existing?.periodAppearances
         ? { periodAppearances: existing.periodAppearances }
@@ -422,18 +366,9 @@ async function flushRepositoriesForBoard(
         brief: repository.brief,
       });
 
-      const placementsByBoard = context.activePlacementsByDocId.get(docId);
       const finalized: Repository = {
         ...repository,
         ...searchIndex,
-        ...(placementsByBoard
-          ? {
-              activePlacements: sortActiveBoardPlacements(
-                Array.from(placementsByBoard.values()),
-              ),
-              activePlacementsCapturedAt: context.capturedAt,
-            }
-          : {}),
         ...(bestRank !== undefined
           ? {
               trajectory: upsertTrajectoryPoint(
@@ -583,98 +518,31 @@ async function syncSingleBoard(
   return boardLatest;
 }
 
-async function refreshOffBoardBookmarkedRepositories(
+async function persistCycleActivePlacements(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
-  maxRefreshes: number,
-): Promise<number> {
-  if (maxRefreshes <= 0) {
-    return 0;
-  }
-
-  let bookmarkedSlugs: RepositorySlug[];
-  try {
-    bookmarkedSlugs = await deps.store.listDistinctBookmarkedSlugs();
-  } catch {
-    return 0;
-  }
-
-  const candidateSlugsByDocId = new Map<string, RepositorySlug>();
-  for (const slug of bookmarkedSlugs) {
-    const docId = repositoryDocId(slug);
-    if (
-      context.activePlacementsByDocId.has(docId) ||
-      candidateSlugsByDocId.has(docId)
-    ) {
-      continue;
-    }
-    candidateSlugsByDocId.set(docId, slug);
-  }
-
-  const candidateSlugs = Array.from(candidateSlugsByDocId.values());
-  if (candidateSlugs.length === 0) {
-    return 0;
-  }
-
-  const existingRecords = await mapWithConcurrency(
-    candidateSlugs,
+): Promise<void> {
+  const entries = Array.from(context.activePlacementsByDocId.entries());
+  await mapWithConcurrency(
+    entries,
     context.repositoryConcurrency,
-    async (slug) => {
-      try {
-        return await deps.store.getRepository(slug);
-      } catch {
-        return null;
+    async ([docId, placementsByBoard]) => {
+      const repository = context.repositoryCache.get(docId);
+      if (!repository) {
+        return;
       }
+
+      const updated: Repository = {
+        ...repository,
+        activePlacements: sortActiveBoardPlacements(
+          Array.from(placementsByBoard.values()),
+        ),
+        activePlacementsCapturedAt: context.capturedAt,
+      };
+      context.repositoryCache.set(docId, updated);
+      await deps.store.upsertRepository(updated);
     },
   );
-
-  const selectedRepositories = existingRecords
-    .filter((repo): repo is Repository => repo !== null)
-    .sort(compareRepositoriesStalestFirst)
-    .slice(0, maxRefreshes);
-
-  if (selectedRepositories.length === 0) {
-    return 0;
-  }
-
-  const refreshOutcomes = await mapWithConcurrency(
-    selectedRepositories,
-    context.repositoryConcurrency,
-    async (existing) => {
-      try {
-        const metadata = await deps.github.fetchRepositoryMetadata(
-          existing.owner,
-          existing.name,
-        );
-        if (!metadata) {
-          return false;
-        }
-
-        const healthSignals = resolveHealthSignals(metadata, existing);
-        const pushedAt =
-          normalizeIsoTimestamp(metadata.pushedAt) ??
-          existing.pushedAt ??
-          null;
-
-        const updated: Repository = {
-          ...existing,
-          totalStars: metadata.totalStars,
-          forks: metadata.forks,
-          ...healthSignals,
-          pushedAt,
-          activePlacements: [],
-          updatedAt: context.capturedAt,
-        };
-
-        await deps.store.upsertRepository(updated);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  );
-
-  return refreshOutcomes.filter(Boolean).length;
 }
 
 export async function runSyncCycle(
@@ -777,15 +645,36 @@ export async function runSyncCycle(
     (peakConsecutiveFailures >= MAX_CONSECUTIVE_FAILURES ||
       failureRatio > MAX_FAILURE_RATIO);
 
+  const dailyAllRequested = boards.some(
+    (board) => makeBoardKey(board) === "daily:all",
+  );
+  const dailyAllFailed = failedBoards.some(
+    (failure) => failure.boardKey === "daily:all",
+  );
+
+  // Persist cycle-wide Active Placements only after all Boards complete (with daily:all
+  // succeeding when requested) so clients never observe partial mid-cycle placements.
+  if (syncedBoards.length > 0 && !(dailyAllRequested && dailyAllFailed)) {
+    await persistCycleActivePlacements(deps, repositoryContext);
+  }
+
   const shouldRefreshOffBoardBookmarks = !(
     boards.length > 0 &&
-    (syncedBoards.length === 0 || exceededFailureThreshold)
+    (syncedBoards.length === 0 ||
+      exceededFailureThreshold ||
+      (dailyAllRequested && dailyAllFailed))
   );
-  const refreshedBookmarkCount = shouldRefreshOffBoardBookmarks
+  const refreshedBookmarkedRepositoryCount = shouldRefreshOffBoardBookmarks
     ? await refreshOffBoardBookmarkedRepositories(
-        deps,
-        repositoryContext,
-        resolveBookmarkRefreshQuota(options.maxBookmarkRefreshesPerCycle),
+        { github: deps.github, store: deps.store },
+        {
+          capturedAt,
+          repositoryConcurrency: repositoryContext.repositoryConcurrency,
+          onBoardDocIds: new Set(repositoryContext.activePlacementsByDocId.keys()),
+          maxRefreshes: resolveBookmarkRefreshQuota(
+            options.maxBookmarkRefreshesPerCycle,
+          ),
+        },
       )
     : 0;
 
@@ -794,7 +683,7 @@ export async function runSyncCycle(
     syncedBoards,
     failedBoards,
     briefFailures: repositoryContext.briefFailures,
-    refreshedBookmarkCount,
+    refreshedBookmarkedRepositoryCount,
     exceededFailureThreshold,
   };
 }

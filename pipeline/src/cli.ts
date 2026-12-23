@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips, ${result.refreshedBookmarkCount} off-board bookmark refreshes) at ${result.capturedAt}`,
+    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips, ${result.refreshedBookmarkedRepositoryCount} off-board bookmarked Repository refreshes) at ${result.capturedAt}`,
   );
 
   for (const failure of result.failedBoards) {

@@ -26,7 +26,7 @@ function stripDocId<T extends object>(doc: T & { _id?: unknown }): T {
   return rest as T;
 }
 
-const BOOKMARK_SCAN_PAGE_SIZE = 100;
+const CLOUDBASE_ADMIN_BATCH_LIMIT = 100;
 
 function parseCanonicalSlug(value: unknown): RepositorySlug | null {
   if (typeof value !== "string") {
@@ -123,6 +123,42 @@ export function createCloudBaseRankingStore(
       return doc ? stripDocId(doc) : null;
     },
 
+    async getRepositories(
+      slugs: readonly RepositorySlug[],
+    ): Promise<Repository[]> {
+      const uniqueDocIds = Array.from(
+        new Set(slugs.map((slug) => repositoryDocId(slug))),
+      );
+      if (uniqueDocIds.length === 0) {
+        return [];
+      }
+
+      const repositories: Repository[] = [];
+      for (
+        let offset = 0;
+        offset < uniqueDocIds.length;
+        offset += CLOUDBASE_ADMIN_BATCH_LIMIT
+      ) {
+        const chunk = uniqueDocIds.slice(
+          offset,
+          offset + CLOUDBASE_ADMIN_BATCH_LIMIT,
+        );
+        const result = await db
+          .collection(COLLECTIONS.REPOSITORIES)
+          .where({ _id: _.in(chunk) })
+          .limit(chunk.length)
+          .get();
+        const docs = result.data as Array<Repository & { _id?: unknown }>;
+        for (const doc of docs) {
+          if (doc) {
+            repositories.push(stripDocId(doc));
+          }
+        }
+      }
+
+      return repositories;
+    },
+
     async listDistinctBookmarkedSlugs(): Promise<RepositorySlug[]> {
       const uniqueSlugsByDocId = new Map<string, RepositorySlug>();
       let lastId: string | null = null;
@@ -135,7 +171,7 @@ export function createCloudBaseRankingStore(
         const result = await scopedQuery
           .orderBy("_id", "asc")
           .field({ _id: true, slug: true })
-          .limit(BOOKMARK_SCAN_PAGE_SIZE)
+          .limit(CLOUDBASE_ADMIN_BATCH_LIMIT)
           .get();
 
         const docs = result.data as Array<{ _id?: unknown; slug?: unknown }>;
@@ -154,7 +190,7 @@ export function createCloudBaseRankingStore(
           }
         }
 
-        if (docs.length < BOOKMARK_SCAN_PAGE_SIZE) {
+        if (docs.length < CLOUDBASE_ADMIN_BATCH_LIMIT) {
           break;
         }
 
