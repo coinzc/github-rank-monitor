@@ -1,5 +1,7 @@
 import {
   DAILY_ALL_BOARD,
+  LANGUAGE_SCOPE_DEFINITIONS,
+  PERIODS,
   PERIOD_DEFINITIONS,
   getLanguageScopeDefinition,
   getPeriodDefinition,
@@ -326,12 +328,30 @@ Page<BoardPageData, BoardPageCustom>({
     errorMessage: "",
   },
 
-  onLoad() {
+  onLoad(options?: Record<string, string | undefined>) {
     const metrics = getNavMetrics();
+    const requestedPeriod = options?.period;
+    const requestedScope = options?.scope;
+    const initialPeriod =
+      requestedPeriod && (PERIODS as readonly string[]).includes(requestedPeriod)
+        ? (requestedPeriod as Period)
+        : this.data.activePeriod;
+    const initialScope =
+      requestedScope &&
+      LANGUAGE_SCOPE_DEFINITIONS.some((item) => item.scope === requestedScope)
+        ? (requestedScope as LanguageScope)
+        : this.data.activeLanguageScope;
+    const periodDef = getPeriodDefinition(initialPeriod);
+
     this.setData({
       navTopPx: metrics.navTopPx,
       navHeightPx: metrics.navHeightPx,
       capsuleRightPx: metrics.capsuleRightPx,
+      activePeriod: initialPeriod,
+      activeLanguageScope: initialScope,
+      activePeriodLabel: periodDef.label,
+      activeLanguageLabel: formatScopeHeadingLabel(initialScope),
+      gainUnitLabel: periodDef.gainUnitLabel,
     });
     this.hasPlayedInitialSweep = false;
     this.sweepTimer = null;
@@ -501,6 +521,22 @@ Page<BoardPageData, BoardPageCustom>({
         icon: "none",
       });
     }
+  },
+
+  onShareAppMessage() {
+    const query = `period=${this.data.activePeriod}&scope=${this.data.activeLanguageScope}`;
+    return {
+      title: `星标雷达 · ${this.data.activePeriodLabel} · ${this.data.activeLanguageLabel}`,
+      path: `/pages/board/index?${query}`,
+    };
+  },
+
+  onShareTimeline() {
+    const query = `period=${this.data.activePeriod}&scope=${this.data.activeLanguageScope}`;
+    return {
+      title: `星标雷达 · ${this.data.activePeriodLabel} · ${this.data.activeLanguageLabel}`,
+      query,
+    };
   },
 
   onRetry() {

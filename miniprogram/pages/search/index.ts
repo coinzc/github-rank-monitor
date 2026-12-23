@@ -317,4 +317,19 @@ Page<SearchPageData, SearchPageCustom>({
       });
     }
   },
+
+  onShareAppMessage() {
+    const query = this.data.query.trim();
+    return {
+      title: query ? `星标雷达 · 搜索「${query}」` : "星标雷达 · 发现热门开源仓库",
+      path: "/pages/board/index",
+    };
+  },
+
+  onShareTimeline() {
+    return {
+      title: "星标雷达 · 发现热门开源仓库",
+      query: "",
+    };
+  },
 });

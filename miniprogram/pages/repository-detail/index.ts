@@ -283,6 +283,25 @@ Page<DetailPageData, DetailPageCustom>({
     };
   },
 
+  onShareTimeline() {
+    const slug = this.data.slug || this.targetSlug;
+    if (!slug) {
+      return {
+        title: "星标雷达 · 发现热门开源仓库",
+        query: "",
+      };
+    }
+
+    const shareTagline =
+      this.data.brief?.oneLinePositioning ||
+      this.data.description ||
+      "GitHub 热门开源仓库";
+    return {
+      title: `${slug} · ${shareTagline}`,
+      query: `slug=${encodeURIComponent(slug)}&period=${this.activePeriod}`,
+    };
+  },
+
   renderTrajectoryCanvas() {
     const series = this.trajectorySeries;
     if (!series || series.points.length === 0) {
