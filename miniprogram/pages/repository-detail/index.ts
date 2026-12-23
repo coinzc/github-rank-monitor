@@ -10,6 +10,7 @@ import {
   toUtc8DateKey,
   type Bookmark,
   type BookmarkShelf,
+  type BookmarkShelfIconName,
   type Brief,
   type Period,
   type Repository,
@@ -68,7 +69,7 @@ interface DetailPageData {
   brief: Brief | null;
   isBookmarked: boolean;
   bookmarkShelf: BookmarkShelf;
-  bookmarkShelfIcon: string;
+  bookmarkShelfIconName: BookmarkShelfIconName;
   bookmarkShelfLabel: string;
   shelfSheetVisible: boolean;
   markedAsRead: boolean;
@@ -183,20 +184,23 @@ function copyToClipboard(data: string, toastTitle: string): void {
 
 function buildShelfViewState(shelf: BookmarkShelf): Pick<
   DetailPageData,
-  "bookmarkShelf" | "bookmarkShelfIcon" | "bookmarkShelfLabel"
+  "bookmarkShelf" | "bookmarkShelfIconName" | "bookmarkShelfLabel"
 > {
   const normalized = normalizeBookmarkShelf(shelf);
   const definition = getBookmarkShelfDefinition(normalized);
   return {
     bookmarkShelf: normalized,
-    bookmarkShelfIcon: definition.icon,
+    bookmarkShelfIconName: definition.iconName,
     bookmarkShelfLabel: definition.label,
   };
 }
 
 function buildBookmarkState(bookmark: Bookmark | null): Pick<
   DetailPageData,
-  "isBookmarked" | "bookmarkShelf" | "bookmarkShelfIcon" | "bookmarkShelfLabel"
+  | "isBookmarked"
+  | "bookmarkShelf"
+  | "bookmarkShelfIconName"
+  | "bookmarkShelfLabel"
 > {
   return {
     isBookmarked: bookmark !== null,
@@ -409,7 +413,7 @@ Page<DetailPageData, DetailPageCustom>({
       if (this.shelfMutationSequence === token) {
         const definition = getBookmarkShelfDefinition(nextShelf);
         wx.showToast({
-          title: `已移至 ${definition.icon} ${definition.label}`,
+          title: `已移至 ${definition.label}`,
           icon: "none",
         });
       }

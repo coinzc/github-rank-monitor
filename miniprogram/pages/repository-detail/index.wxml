@@ -38,7 +38,8 @@
             hover-class="press-chip"
             bind:tap="onOpenShelfSheet"
           >
-            <text>{{bookmarkShelfIcon}} {{bookmarkShelfLabel}}</text>
+            <view class="ui-icon ui-icon--{{bookmarkShelfIconName}} shelf-chip__icon" />
+            <text>{{bookmarkShelfLabel}}</text>
             <text class="shelf-chip__caret">▾</text>
           </view>
         </view>

@@ -374,15 +374,19 @@ describe("mergeBookmarksWithRepositories", () => {
   test("assigns default watch shelf on new and legacy Bookmarks while preserving valid Tactical Shelves across enrichment", () => {
     expect(DEFAULT_BOOKMARK_SHELF).toBe("watch");
     expect(BOOKMARK_SHELVES).toEqual(["try", "in-use", "study", "watch"]);
-    expect(BOOKMARK_SHELF_DEFINITIONS.map((d) => d.shelf)).toEqual([
-      "try",
-      "in-use",
-      "study",
-      "watch",
+    expect(BOOKMARK_SHELF_DEFINITIONS.map((d) => [d.shelf, d.iconName])).toEqual([
+      ["try", "bolt"],
+      ["in-use", "tool"],
+      ["study", "book"],
+      ["watch", "radar"],
     ]);
+    for (const definition of BOOKMARK_SHELF_DEFINITIONS) {
+      expect(definition.iconName).toMatch(/^[a-z0-9-]+$/);
+      expect(definition.iconName).not.toMatch(/[\u2600-\u27BF\u{1F300}-\u{1FAFF}]/u);
+    }
     expect(getBookmarkShelfDefinition("try")).toMatchObject({
       shelf: "try",
-      icon: "⚡",
+      iconName: "bolt",
       label: "待试用",
     });
     expect(isBookmarkShelf("in-use")).toBe(true);

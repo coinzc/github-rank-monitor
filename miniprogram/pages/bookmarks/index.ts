@@ -14,6 +14,7 @@ import {
   summarizeBookmarkPortfolio,
   type BookmarkShelf,
   type BookmarkShelfFilter,
+  type BookmarkShelfIconName,
   type BookmarkSortMode,
   type BookmarkSortModeDefinition,
   type EnrichedBookmark,
@@ -39,7 +40,7 @@ type PageStatus = "loading" | "ready" | "error";
 
 interface ShelfFilterTab {
   readonly value: BookmarkShelfFilter;
-  readonly icon: string;
+  readonly iconName: BookmarkShelfIconName | "";
   readonly label: string;
   readonly count: number;
 }
@@ -54,7 +55,7 @@ interface DisplayBookmark extends EnrichedBookmark {
   readonly hasStarGain: boolean;
   readonly starGainBadgeText: string;
   readonly lastRankedNotice: string;
-  readonly shelfIcon: string;
+  readonly shelfIconName: BookmarkShelfIconName;
   readonly shelfLabel: string;
 }
 
@@ -171,7 +172,7 @@ function toDisplayBookmarks(
       hasStarGain,
       starGainBadgeText,
       lastRankedNotice,
-      shelfIcon: shelfDef.icon,
+      shelfIconName: shelfDef.iconName,
       shelfLabel: shelfDef.label,
     };
   });
@@ -184,13 +185,13 @@ function buildShelfTabs(
   return [
     {
       value: "all",
-      icon: "",
+      iconName: "",
       label: "全部",
       count: totalCount,
     },
     ...BOOKMARK_SHELF_DEFINITIONS.map((definition) => ({
       value: definition.shelf,
-      icon: definition.icon,
+      iconName: definition.iconName,
       label: definition.label,
       count: shelfCounts[definition.shelf] ?? 0,
     })),
@@ -446,7 +447,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       if (this.shelfMutationTokenByDocId.get(docId) === token) {
         const def = getBookmarkShelfDefinition(nextShelf);
         wx.showToast({
-          title: `已移至 ${def.icon} ${def.label}`,
+          title: `已移至 ${def.label}`,
           icon: "none",
         });
       }

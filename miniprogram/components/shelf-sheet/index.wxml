@@ -9,14 +9,16 @@
 
     <view class="shelf-sheet-header">
       <view class="shelf-sheet-heading">
-        <text class="shelf-sheet-title">归类到战术货架</text>
+        <text class="shelf-sheet-title">设置跟进分组</text>
         <text wx:if="{{repositorySlug}}" class="mono shelf-sheet-slug">{{repositorySlug}}</text>
       </view>
       <view
         class="shelf-sheet-close"
         hover-class="press-chip"
         bind:tap="onClose"
-      >✕</view>
+      >
+        <view class="ui-icon ui-icon--close shelf-sheet-close-icon" />
+      </view>
     </view>
 
     <view class="shelf-grid">
@@ -30,7 +32,7 @@
       >
         <view class="shelf-tile-top">
           <view class="shelf-tile-name-wrap">
-            <text class="shelf-tile-icon">{{item.icon}}</text>
+            <view class="ui-icon ui-icon--{{item.iconName}} shelf-tile-icon" />
             <text class="shelf-tile-label">{{item.label}}</text>
           </view>
           <text
@@ -42,6 +44,6 @@
       </view>
     </view>
 
-    <text class="shelf-sheet-footnote">预设四档战术货架 · 轻触即完成归类</text>
+    <text class="shelf-sheet-footnote">预设四档跟进分组 · 轻触即可切换</text>
   </view>
 </view>

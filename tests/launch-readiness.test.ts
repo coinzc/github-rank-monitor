@@ -325,6 +325,125 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
     expect(foundNeutralBriefLabel).toBe(true);
   });
 
+  test("configures native WeChat Light/Dark darkmode and valid @ theme tokens across app.json, theme.json, and page configs", () => {
+    const appJson = JSON.parse(
+      readFileSync(join(MINIPROGRAM_DIR, "app.json"), "utf8"),
+    ) as {
+      darkmode?: boolean;
+      themeLocation?: string;
+      style?: string;
+      window: Record<string, string>;
+      tabBar: Record<string, unknown>;
+    };
+
+    expect(appJson.darkmode).toBe(true);
+    expect(appJson.themeLocation).toBe("theme.json");
+    expect(appJson.style).not.toBe("v2");
+
+    const themeJsonPath = join(MINIPROGRAM_DIR, appJson.themeLocation!);
+    expect(existsSync(themeJsonPath)).toBe(true);
+
+    const themeJson = JSON.parse(readFileSync(themeJsonPath, "utf8")) as {
+      light?: Record<string, string>;
+      dark?: Record<string, string>;
+    };
+
+    expect(themeJson.light).toBeDefined();
+    expect(themeJson.dark).toBeDefined();
+
+    const lightTokens = themeJson.light!;
+    const darkTokens = themeJson.dark!;
+    expect(Object.keys(lightTokens).sort()).toEqual(
+      Object.keys(darkTokens).sort(),
+    );
+
+    const requiredTokenKeys = [
+      "navBgColor",
+      "navTxtStyle",
+      "bgColor",
+      "bgTxtStyle",
+      "bgColorTop",
+      "bgColorBottom",
+      "tabFontColor",
+      "tabSelectedColor",
+      "tabBgColor",
+      "tabBorderStyle",
+    ] as const;
+
+    for (const key of requiredTokenKeys) {
+      expect(lightTokens[key], `light.${key} must be defined`).toBeTruthy();
+      expect(darkTokens[key], `dark.${key} must be defined`).toBeTruthy();
+    }
+
+    expect(["black", "white"]).toContain(lightTokens.navTxtStyle);
+    expect(["black", "white"]).toContain(darkTokens.navTxtStyle);
+    expect(lightTokens.navTxtStyle).not.toBe(darkTokens.navTxtStyle);
+    expect(["dark", "light"]).toContain(lightTokens.bgTxtStyle);
+    expect(["dark", "light"]).toContain(darkTokens.bgTxtStyle);
+    expect(lightTokens.bgTxtStyle).not.toBe(darkTokens.bgTxtStyle);
+    expect(["black", "white"]).toContain(lightTokens.tabBorderStyle);
+    expect(["black", "white"]).toContain(darkTokens.tabBorderStyle);
+
+    const assertThemeTokenRef = (
+      sourceLabel: string,
+      value: unknown,
+    ): void => {
+      expect(typeof value, `${sourceLabel} must be a string`).toBe("string");
+      expect(
+        (value as string).startsWith("@"),
+        `${sourceLabel} must reference a @ theme variable`,
+      ).toBe(true);
+      const tokenKey = (value as string).slice(1);
+      expect(lightTokens[tokenKey], `${sourceLabel} missing in light`).toBeTruthy();
+      expect(darkTokens[tokenKey], `${sourceLabel} missing in dark`).toBeTruthy();
+    };
+
+    for (const windowKey of [
+      "navigationBarBackgroundColor",
+      "navigationBarTextStyle",
+      "backgroundColor",
+      "backgroundTextStyle",
+      "backgroundColorTop",
+      "backgroundColorBottom",
+    ] as const) {
+      assertThemeTokenRef(`app.json window.${windowKey}`, appJson.window[windowKey]);
+    }
+
+    for (const tabBarKey of [
+      "color",
+      "selectedColor",
+      "backgroundColor",
+      "borderStyle",
+    ] as const) {
+      assertThemeTokenRef(`app.json tabBar.${tabBarKey}`, appJson.tabBar[tabBarKey]);
+    }
+
+    const pageJsonFiles = walkFiles(join(MINIPROGRAM_DIR, "pages")).filter(
+      (filePath) => extname(filePath) === ".json",
+    );
+    expect(pageJsonFiles.length).toBeGreaterThanOrEqual(5);
+
+    for (const pageJsonPath of pageJsonFiles) {
+      const pageConfig = JSON.parse(readFileSync(pageJsonPath, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      for (const themeField of [
+        "backgroundColor",
+        "backgroundTextStyle",
+        "navigationBarBackgroundColor",
+        "navigationBarTextStyle",
+      ] as const) {
+        if (pageConfig[themeField] !== undefined) {
+          assertThemeTokenRef(
+            `${relative(REPO_ROOT, pageJsonPath)} ${themeField}`,
+            pageConfig[themeField],
+          );
+        }
+      }
+    }
+  });
+
   test("configures app.json and project.config.json cleanly and keeps main package safely below 2 MB", () => {
     const appJson = JSON.parse(
       readFileSync(join(MINIPROGRAM_DIR, "app.json"), "utf8"),

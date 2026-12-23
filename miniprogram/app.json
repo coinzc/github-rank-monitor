@@ -6,20 +6,22 @@
     "pages/repository-detail/index",
     "pages/search/index"
   ],
+  "darkmode": true,
+  "themeLocation": "theme.json",
   "window": {
-    "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#04070E",
+    "backgroundTextStyle": "@bgTxtStyle",
+    "navigationBarBackgroundColor": "@navBgColor",
     "navigationBarTitleText": "星标雷达",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#04070E",
-    "backgroundColorTop": "#04070E",
-    "backgroundColorBottom": "#04070E"
+    "navigationBarTextStyle": "@navTxtStyle",
+    "backgroundColor": "@bgColor",
+    "backgroundColorTop": "@bgColorTop",
+    "backgroundColorBottom": "@bgColorBottom"
   },
   "tabBar": {
-    "color": "#5F7294",
-    "selectedColor": "#FFC145",
-    "backgroundColor": "#060A14",
-    "borderStyle": "black",
+    "color": "@tabFontColor",
+    "selectedColor": "@tabSelectedColor",
+    "backgroundColor": "@tabBgColor",
+    "borderStyle": "@tabBorderStyle",
     "list": [
       {
         "pagePath": "pages/board/index",

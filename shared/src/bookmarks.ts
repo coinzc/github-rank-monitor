@@ -15,9 +15,18 @@ export type BookmarkShelf = (typeof BOOKMARK_SHELVES)[number];
 
 export const DEFAULT_BOOKMARK_SHELF: BookmarkShelf = "watch";
 
+export const BOOKMARK_SHELF_ICON_NAMES = [
+  "bolt",
+  "tool",
+  "book",
+  "radar",
+] as const;
+
+export type BookmarkShelfIconName = (typeof BOOKMARK_SHELF_ICON_NAMES)[number];
+
 export interface BookmarkShelfDefinition {
   readonly shelf: BookmarkShelf;
-  readonly icon: string;
+  readonly iconName: BookmarkShelfIconName;
   readonly label: string;
   readonly description: string;
 }
@@ -25,25 +34,25 @@ export interface BookmarkShelfDefinition {
 export const BOOKMARK_SHELF_DEFINITIONS: readonly BookmarkShelfDefinition[] = [
   {
     shelf: "try",
-    icon: "⚡",
+    iconName: "bolt",
     label: "待试用",
     description: "本地跑通或体验核心功能",
   },
   {
     shelf: "in-use",
-    icon: "🛠",
+    iconName: "tool",
     label: "主力在用",
     description: "已纳入日常工具链或项目依赖",
   },
   {
     shelf: "study",
-    icon: "📖",
+    iconName: "book",
     label: "研读源码",
     description: "拆解架构设计与实现细节",
   },
   {
     shelf: "watch",
-    icon: "✦",
+    iconName: "radar",
     label: "持续观察",
     description: "默认状态，持续追踪星标与迭代",
   },

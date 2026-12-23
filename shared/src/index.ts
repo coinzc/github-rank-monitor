@@ -26,6 +26,7 @@ export {
 export {
   BOOKMARK_SHELVES,
   BOOKMARK_SHELF_DEFINITIONS,
+  BOOKMARK_SHELF_ICON_NAMES,
   BOOKMARK_SORT_MODES,
   BOOKMARK_SORT_MODE_DEFINITIONS,
   DEFAULT_BOOKMARK_SHELF,
@@ -48,6 +49,7 @@ export {
   type BookmarkShelf,
   type BookmarkShelfDefinition,
   type BookmarkShelfFilter,
+  type BookmarkShelfIconName,
   type BookmarkSortMode,
   type BookmarkSortModeDefinition,
   type EnrichedBookmark,

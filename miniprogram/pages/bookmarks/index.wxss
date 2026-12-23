@@ -122,8 +122,8 @@
 }
 
 .shelf-filter-pill__icon {
-  font-size: 21rpx;
-  line-height: 1;
+  width: 24rpx;
+  height: 24rpx;
 }
 
 .shelf-filter-pill__count {

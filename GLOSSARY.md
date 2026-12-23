@@ -50,6 +50,10 @@ _Avoid_: Filter tab, ranking algorithm, custom sort
 An in-memory macro telemetry strip computed from the active **Snapshot** of a **Board**, summarizing total **Period** stars gained, top primary language share on All-languages **Board**s, and up to three clickable standout beacons (Top Gain, Top Climber, Top Supernova).
 _Avoid_: Dashboard banner, stats header, summary widget
 
+**Active Placement**:
+A cycle-verified record (`ActiveBoardPlacement`) of a **Board** (`boardKey`, `period`, `languageScope`) and `rank` where a **Repository** appeared during the latest sync cycle, paired with `activePlacementsCapturedAt` for client-side freshness verification.
+_Avoid_: Current rank tag, live badge, hot slot
+
 ### Reader State
 
 **Reader**:
@@ -61,8 +65,8 @@ A **Repository** explicitly saved by a **Reader** for later reference, preservin
 _Avoid_: Star, favorite, like
 
 **Tactical Shelf**:
-One of four fixed, zero-UGC preset follow-up buckets assigned to a **Bookmark**—`try` (`⚡ 待试用`), `in-use` (`🛠 主力在用`), `study` (`📖 研读源码`), or `watch` (`✦ 持续观察`, default)—updated strictly through tap-only selection.
-_Avoid_: Folder, custom tag, collection, category, note
+One of four fixed, zero-UGC preset follow-up buckets (displayed in the UI as "跟进分组") assigned to a **Bookmark**—`try` ("待试用", monochrome vector icon `bolt`), `in-use` ("主力在用", `tool`), `study` ("研读源码", `book`), or `watch` ("持续观察", `radar`, default)—updated strictly through tap-only selection.
+_Avoid_: Folder, custom tag, collection, category, note, 战术货架
 
 **Read Marker**:
 A record created when a **Reader** inspects or explicitly dismisses a **Repository**, storing the last-read timestamp; a **Repository** re-surfaces as unread if it enters a **Board** as a new entry more than 7 days after being read.

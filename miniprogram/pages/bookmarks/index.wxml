@@ -85,7 +85,7 @@
           data-shelf="{{item.value}}"
           bind:tap="onSelectShelfFilter"
         >
-          <text wx:if="{{item.icon}}" class="shelf-filter-pill__icon">{{item.icon}}</text>
+          <view wx:if="{{item.iconName}}" class="ui-icon ui-icon--{{item.iconName}} shelf-filter-pill__icon" />
           <text class="shelf-filter-pill__label">{{item.label}}</text>
           <text class="num shelf-filter-pill__count">{{item.count}}</text>
         </view>
@@ -178,7 +178,8 @@
             data-slug="{{item.slug}}"
             catch:tap="onOpenShelfSheet"
           >
-            <text class="shelf-chip__text">{{item.shelfIcon}} {{item.shelfLabel}}</text>
+            <view class="ui-icon ui-icon--{{item.shelfIconName}} shelf-chip__icon" />
+            <text class="shelf-chip__text">{{item.shelfLabel}}</text>
             <text class="shelf-chip__caret">▾</text>
           </view>
           <text
