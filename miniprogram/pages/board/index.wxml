@@ -2,7 +2,7 @@
   <!-- Sticky Capsule-Aligned Brand Header -->
   <view
     class="board-nav-sticky"
-    style="padding-top: {{navTopPx}}px; height: {{stickyControlsTopPx}}px;"
+    style="padding-top: {{navTopPx}}px; height: {{navBarBottomPx}}px;"
   >
     <view
       class="masthead-bar board-masthead-bar"
@@ -59,7 +59,7 @@
   <!-- Sticky Controls: Language Scope Strip + Multi-Select Filters & Exclusive Sort Lenses -->
   <view
     class="board-sticky-controls"
-    style="top: {{stickyControlsTopPx}}px;"
+    style="top: {{navBarBottomPx}}px;"
   >
     <!-- Language Scope Horizontal Strip with Right-Edge Fade Mask & Quick-Settings Shortcut -->
     <view class="language-strip">
@@ -217,7 +217,7 @@
         class="history-return-btn"
         hover-class="press-chip"
         bind:tap="onReturnToToday"
-      >返回最新</view>
+      >返回今日</view>
     </view>
   </view>
 
@@ -226,11 +226,11 @@
     class="pulse-wrap"
     wx:if="{{status === 'ready' && observatoryPulse}}"
   >
-    <view class="astral-card pulse-card {{pulseExpanded ? 'pulse-card--expanded' : ''}}">
+    <view class="astral-card pulse-card {{pulseExpanded && observatoryPulse.hasExpandableDetails ? 'pulse-card--expanded' : ''}}">
       <!-- Default Collapsed Single-Line Summary Bar (~72rpx) -->
       <view
         class="pulse-summary-bar"
-        hover-class="press-chip"
+        hover-class="{{observatoryPulse.hasExpandableDetails ? 'press-chip' : ''}}"
         bind:tap="onTogglePulseExpanded"
       >
         <view class="pulse-summary-main">
@@ -240,14 +240,14 @@
           <text wx:if="{{observatoryPulse.topGainSlug}}" class="pulse-summary-sep">·</text>
           <text wx:if="{{observatoryPulse.topGainSlug}}" class="pulse-summary-leader">涨星榜首 {{observatoryPulse.topGainSlug}}</text>
         </view>
-        <view class="pulse-toggle">
+        <view class="pulse-toggle" wx:if="{{observatoryPulse.hasExpandableDetails}}">
           <text class="pulse-toggle-text">{{pulseExpanded ? '收起' : '展开'}}</text>
           <view class="ui-icon ui-icon--sm ui-icon--chevron-down pulse-toggle-icon {{pulseExpanded ? 'pulse-toggle-icon--expanded' : ''}}" />
         </view>
       </view>
 
       <!-- Expanded Body: Stars-Gained-Weighted Language Bar & Standout Detail Cards -->
-      <view class="pulse-expanded-body" wx:if="{{pulseExpanded}}">
+      <view class="pulse-expanded-body" wx:if="{{pulseExpanded && observatoryPulse.hasExpandableDetails}}">
         <view
           class="pulse-lang-section"
           wx:if="{{observatoryPulse.languageShares.length > 0}}"
@@ -298,7 +298,7 @@
             class="pulse-beacon pulse-beacon--{{item.kind}}"
             hover-class="press-chip"
             data-slug="{{item.slug}}"
-            bind:tap="onTapPulseBeacon"
+            bind:tap="onTapRankEntry"
           >
             <view class="pulse-beacon__head">
               <view class="ui-icon ui-icon--sm ui-icon--{{item.iconName}} pulse-beacon__icon" />
@@ -353,7 +353,6 @@
     <block wx:if="{{usePodium && podiumHero}}">
       <!-- NO.01 Primary Lock Spotlight Card -->
       <view
-        id="{{podiumHero.anchorId}}"
         class="podium-hero reveal-item {{podiumHero.isRead ? 'entry-muted' : ''}}"
         style="--i: 0;"
         hover-class="press-hero"
@@ -428,7 +427,6 @@
         <view
           wx:for="{{podiumPair}}"
           wx:key="slug"
-          id="{{item.anchorId}}"
           class="astral-card wingman-card reveal-item {{item.isRead ? 'entry-muted' : ''}}"
           style="--i: {{index + 1}};"
           hover-class="press"
@@ -507,7 +505,6 @@
       <view
         wx:for="{{streamEntries}}"
         wx:key="slug"
-        id="{{item.anchorId}}"
         class="astral-card rank-card reveal-item {{item.isRead ? 'entry-muted' : ''}}"
         style="--i: {{index < 8 ? index + (usePodium ? 3 : 0) : 10}};"
         hover-class="press"

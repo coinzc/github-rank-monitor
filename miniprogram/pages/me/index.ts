@@ -9,7 +9,6 @@ import {
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import {
-  consumePinnedLanguagesFocus,
   ensurePreferencesHydrated,
   getCachedPinnedLanguageScopes,
   isPreferencesHydrated,
@@ -28,6 +27,7 @@ import {
   DEFAULT_NAV_METRICS_DATA,
   syncPageNavMetrics,
 } from "../../utils/nav-metrics";
+import { consumeMePinnedLanguageScopesFocus } from "../../utils/tab-focus";
 
 const READ_MARKER_PAGE_STEP = 20;
 
@@ -47,6 +47,7 @@ interface MePageData {
   navTopPx: number;
   navHeightPx: number;
   capsuleRightPx: number;
+  navBarBottomPx: number;
   preferencesReady: boolean;
   isLoadingPreferences: boolean;
   preferencesLoadError: string;
@@ -177,10 +178,13 @@ Page<MePageData, MePageCustom>({
     if (!isReadMarkersHydrated()) {
       void this.hydrateReadMarkers(false);
     }
-    if (consumePinnedLanguagesFocus()) {
-      wx.pageScrollTo({
-        scrollTop: 0,
-        duration: 220,
+    if (consumeMePinnedLanguageScopesFocus()) {
+      wx.nextTick(() => {
+        wx.pageScrollTo({
+          selector: "#pinned-languages-section",
+          offsetTop: -(this.data.navBarBottomPx + 8),
+          duration: 220,
+        });
       });
     }
   },

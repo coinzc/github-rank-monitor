@@ -19,19 +19,6 @@ let inFlightSave: Promise<unknown> = Promise.resolve();
 let activeSaveCount = 0;
 let hydrationSequence = 0;
 let saveSequence = 0;
-let pendingPinnedLanguagesFocus = false;
-
-export function requestPinnedLanguagesFocus(): void {
-  pendingPinnedLanguagesFocus = true;
-}
-
-export function consumePinnedLanguagesFocus(): boolean {
-  if (!pendingPinnedLanguagesFocus) {
-    return false;
-  }
-  pendingPinnedLanguagesFocus = false;
-  return true;
-}
 
 function resolveEffectivePinnedScopes(): LanguageScope[] {
   if (pendingPinnedScopes !== null) {

@@ -1,6 +1,7 @@
 export {
   getBaselineDateRange,
   getPeriodBucketKey,
+  isValidDateKey,
   shiftUtc8DateKey,
   toUtc8DateKey,
   type DateKey,
@@ -101,19 +102,22 @@ export {
   getBoardSortModeDefinition,
   isBoardSortMode,
   isNonNegativeFiniteNumber,
-  parseBoardRouteParams,
   projectBoardRankEntries,
   resolveBoardFiltersForTarget,
-  serializeBoardShareQuery,
   sortProjectedRankEntries,
   type BoardFilterResolution,
-  type BoardShareState,
   type BoardSortMode,
   type BoardSortModeDefinition,
   type BoardViewOptions,
-  type ParsedBoardRouteParams,
   type ProjectedRankEntry,
 } from "./board-projection";
+
+export {
+  parseBoardRouteParams,
+  serializeBoardShareQuery,
+  type BoardShareState,
+  type ParsedBoardRouteParams,
+} from "./board-route";
 
 export {
   computeObservatoryPulse,

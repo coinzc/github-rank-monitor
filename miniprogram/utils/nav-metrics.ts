@@ -3,11 +3,12 @@ export interface NavMetrics {
   readonly navTopPx: number;
   readonly navHeightPx: number;
   readonly capsuleRightPx: number;
+  readonly navBarBottomPx: number;
 }
 
 export type NavMetricsData = Pick<
   NavMetrics,
-  "navTopPx" | "navHeightPx" | "capsuleRightPx"
+  "navTopPx" | "navHeightPx" | "capsuleRightPx" | "navBarBottomPx"
 >;
 
 interface NavWindowInfoLike {
@@ -22,21 +23,29 @@ interface MenuButtonRectLike {
 }
 
 interface NavMetricsPageLike {
-  readonly data: NavMetricsData;
+  readonly data: Pick<
+    NavMetricsData,
+    "navTopPx" | "navHeightPx" | "capsuleRightPx"
+  > &
+    Partial<Pick<NavMetricsData, "navBarBottomPx">>;
   setData(patch: Partial<NavMetricsData>): void;
 }
+
+const NAV_BAR_BOTTOM_PAD_PX = 8;
 
 const DEFAULT_NAV_METRICS: NavMetrics = {
   statusBarHeightPx: 24,
   navTopPx: 30,
   navHeightPx: 32,
   capsuleRightPx: 104,
+  navBarBottomPx: 30 + 32 + NAV_BAR_BOTTOM_PAD_PX,
 };
 
 export const DEFAULT_NAV_METRICS_DATA: NavMetricsData = {
   navTopPx: DEFAULT_NAV_METRICS.navTopPx,
   navHeightPx: DEFAULT_NAV_METRICS.navHeightPx,
   capsuleRightPx: DEFAULT_NAV_METRICS.capsuleRightPx,
+  navBarBottomPx: DEFAULT_NAV_METRICS.navBarBottomPx,
 };
 
 const DEFAULT_WINDOW_WIDTH_PX = 375;
@@ -73,11 +82,15 @@ function resolveNavMetrics(
     capsuleRightPx = Math.max(Math.ceil(windowWidth - rect.left + 12), 96);
   }
 
+  const roundedNavTopPx = Math.ceil(navTopPx);
+  const roundedNavHeightPx = Math.ceil(navHeightPx);
+
   return {
     statusBarHeightPx,
-    navTopPx,
-    navHeightPx,
+    navTopPx: roundedNavTopPx,
+    navHeightPx: roundedNavHeightPx,
     capsuleRightPx,
+    navBarBottomPx: roundedNavTopPx + roundedNavHeightPx + NAV_BAR_BOTTOM_PAD_PX,
   };
 }
 
@@ -104,6 +117,7 @@ export function getNavMetricsData(): NavMetricsData {
     navTopPx: metrics.navTopPx,
     navHeightPx: metrics.navHeightPx,
     capsuleRightPx: metrics.capsuleRightPx,
+    navBarBottomPx: metrics.navBarBottomPx,
   };
 }
 
@@ -112,7 +126,8 @@ export function syncPageNavMetrics(page: NavMetricsPageLike): void {
   if (
     page.data.navTopPx === next.navTopPx &&
     page.data.navHeightPx === next.navHeightPx &&
-    page.data.capsuleRightPx === next.capsuleRightPx
+    page.data.capsuleRightPx === next.capsuleRightPx &&
+    page.data.navBarBottomPx === next.navBarBottomPx
   ) {
     return;
   }

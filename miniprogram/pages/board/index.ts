@@ -35,7 +35,6 @@ import {
   ensurePreferencesHydrated,
   getCachedPinnedLanguageScopes,
   isPreferencesHydrated,
-  requestPinnedLanguagesFocus,
 } from "../../services/preferences-service";
 import {
   ensureReadMarkersHydrated,
@@ -63,13 +62,16 @@ import {
   buildSignalSpectrum,
   type SignalSpectrumBar,
 } from "../../utils/signal-spectrum";
+import {
+  clearMePinnedLanguageScopesFocus,
+  requestMePinnedLanguageScopesFocus,
+} from "../../utils/tab-focus";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
 type PodiumTier = "gold" | "silver" | "bronze" | "";
 
 const RADAR_SWEEP_RESET_MS = 1350;
-const NAV_STICKY_BOTTOM_PAD_PX = 8;
 
 type DisplayLanguageOption = LanguageScopeDefinition & {
   readonly dotColor: string;
@@ -96,12 +98,12 @@ interface DisplayObservatoryPulse {
   readonly totalStarsGainedLabel: string;
   readonly isStarsWeighted: boolean;
   readonly topGainSlug: RepositorySlug | "";
+  readonly hasExpandableDetails: boolean;
   readonly languageShares: readonly DisplayObservatoryLanguageShare[];
   readonly beacons: readonly DisplayObservatoryBeacon[];
 }
 
 interface DisplayRankEntry extends RankEntry {
-  readonly anchorId: string;
   readonly isRead: boolean;
   readonly rankLabel: string;
   readonly isTopRank: boolean;
@@ -135,7 +137,7 @@ interface BoardPageData {
   navTopPx: number;
   navHeightPx: number;
   capsuleRightPx: number;
-  stickyControlsTopPx: number;
+  navBarBottomPx: number;
   status: PageStatus;
   activePeriod: Period;
   activeLanguageScope: LanguageScope;
@@ -200,6 +202,7 @@ interface BoardPageCustom {
     entries: DisplayRankEntry[];
     filteredEmptyMessage: string;
   };
+  buildBoardSharePayload(): { readonly title: string; readonly query: string };
   applyDateSelection(selectedDate: DateKey | ""): void;
   applyFilter(): void;
   onSelectPeriod(
@@ -213,9 +216,6 @@ interface BoardPageCustom {
   onTogglePulseExpanded(): void;
   onTapPulseLanguage(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
-  ): void;
-  onTapPulseBeacon(
-    event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
   onSelectSortMode(
     event: WechatMiniprogram.TouchEvent<{ mode?: BoardSortMode }>,
@@ -235,13 +235,6 @@ interface BoardPageCustom {
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): Promise<void>;
   onRetry(): void;
-}
-
-function computeStickyControlsTopPx(
-  navTopPx: number,
-  navHeightPx: number,
-): number {
-  return navTopPx + navHeightPx + NAV_STICKY_BOTTOM_PAD_PX;
 }
 
 function toDisplayLanguageOptions(
@@ -332,14 +325,6 @@ function resolveSpectrumBarCount(rank: number, usePodium: boolean): number {
   return 10;
 }
 
-function toEntryAnchorId(slug: RepositorySlug): string {
-  const encoded = slug.replace(
-    /[^a-zA-Z0-9]/g,
-    (char) => `_x${char.charCodeAt(0).toString(16)}_`,
-  );
-  return `entry-${encoded}`;
-}
-
 function buildDisplayObservatoryPulse(
   entries: readonly RankEntry[],
   languageScope: LanguageScope,
@@ -398,6 +383,7 @@ function buildDisplayObservatoryPulse(
     totalStarsGainedLabel: formatGainCount(pulse.totalStarsGained),
     isStarsWeighted: pulse.totalStarsGained > 0,
     topGainSlug: pulse.topGain?.slug ?? "",
+    hasExpandableDetails: languageShares.length > 0 || beacons.length > 0,
     languageShares,
     beacons,
   };
@@ -441,7 +427,6 @@ function toDisplayEntries(
 
     return {
       ...entry,
-      anchorId: toEntryAnchorId(entry.slug),
       isRead,
       rankLabel: String(displayRank).padStart(2, "0"),
       isTopRank: displayRank <= 3,
@@ -478,10 +463,6 @@ Page<BoardPageData, BoardPageCustom>({
 
   data: {
     ...DEFAULT_NAV_METRICS_DATA,
-    stickyControlsTopPx: computeStickyControlsTopPx(
-      DEFAULT_NAV_METRICS_DATA.navTopPx,
-      DEFAULT_NAV_METRICS_DATA.navHeightPx,
-    ),
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
     activeLanguageScope: DAILY_ALL_BOARD.languageScope,
@@ -528,10 +509,6 @@ Page<BoardPageData, BoardPageCustom>({
 
     this.setData({
       ...navMetrics,
-      stickyControlsTopPx: computeStickyControlsTopPx(
-        navMetrics.navTopPx,
-        navMetrics.navHeightPx,
-      ),
       activePeriod: route.period,
       activeLanguageScope: route.languageScope,
       activeSortMode: route.sortMode,
@@ -557,13 +534,6 @@ Page<BoardPageData, BoardPageCustom>({
 
   onShow() {
     syncPageNavMetrics(this);
-    const nextStickyTop = computeStickyControlsTopPx(
-      this.data.navTopPx,
-      this.data.navHeightPx,
-    );
-    if (this.data.stickyControlsTopPx !== nextStickyTop) {
-      this.setData({ stickyControlsTopPx: nextStickyTop });
-    }
     this.syncLanguageOptions();
     if (this.allEntries.length > 0 && this.data.status === "ready") {
       this.applyFilter();
@@ -665,9 +635,12 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onOpenLanguageSettings() {
-    requestPinnedLanguagesFocus();
+    requestMePinnedLanguageScopesFocus();
     wx.switchTab({
       url: "/pages/me/index",
+      fail: () => {
+        clearMePinnedLanguageScopesFocus();
+      },
     });
   },
 
@@ -680,6 +653,9 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   onTogglePulseExpanded() {
+    if (!this.data.observatoryPulse?.hasExpandableDetails) {
+      return;
+    }
     this.setData({ pulseExpanded: !this.data.pulseExpanded });
   },
 
@@ -689,16 +665,6 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
     this.switchLanguageScope(scope, true);
-  },
-
-  onTapPulseBeacon(event) {
-    const slug = event.currentTarget.dataset.slug;
-    if (!slug) {
-      return;
-    }
-    wx.navigateTo({
-      url: `/pages/repository-detail/index?slug=${encodeURIComponent(slug)}&period=${this.data.activePeriod}`,
-    });
   },
 
   onSelectSortMode(event) {
@@ -817,30 +783,7 @@ Page<BoardPageData, BoardPageCustom>({
     }
   },
 
-  onShareAppMessage() {
-    const query = serializeBoardShareQuery({
-      period: this.data.activePeriod,
-      languageScope: this.data.activeLanguageScope,
-      sortMode: this.data.activeSortMode,
-      selectedDate: this.data.selectedDate,
-    });
-    const titleParts = [
-      "星标雷达",
-      this.data.selectedDate
-        ? `${this.data.selectedDate} ${this.data.activePeriodLabel}`
-        : this.data.activePeriodLabel,
-      this.data.activeLanguageLabel,
-    ];
-    if (this.data.activeSortMode !== "official") {
-      titleParts.push(this.data.activeSortLabel);
-    }
-    return {
-      title: titleParts.join(" · "),
-      path: `/pages/board/index?${query}`,
-    };
-  },
-
-  onShareTimeline() {
+  buildBoardSharePayload() {
     const query = serializeBoardShareQuery({
       period: this.data.activePeriod,
       languageScope: this.data.activeLanguageScope,
@@ -861,6 +804,18 @@ Page<BoardPageData, BoardPageCustom>({
       title: titleParts.join(" · "),
       query,
     };
+  },
+
+  onShareAppMessage() {
+    const { title, query } = this.buildBoardSharePayload();
+    return {
+      title,
+      path: `/pages/board/index?${query}`,
+    };
+  },
+
+  onShareTimeline() {
+    return this.buildBoardSharePayload();
   },
 
   onRetry() {
@@ -991,7 +946,10 @@ Page<BoardPageData, BoardPageCustom>({
 
   async loadBoard(isRefresh = false) {
     const requestId = ++this.requestSequence;
-    const previousCapturedAt = this.loadedCapturedAt;
+    const wasReadyBeforeRefresh = isRefresh && this.data.status === "ready";
+    const previousCapturedAt = wasReadyBeforeRefresh
+      ? this.loadedCapturedAt
+      : "";
     const today = toUtc8DateKey(new Date());
     const board = {
       period: this.data.activePeriod,
@@ -1002,6 +960,7 @@ Page<BoardPageData, BoardPageCustom>({
 
     if (!isRefresh) {
       this.allEntries = [];
+      this.loadedCapturedAt = "";
       this.setData({
         status: "loading",
         todayDateKey: today,
@@ -1054,8 +1013,8 @@ Page<BoardPageData, BoardPageCustom>({
         return;
       }
 
-      const isUnchangedLiveBatch =
-        isRefresh &&
+      const isUnchangedLiveSnapshot =
+        wasReadyBeforeRefresh &&
         !historicalDate &&
         Boolean(previousCapturedAt) &&
         boardCapture.capturedAt === previousCapturedAt;
@@ -1084,7 +1043,7 @@ Page<BoardPageData, BoardPageCustom>({
           if (shouldSweep) {
             this.triggerRadarSweep();
           }
-          if (isUnchangedLiveBatch) {
+          if (isUnchangedLiveSnapshot) {
             wx.showToast({
               title: "当前已是最新批次（每日 08:00 / 20:00 更新）",
               icon: "none",
@@ -1108,6 +1067,7 @@ Page<BoardPageData, BoardPageCustom>({
       }
 
       this.allEntries = [];
+      this.loadedCapturedAt = "";
       this.setData({
         status: "error",
         todayDateKey: today,

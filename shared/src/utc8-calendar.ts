@@ -2,8 +2,25 @@ import type { Period } from "./index";
 
 export type DateKey = `${string}-${string}-${string}`;
 
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function isValidDateKey(value: string): value is DateKey {
+  if (!DATE_KEY_PATTERN.test(value)) {
+    return false;
+  }
+  const [yearStr, monthStr, dayStr] = value.split("-");
+  const year = Number.parseInt(yearStr!, 10);
+  const month = Number.parseInt(monthStr!, 10);
+  const day = Number.parseInt(dayStr!, 10);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() + 1 === month &&
+    date.getUTCDate() === day
+  );
+}
 
 function pad2(value: number): string {
   return String(value).padStart(2, "0");

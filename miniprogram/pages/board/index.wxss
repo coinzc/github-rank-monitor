@@ -41,8 +41,19 @@
 /* Scrollable masthead body (period rocker + search + sync timestamp) */
 .board-masthead-body {
   padding-top: 8rpx;
-  padding-bottom: 14rpx;
+  padding-bottom: 10rpx;
   border-bottom: none;
+  background-image:
+    radial-gradient(
+      ellipse at 86% 42%,
+      var(--surface-masthead-glow),
+      transparent 56%
+    ),
+    linear-gradient(
+      180deg,
+      var(--surface-masthead-top) 0%,
+      var(--surface-masthead-bottom) 100%
+    );
 }
 
 /* Polar radar sweep beam inside masthead */
@@ -78,7 +89,7 @@
 .period-seg {
   display: inline-flex;
   align-items: center;
-  height: 72rpx;
+  height: var(--touch-min);
   padding: 5rpx;
   flex-shrink: 0;
 }
@@ -108,7 +119,7 @@
 .scope-search {
   flex: 1;
   min-width: 0;
-  height: 72rpx;
+  height: var(--touch-min);
   padding: 0 20rpx;
   display: flex;
   align-items: center;
@@ -132,7 +143,7 @@
 /* Compact header context & tappable scan timestamp */
 .masthead-meta-row {
   position: relative;
-  margin-top: 10rpx;
+  margin-top: 4rpx;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -151,9 +162,9 @@
 }
 
 .masthead-sync-trigger {
-  min-height: 52rpx;
-  padding: 6rpx 14rpx;
-  margin-right: -14rpx;
+  min-height: var(--touch-min);
+  padding: 0 16rpx;
+  margin: -10rpx -16rpx -10rpx 0;
   border-radius: 999rpx;
   display: inline-flex;
   align-items: center;
@@ -181,7 +192,7 @@
   background-color: var(--astral-deck);
   border-top: 1rpx solid var(--rim-subtle);
   border-bottom: 1rpx solid var(--rim-subtle);
-  box-shadow: 0 8rpx 20rpx -14rpx rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-card);
 }
 
 /* Sticky Row 1: Language Scope Horizontal Strip with Fade Mask & Quick Settings */
@@ -276,7 +287,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-2);
+  flex-wrap: wrap;
+  gap: 10rpx var(--sp-2);
 }
 
 .filter-toggles {
@@ -284,7 +296,7 @@
   align-items: center;
   gap: 12rpx;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .filter-toggle {
@@ -335,7 +347,7 @@
 .filter-check--cobalt {
   border-color: var(--signal-cobalt);
   background-color: var(--signal-cobalt);
-  color: #ffffff;
+  color: var(--surface-undo-ink);
 }
 
 .filter-check__icon {
@@ -345,7 +357,7 @@
 
 .filter-reset-btn {
   min-height: 58rpx;
-  padding: 0 12rpx;
+  padding: 0 18rpx;
   font-size: var(--fs-micro);
   font-weight: 600;
   color: var(--ink-muted);
@@ -444,13 +456,13 @@
 }
 
 .lens-help-icon {
-  width: 28rpx;
-  height: 28rpx;
+  width: 32rpx;
+  height: 32rpx;
   border-radius: 50%;
   border: 1.5rpx solid currentColor;
   font-size: var(--fs-micro);
   font-weight: 700;
-  line-height: 26rpx;
+  line-height: 29rpx;
   text-align: center;
   display: inline-block;
 }
@@ -481,8 +493,8 @@
 }
 
 .sort-explainer__close {
-  min-height: 56rpx;
-  padding: 0 18rpx;
+  min-height: var(--touch-min);
+  padding: 0 22rpx;
   border-radius: 999rpx;
   background-color: var(--surface-control);
   border: 1rpx solid var(--rim-subtle);
@@ -588,8 +600,8 @@
 }
 
 .history-return-btn {
-  min-height: 56rpx;
-  padding: 0 20rpx;
+  min-height: var(--touch-min);
+  padding: 0 22rpx;
   border-radius: 999rpx;
   background-color: var(--astral-deck);
   border: 1rpx solid var(--rim-gold);
@@ -746,11 +758,11 @@
 }
 
 .pulse-lang-chip {
-  min-height: 64rpx;
+  min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  padding: 0 20rpx;
+  padding: 0 22rpx;
   border-radius: 999rpx;
   background-color: var(--surface-chip);
   border: 1rpx solid transparent;
