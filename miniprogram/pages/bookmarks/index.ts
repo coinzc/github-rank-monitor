@@ -93,6 +93,7 @@ interface BookmarksPageCustom {
   shelfMutationSequence: number;
   allBookmarks: EnrichedBookmark[];
   removingDocIds: Set<string>;
+  updatingShelfDocIds: Set<string>;
   shelfMutationTokenByDocId: Map<string, number>;
   loadBookmarks(options: LoadBookmarksOptions): Promise<void>;
   applyFilter(): void;
@@ -196,6 +197,38 @@ function buildShelfTabs(
   ];
 }
 
+function patchBookmarkShelf(
+  bookmarks: readonly EnrichedBookmark[],
+  docId: string,
+  shelf: BookmarkShelf,
+): EnrichedBookmark[] {
+  return bookmarks.map((entry) =>
+    repositoryDocId(entry.slug) === docId ? { ...entry, shelf } : entry,
+  );
+}
+
+function resolveEmptyFilterCopy(
+  hasShelfFilter: boolean,
+  hasKeyword: boolean,
+): Pick<BookmarksPageData, "emptyFilterDescription" | "emptyFilterActionLabel"> {
+  if (hasShelfFilter && hasKeyword) {
+    return {
+      emptyFilterDescription: "当前货架下没有匹配的收藏仓库",
+      emptyFilterActionLabel: "清空筛选条件",
+    };
+  }
+  if (hasShelfFilter) {
+    return {
+      emptyFilterDescription: "该战术货架暂时为空",
+      emptyFilterActionLabel: "查看全部收藏",
+    };
+  }
+  return {
+    emptyFilterDescription: "没有匹配的收藏仓库",
+    emptyFilterActionLabel: "清空筛选词",
+  };
+}
+
 function buildPortfolioViewData(
   allBookmarks: readonly EnrichedBookmark[],
   keyword: string,
@@ -230,26 +263,13 @@ function buildPortfolioViewData(
       : "0";
   const hasKeyword = nextKeyword.trim().length > 0;
   const hasShelfFilter = nextShelf !== "all";
-  const emptyFilterDescription =
-    hasShelfFilter && hasKeyword
-      ? "当前货架下没有匹配的收藏仓库"
-      : hasShelfFilter
-        ? "该战术货架暂时为空"
-        : "没有匹配的收藏仓库";
-  const emptyFilterActionLabel =
-    hasShelfFilter && hasKeyword
-      ? "清空筛选条件"
-      : hasShelfFilter
-        ? "查看全部收藏"
-        : "清空筛选词";
 
   return {
     keyword: nextKeyword,
     selectedShelf: nextShelf,
     shelfTabs: buildShelfTabs(summary.totalCount, summary.shelfCounts),
     hasActiveFilter: hasKeyword || hasShelfFilter,
-    emptyFilterDescription,
-    emptyFilterActionLabel,
+    ...resolveEmptyFilterCopy(hasShelfFilter, hasKeyword),
     totalCount: summary.totalCount,
     rankedCount: summary.rankedCount,
     totalWitnessedStarsDelta: summary.totalWitnessedStarsDelta,
@@ -263,29 +283,15 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   shelfMutationSequence: 0,
   allBookmarks: [],
   removingDocIds: new Set<string>(),
+  updatingShelfDocIds: new Set<string>(),
   shelfMutationTokenByDocId: new Map<string, number>(),
 
   data: {
     ...DEFAULT_NAV_METRICS_DATA,
     status: "loading",
-    keyword: "",
-    selectedShelf: "all",
     sortMode: "recent",
-    shelfTabs: buildShelfTabs(0, {
-      watch: 0,
-      try: 0,
-      "in-use": 0,
-      study: 0,
-    }),
     sortOptions: BOOKMARK_SORT_MODE_DEFINITIONS,
-    hasActiveFilter: false,
-    emptyFilterDescription: "没有匹配的收藏仓库",
-    emptyFilterActionLabel: "清空筛选词",
-    totalCount: 0,
-    rankedCount: 0,
-    totalWitnessedStarsDelta: 0,
-    totalWitnessedDeltaLabel: "0",
-    bookmarks: [],
+    ...buildPortfolioViewData([], "", "all", "recent"),
     sheetVisible: false,
     sheetSlug: "",
     sheetCurrentShelf: DEFAULT_BOOKMARK_SHELF,
@@ -303,6 +309,10 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       showLoading: this.allBookmarks.length === 0,
       stopPullDown: false,
     });
+  },
+
+  onHide() {
+    this.onCloseShelfSheet();
   },
 
   onPullDownRefresh() {
@@ -375,8 +385,11 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       return;
     }
     const docId = repositoryDocId(slug);
+    if (this.updatingShelfDocIds.has(docId) || this.removingDocIds.has(docId)) {
+      return;
+    }
     const entry = this.allBookmarks.find(
-      (item) => repositoryDocId(item.slug) === docId,
+      (candidate) => repositoryDocId(candidate.slug) === docId,
     );
     if (!entry) {
       return;
@@ -405,6 +418,10 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     }
 
     const docId = repositoryDocId(slug);
+    if (this.updatingShelfDocIds.has(docId) || this.removingDocIds.has(docId)) {
+      return;
+    }
+
     const targetEntry = this.allBookmarks.find(
       (entry) => repositoryDocId(entry.slug) === docId,
     );
@@ -419,32 +436,33 @@ Page<BookmarksPageData, BookmarksPageCustom>({
 
     const token = ++this.shelfMutationSequence;
     this.shelfMutationTokenByDocId.set(docId, token);
+    this.updatingShelfDocIds.add(docId);
 
-    this.allBookmarks = this.allBookmarks.map((entry) =>
-      repositoryDocId(entry.slug) === docId
-        ? { ...entry, shelf: nextShelf }
-        : entry,
-    );
+    this.allBookmarks = patchBookmarkShelf(this.allBookmarks, docId, nextShelf);
     this.applyFilter();
 
     try {
       await updateBookmarkShelf(slug, nextShelf);
-      const def = getBookmarkShelfDefinition(nextShelf);
-      wx.showToast({
-        title: `已移至 ${def.icon} ${def.label}`,
-        icon: "none",
-      });
+      if (this.shelfMutationTokenByDocId.get(docId) === token) {
+        const def = getBookmarkShelfDefinition(nextShelf);
+        wx.showToast({
+          title: `已移至 ${def.icon} ${def.label}`,
+          icon: "none",
+        });
+      }
     } catch (error) {
       console.error("Failed to update bookmark shelf:", slug, error);
       if (this.shelfMutationTokenByDocId.get(docId) === token) {
-        this.allBookmarks = this.allBookmarks.map((entry) =>
-          repositoryDocId(entry.slug) === docId
-            ? { ...entry, shelf: previousShelf }
-            : entry,
+        this.allBookmarks = patchBookmarkShelf(
+          this.allBookmarks,
+          docId,
+          previousShelf,
         );
         this.applyFilter();
+        wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
       }
-      wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
+    } finally {
+      this.updatingShelfDocIds.delete(docId);
     }
   },
 
@@ -529,7 +547,9 @@ Page<BookmarksPageData, BookmarksPageCustom>({
         return;
       }
 
-      this.allBookmarks = enriched;
+      this.allBookmarks = enriched.filter(
+        (entry) => !this.removingDocIds.has(repositoryDocId(entry.slug)),
+      );
       this.setData({
         status: "ready",
         ...buildPortfolioViewData(

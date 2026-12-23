@@ -34,12 +34,12 @@
           </view>
           <view
             wx:if="{{isBookmarked}}"
-            class="detail-shelf-chip detail-shelf-chip--{{bookmarkShelf}}"
+            class="shelf-chip shelf-chip--detail shelf-chip--{{bookmarkShelf}}"
             hover-class="press-chip"
             bind:tap="onOpenShelfSheet"
           >
             <text>{{bookmarkShelfIcon}} {{bookmarkShelfLabel}}</text>
-            <text class="detail-shelf-chip__caret">▾</text>
+            <text class="shelf-chip__caret">▾</text>
           </view>
         </view>
       </view>
@@ -220,7 +220,7 @@
   <!-- Frosted 2x2 Tap-Only Preset Tactical Shelf Bottom Action Sheet -->
   <shelf-sheet
     visible="{{shelfSheetVisible}}"
-    repo-slug="{{slug}}"
+    repository-slug="{{slug}}"
     current-shelf="{{bookmarkShelf}}"
     bind:close="onCloseShelfSheet"
     bind:select="onSelectBookmarkShelf"

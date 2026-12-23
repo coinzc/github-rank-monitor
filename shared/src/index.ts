@@ -34,7 +34,6 @@ export {
   filterBookmarksByShelfAndKeyword,
   formatGrowthPercentage,
   getBookmarkShelfDefinition,
-  getBookmarkSortModeDefinition,
   isBookmarkShelf,
   isBookmarkSortMode,
   isRepositoryCurrentlyRanked,

@@ -20,6 +20,10 @@ page {
   --signal-cobalt-soft: rgba(59, 139, 255, 0.18);
   --redshift-coral: #ff6b5b;
   --redshift-soft: rgba(255, 107, 91, 0.16);
+  --shelf-study: #cbb2ff;
+  --shelf-study-bright: #dcc8ff;
+  --shelf-study-soft: rgba(159, 122, 234, 0.18);
+  --shelf-study-border: rgba(183, 148, 246, 0.48);
 
   /* Crisp specular borders & polar coordinate lines */
   --rim-subtle: rgba(155, 190, 245, 0.16);
@@ -379,6 +383,50 @@ text {
 .signal-glyph--flat {
   padding: 0;
   color: var(--ink-dim);
+}
+
+/* Shared Tactical Shelf Chips (Bookmarks tab & Repository Detail) */
+.shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background-color: rgba(155, 190, 245, 0.08);
+  border: 1rpx solid var(--rim-subtle);
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink-secondary);
+}
+
+.shelf-chip__caret {
+  font-size: 18rpx;
+  opacity: 0.72;
+}
+
+.shelf-chip--try {
+  background-color: rgba(255, 193, 69, 0.14);
+  border-color: rgba(255, 193, 69, 0.42);
+  color: var(--beacon-gold);
+}
+
+.shelf-chip--in-use {
+  background-color: rgba(59, 139, 255, 0.16);
+  border-color: rgba(59, 139, 255, 0.44);
+  color: var(--signal-cyan);
+}
+
+.shelf-chip--study {
+  background-color: var(--shelf-study-soft);
+  border-color: var(--shelf-study-border);
+  color: var(--shelf-study);
+}
+
+.shelf-chip--watch {
+  background-color: rgba(155, 190, 245, 0.08);
+  border-color: var(--rim-subtle);
+  color: var(--ink-secondary);
 }
 
 /* Shared dark search input & state containers */

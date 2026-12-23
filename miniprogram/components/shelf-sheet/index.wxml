@@ -10,7 +10,7 @@
     <view class="shelf-sheet-header">
       <view class="shelf-sheet-heading">
         <text class="shelf-sheet-title">归类到战术货架</text>
-        <text wx:if="{{repoSlug}}" class="mono shelf-sheet-slug">{{repoSlug}}</text>
+        <text wx:if="{{repositorySlug}}" class="mono shelf-sheet-slug">{{repositorySlug}}</text>
       </view>
       <view
         class="shelf-sheet-close"

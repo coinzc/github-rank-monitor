@@ -93,14 +93,14 @@
     </scroll-view>
   </view>
 
-  <!-- Flush Watchlist 3-Way Sort HUD Bar -->
-  <view class="watchlist-sort-bar" wx:if="{{status === 'ready' && totalCount > 0}}">
-    <text class="watchlist-sort-label">排序维度</text>
-    <view class="astral-well watchlist-sort-seg">
+  <!-- Flush Bookmark 3-Way Sort HUD Bar -->
+  <view class="bookmark-sort-bar" wx:if="{{status === 'ready' && totalCount > 0}}">
+    <text class="bookmark-sort-label">排序维度</text>
+    <view class="astral-well bookmark-sort-seg">
       <view
         wx:for="{{sortOptions}}"
         wx:key="mode"
-        class="watchlist-sort-item {{sortMode === item.mode ? 'watchlist-sort-item--active' : ''}}"
+        class="bookmark-sort-item {{sortMode === item.mode ? 'bookmark-sort-item--active' : ''}}"
         hover-class="press-chip"
         data-mode="{{item.mode}}"
         bind:tap="onSelectSortMode"
@@ -209,7 +209,7 @@
   <!-- Frosted 2x2 Tap-Only Preset Tactical Shelf Bottom Action Sheet -->
   <shelf-sheet
     visible="{{sheetVisible}}"
-    repo-slug="{{sheetSlug}}"
+    repository-slug="{{sheetSlug}}"
     current-shelf="{{sheetCurrentShelf}}"
     bind:close="onCloseShelfSheet"
     bind:select="onSelectBookmarkShelf"

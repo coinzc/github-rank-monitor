@@ -161,18 +161,18 @@
 }
 
 .shelf-filter-pill--study.shelf-filter-pill--active {
-  background-color: rgba(159, 122, 234, 0.2);
-  border-color: rgba(183, 148, 246, 0.54);
-  color: #cbb2ff;
+  background-color: var(--shelf-study-soft);
+  border-color: var(--shelf-study-border);
+  color: var(--shelf-study);
 }
 
 .shelf-filter-pill--study.shelf-filter-pill--active .shelf-filter-pill__count {
   background-color: rgba(159, 122, 234, 0.28);
-  color: #dcc8ff;
+  color: var(--shelf-study-bright);
 }
 
-/* Flush Watchlist 3-Way Sort HUD Bar */
-.watchlist-sort-bar {
+/* Flush Bookmark 3-Way Sort HUD Bar */
+.bookmark-sort-bar {
   padding: 12rpx var(--gutter);
   background-color: var(--astral-deck-deep);
   border-bottom: 1rpx solid var(--rim-subtle);
@@ -182,14 +182,14 @@
   gap: var(--sp-3);
 }
 
-.watchlist-sort-label {
+.bookmark-sort-label {
   font-size: 21rpx;
   font-weight: 600;
   color: var(--ink-muted);
   flex-shrink: 0;
 }
 
-.watchlist-sort-seg {
+.bookmark-sort-seg {
   flex: 1;
   max-width: 480rpx;
   display: grid;
@@ -198,7 +198,7 @@
   gap: 4rpx;
 }
 
-.watchlist-sort-item {
+.bookmark-sort-item {
   height: 48rpx;
   padding: 0 10rpx;
   border-radius: 10rpx;
@@ -214,7 +214,7 @@
     color var(--dur-press) var(--ease-out);
 }
 
-.watchlist-sort-item--active {
+.bookmark-sort-item--active {
   background-color: var(--astral-elevated);
   color: var(--signal-cyan);
   font-weight: 700;
@@ -324,50 +324,6 @@
   flex-wrap: wrap;
   gap: 10rpx;
   margin-bottom: 14rpx;
-}
-
-/* Per-Card Tap-Only Tactical Shelf Chip */
-.shelf-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6rpx;
-  padding: 4rpx 14rpx;
-  border-radius: 999rpx;
-  background-color: rgba(155, 190, 245, 0.08);
-  border: 1rpx solid var(--rim-subtle);
-  font-size: 20rpx;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--ink-secondary);
-}
-
-.shelf-chip__caret {
-  font-size: 18rpx;
-  opacity: 0.72;
-}
-
-.shelf-chip--try {
-  background-color: rgba(255, 193, 69, 0.14);
-  border-color: rgba(255, 193, 69, 0.42);
-  color: var(--beacon-gold);
-}
-
-.shelf-chip--in-use {
-  background-color: rgba(59, 139, 255, 0.16);
-  border-color: rgba(59, 139, 255, 0.44);
-  color: var(--signal-cyan);
-}
-
-.shelf-chip--study {
-  background-color: rgba(159, 122, 234, 0.16);
-  border-color: rgba(183, 148, 246, 0.44);
-  color: #cbb2ff;
-}
-
-.shelf-chip--watch {
-  background-color: rgba(155, 190, 245, 0.08);
-  border-color: var(--rim-subtle);
-  color: var(--ink-secondary);
 }
 
 .bookmark-delta-badge {

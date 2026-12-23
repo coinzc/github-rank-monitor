@@ -10,7 +10,6 @@ import {
   filterBookmarksByShelfAndKeyword,
   formatGrowthPercentage,
   getBookmarkShelfDefinition,
-  getBookmarkSortModeDefinition,
   isBookmarkShelf,
   isBookmarkSortMode,
   isRepositoryCurrentlyRanked,
@@ -727,7 +726,6 @@ describe("sortEnrichedBookmarks", () => {
     expect(isBookmarkSortMode("recent")).toBe(true);
     expect(isBookmarkSortMode("stars")).toBe(true);
     expect(isBookmarkSortMode("random")).toBe(false);
-    expect(getBookmarkSortModeDefinition("delta").label).toBe("按涨幅");
 
     const enriched = mergeBookmarksWithRepositories(
       [

@@ -11,7 +11,7 @@ Component({
       type: Boolean,
       value: false,
     },
-    repoSlug: {
+    repositorySlug: {
       type: String,
       value: "",
     },

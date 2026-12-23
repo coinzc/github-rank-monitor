@@ -279,6 +279,10 @@ Page<DetailPageData, DetailPageCustom>({
     }
   },
 
+  onHide() {
+    this.onCloseShelfSheet();
+  },
+
   onNavigateBack() {
     if (getCurrentPages().length > 1) {
       wx.navigateBack();
@@ -361,7 +365,8 @@ Page<DetailPageData, DetailPageCustom>({
     if (
       !this.data.isBookmarked ||
       !this.loadedRepository ||
-      this.bookmarkSyncInFlight
+      this.bookmarkSyncInFlight ||
+      this.shelfSyncInFlight
     ) {
       return;
     }
@@ -383,6 +388,7 @@ Page<DetailPageData, DetailPageCustom>({
       !this.loadedRepository ||
       !this.data.isBookmarked ||
       this.bookmarkSyncInFlight ||
+      this.shelfSyncInFlight ||
       !isBookmarkShelf(nextShelf)
     ) {
       return;
@@ -400,11 +406,13 @@ Page<DetailPageData, DetailPageCustom>({
 
     try {
       await updateBookmarkShelf(this.loadedRepository.slug, nextShelf);
-      const definition = getBookmarkShelfDefinition(nextShelf);
-      wx.showToast({
-        title: `已移至 ${definition.icon} ${definition.label}`,
-        icon: "none",
-      });
+      if (this.shelfMutationSequence === token) {
+        const definition = getBookmarkShelfDefinition(nextShelf);
+        wx.showToast({
+          title: `已移至 ${definition.icon} ${definition.label}`,
+          icon: "none",
+        });
+      }
     } catch (error) {
       console.error(
         "Failed to update bookmark shelf on detail page:",
@@ -413,8 +421,8 @@ Page<DetailPageData, DetailPageCustom>({
       );
       if (this.data.isBookmarked && this.shelfMutationSequence === token) {
         this.setData(buildShelfViewState(previousShelf));
+        wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
       }
-      wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
     } finally {
       if (this.shelfMutationSequence === token) {
         this.shelfSyncInFlight = false;

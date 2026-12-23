@@ -31,6 +31,7 @@ let hydrationSequence = 0;
 let mutationSequence = 0;
 const pendingOverlays = new Map<string, Bookmark | null>();
 const activeMutationBySlug = new Map<string, number>();
+const inFlightShelfUpdateSlugs = new Set<string>();
 
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   const totalStars = isNonNegativeFiniteNumber(doc.totalStars)
@@ -129,10 +130,6 @@ export function getBookmarkInCache(slug: RepositorySlug): Bookmark | null {
   );
 }
 
-export function isBookmarkedInCache(slug: RepositorySlug): boolean {
-  return getBookmarkInCache(slug) !== null;
-}
-
 export async function getRepositoryBookmark(
   slug: RepositorySlug,
 ): Promise<Bookmark | null> {
@@ -143,22 +140,12 @@ export async function getRepositoryBookmark(
   return getBookmarkInCache(slug);
 }
 
-export async function isRepositoryBookmarked(
-  slug: RepositorySlug,
-): Promise<boolean> {
-  return (await getRepositoryBookmark(slug)) !== null;
-}
-
-export async function addBookmark(
-  repository: Repository,
-  shelf?: BookmarkShelf,
-): Promise<Bookmark> {
+export async function addBookmark(repository: Repository): Promise<Bookmark> {
   const slugKey = repositoryDocId(repository.slug);
   activeMutationBySlug.set(slugKey, ++mutationSequence);
   const bookmark = createBookmarkFromRepository(
     repository,
     new Date().toISOString(),
-    shelf,
   );
   await upsertReaderDocBySlugKey(COLLECTIONS.READER_BOOKMARKS, slugKey, {
     slugKey,
@@ -201,8 +188,13 @@ export async function updateBookmarkShelf(
 ): Promise<Bookmark> {
   const nextShelf = normalizeBookmarkShelf(shelf);
   const slugKey = repositoryDocId(slug);
+  if (inFlightShelfUpdateSlugs.has(slugKey)) {
+    throw new Error(`Shelf update already in flight for ${slug}`);
+  }
+
   const mutationToken = ++mutationSequence;
   activeMutationBySlug.set(slugKey, mutationToken);
+  inFlightShelfUpdateSlugs.add(slugKey);
 
   const hadPendingOverlay = pendingOverlays.has(slugKey);
   const previousOverlay = pendingOverlays.get(slugKey);
@@ -267,6 +259,8 @@ export async function updateBookmarkShelf(
       );
     }
     throw error;
+  } finally {
+    inFlightShelfUpdateSlugs.delete(slugKey);
   }
 }
 
@@ -288,8 +282,11 @@ export async function loadEnrichedBookmarks(
     fetchBoardLatest(DAILY_ALL_BOARD).catch(() => null),
   ]);
 
+  // Re-apply latest local cache/overlays so concurrent shelf changes or removals
+  // made while repository metadata was loading are never clobbered.
+  const latestBookmarks = applyOverlays(cachedBookmarks);
   return mergeBookmarksWithRepositories(
-    bookmarks,
+    latestBookmarks,
     repositoriesByDocId,
     latestBoard?.capturedAt ?? null,
   );

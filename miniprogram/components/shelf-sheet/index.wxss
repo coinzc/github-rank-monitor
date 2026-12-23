@@ -172,13 +172,13 @@
 }
 
 .shelf-tile--study.shelf-tile--active {
-  border-color: rgba(183, 148, 246, 0.54);
-  background-color: rgba(159, 122, 234, 0.18);
+  border-color: var(--shelf-study-border);
+  background-color: var(--shelf-study-soft);
 }
 
 .shelf-tile--study.shelf-tile--active .shelf-tile-label,
 .shelf-tile--study.shelf-tile--active .shelf-tile-active-tag {
-  color: #cbb2ff;
+  color: var(--shelf-study);
 }
 
 .shelf-tile--study.shelf-tile--active .shelf-tile-active-tag {

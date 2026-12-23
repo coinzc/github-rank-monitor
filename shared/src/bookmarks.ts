@@ -87,25 +87,11 @@ export const BOOKMARK_SORT_MODE_DEFINITIONS: readonly BookmarkSortModeDefinition
     { mode: "stars", label: "总星标" },
   ];
 
-const BOOKMARK_SORT_MODE_MAP: Readonly<
-  Record<BookmarkSortMode, BookmarkSortModeDefinition>
-> = Object.fromEntries(
-  BOOKMARK_SORT_MODE_DEFINITIONS.map((definition) => [
-    definition.mode,
-    definition,
-  ]),
-) as Record<BookmarkSortMode, BookmarkSortModeDefinition>;
-
 export function isBookmarkSortMode(value: unknown): value is BookmarkSortMode {
   return (
-    typeof value === "string" && Object.hasOwn(BOOKMARK_SORT_MODE_MAP, value)
+    typeof value === "string" &&
+    (BOOKMARK_SORT_MODES as readonly string[]).includes(value)
   );
-}
-
-export function getBookmarkSortModeDefinition(
-  mode: BookmarkSortMode,
-): BookmarkSortModeDefinition {
-  return BOOKMARK_SORT_MODE_MAP[mode];
 }
 
 export interface Bookmark {
@@ -208,22 +194,17 @@ export function sortEnrichedBookmarks(
     return sortBookmarksNewestFirst(bookmarks);
   }
 
-  return [...bookmarks].sort((a, b) => {
-    if (sortMode === "delta") {
-      const deltaDiff =
-        normalizeNonNegativeMetric(b.starsDeltaSinceBookmark) -
-        normalizeNonNegativeMetric(a.starsDeltaSinceBookmark);
-      if (deltaDiff !== 0) {
-        return deltaDiff;
-      }
-      return compareBookmarksRecentFirst(a, b);
-    }
+  const getMetric =
+    sortMode === "delta"
+      ? (bookmark: EnrichedBookmark) => bookmark.starsDeltaSinceBookmark
+      : (bookmark: EnrichedBookmark) => bookmark.totalStars;
 
-    const starsDiff =
-      normalizeNonNegativeMetric(b.totalStars) -
-      normalizeNonNegativeMetric(a.totalStars);
-    if (starsDiff !== 0) {
-      return starsDiff;
+  return [...bookmarks].sort((a, b) => {
+    const metricDiff =
+      normalizeNonNegativeMetric(getMetric(b)) -
+      normalizeNonNegativeMetric(getMetric(a));
+    if (metricDiff !== 0) {
+      return metricDiff;
     }
     return compareBookmarksRecentFirst(a, b);
   });
