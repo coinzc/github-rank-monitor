@@ -279,6 +279,9 @@
 
 .metrics-deck--quad .metric-value {
   font-size: 30rpx;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .metric-value--gain {
@@ -289,6 +292,9 @@
   font-size: var(--fs-micro);
   color: var(--ink-muted);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .metric-label--gain {
@@ -541,8 +547,8 @@
 }
 
 .chart-tab {
-  min-height: 60rpx;
-  padding: 0 18rpx;
+  min-height: var(--touch-min);
+  padding: 0 20rpx;
   border-radius: 10rpx;
   font-size: var(--fs-micro);
   font-weight: 500;

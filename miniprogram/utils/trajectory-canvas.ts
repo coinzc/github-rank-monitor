@@ -60,8 +60,8 @@ const CHART_PALETTES: Readonly<Record<AppTheme, ChartPalette>> = {
     gridColor: "rgba(15, 23, 42, 0.1)",
     labelColor: "#4D5E78",
     haloColor: "#FFFFFF",
-    starMarkerColor: "#B46900",
-    starGlowColor: "rgba(180, 105, 0, 0.2)",
+    starMarkerColor: "#824A00",
+    starGlowColor: "rgba(130, 74, 0, 0.18)",
     cobaltStartColor: "#1D5BD6",
     cobaltEndColor: "#1856C9",
     rankGlowColor: "rgba(29, 91, 214, 0.2)",
@@ -162,6 +162,14 @@ interface Canvas2DContext {
   ): void;
   fillText(text: string, x: number, y: number): void;
   scale(x: number, y: number): void;
+  setTransform?(
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+  ): void;
   setLineDash(segments: number[]): void;
   createLinearGradient(
     x0: number,
@@ -204,7 +212,12 @@ export function resolveTrajectoryTouchPointIndex(
   touchX: number,
   width: number,
 ): number {
-  if (series.points.length === 0 || !Number.isFinite(width) || width <= 0) {
+  if (
+    series.points.length === 0 ||
+    !Number.isFinite(touchX) ||
+    !Number.isFinite(width) ||
+    width <= 0
+  ) {
     return -1;
   }
   const plotWidth = Math.max(
@@ -264,11 +277,24 @@ export function drawTrajectoryChart(
   metric: TrajectoryChartMetric,
   options: DrawTrajectoryChartOptions = {},
 ): void {
-  canvas.width = Math.round(width * dpr);
-  canvas.height = Math.round(height * dpr);
-
+  const targetPixelWidth = Math.round(width * dpr);
+  const targetPixelHeight = Math.round(height * dpr);
   const ctx = canvas.getContext("2d");
-  ctx.scale(dpr, dpr);
+
+  if (
+    canvas.width !== targetPixelWidth ||
+    canvas.height !== targetPixelHeight
+  ) {
+    canvas.width = targetPixelWidth;
+    canvas.height = targetPixelHeight;
+    ctx.scale(dpr, dpr);
+  } else if (typeof ctx.setTransform === "function") {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  } else {
+    canvas.width = targetPixelWidth;
+    canvas.height = targetPixelHeight;
+    ctx.scale(dpr, dpr);
+  }
   ctx.clearRect(0, 0, width, height);
 
   if (series.points.length === 0) {

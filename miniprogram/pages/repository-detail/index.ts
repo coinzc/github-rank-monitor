@@ -1,5 +1,4 @@
 import {
-  DAILY_ALL_BOARD,
   DEFAULT_BOOKMARK_SHELF,
   PERIODS,
   formatActivePlacementLabel,
@@ -9,6 +8,7 @@ import {
   isBookmarkShelf,
   isLanguageScope,
   isNonNegativeFiniteNumber,
+  isPeriod,
   normalizeBookmarkShelf,
   projectTrajectorySeries,
   resolveTrackedLanguageScope,
@@ -26,7 +26,7 @@ import {
   type RepositorySlug,
   type TrajectoryChartSeries,
 } from "@github-rank-monitor/shared";
-import { fetchBoardLatest } from "../../services/board-service";
+import { fetchLatestCycleCapturedAt } from "../../services/board-service";
 import {
   addBookmark,
   getBookmarkInCache,
@@ -92,6 +92,11 @@ interface CachedCanvasState {
   readonly left: number;
 }
 
+interface PendingScrubTouch {
+  readonly x?: number;
+  readonly clientX?: number;
+}
+
 interface DetailPageData {
   navTopPx: number;
   navHeightPx: number;
@@ -152,10 +157,14 @@ interface DetailPageCustom {
   trajectorySeries: TrajectoryChartSeries | null;
   activeTrajectoryIndex: number;
   cachedCanvas: CachedCanvasState | null;
+  canvasQueryInFlight: boolean;
+  pendingScrubTouch: PendingScrubTouch | null;
+  isPageActive: boolean;
   copyBannerTimer: ReturnType<typeof setTimeout> | null;
   unsubscribeTheme: (() => void) | null;
   loadRepository(): Promise<void>;
   renderTrajectoryCanvas(): void;
+  applyScrubTouch(touch: PendingScrubTouch, canvas: CachedCanvasState): void;
   scrubTrajectoryFromEvent(event: WechatMiniprogram.TouchEvent): void;
   showCopyBanner(): void;
   clearCopyBanner(): void;
@@ -198,10 +207,7 @@ function safeDecodeParam(raw: string | undefined): string {
 }
 
 function parsePeriod(raw: string | undefined): Period {
-  if (raw && (PERIODS as readonly string[]).includes(raw)) {
-    return raw as Period;
-  }
-  return "daily";
+  return isPeriod(raw) ? raw : "daily";
 }
 
 function isValidSlug(value: string): value is RepositorySlug {
@@ -297,6 +303,9 @@ Page<DetailPageData, DetailPageCustom>({
   trajectorySeries: null,
   activeTrajectoryIndex: -1,
   cachedCanvas: null,
+  canvasQueryInFlight: false,
+  pendingScrubTouch: null,
+  isPageActive: false,
   copyBannerTimer: null,
   unsubscribeTheme: null,
 
@@ -349,9 +358,14 @@ Page<DetailPageData, DetailPageCustom>({
     const decodedSlug = safeDecodeParam(options.slug);
     this.activePeriod = parsePeriod(options.period);
     this.cachedCanvas = null;
+    this.canvasQueryInFlight = false;
+    this.pendingScrubTouch = null;
+    this.isPageActive = true;
     this.copyBannerTimer = null;
     this.unsubscribeTheme = subscribeThemeChange(() => {
-      this.renderTrajectoryCanvas();
+      if (this.isPageActive) {
+        this.renderTrajectoryCanvas();
+      }
     });
 
     this.setData({
@@ -370,6 +384,7 @@ Page<DetailPageData, DetailPageCustom>({
   },
 
   onShow() {
+    this.isPageActive = true;
     syncPageNavMetrics(this);
     syncThemeFromSystem();
     if (
@@ -379,17 +394,43 @@ Page<DetailPageData, DetailPageCustom>({
     ) {
       this.setData(buildBookmarkState(getBookmarkInCache(this.targetSlug)));
     }
+    if (
+      this.data.status === "ready" &&
+      this.trajectorySeries &&
+      this.trajectorySeries.points.length >= 2
+    ) {
+      this.renderTrajectoryCanvas();
+    }
+  },
+
+  onResize() {
+    this.cachedCanvas = null;
+    if (
+      this.isPageActive &&
+      this.data.status === "ready" &&
+      this.trajectorySeries &&
+      this.trajectorySeries.points.length >= 2
+    ) {
+      this.renderTrajectoryCanvas();
+    }
   },
 
   onHide() {
+    this.isPageActive = false;
+    this.pendingScrubTouch = null;
+    this.cachedCanvas = null;
     this.onCloseShelfSheet();
     this.clearCopyBanner();
   },
 
   onUnload() {
+    this.isPageActive = false;
     this.loadRequestSequence += 1;
     this.clearCopyBanner();
+    this.trajectorySeries = null;
     this.cachedCanvas = null;
+    this.canvasQueryInFlight = false;
+    this.pendingScrubTouch = null;
     if (this.unsubscribeTheme) {
       this.unsubscribeTheme();
       this.unsubscribeTheme = null;
@@ -433,7 +474,17 @@ Page<DetailPageData, DetailPageCustom>({
             // Native toast may already be dismissed on some clients.
           },
         });
-        this.showCopyBanner();
+        if (this.isPageActive) {
+          this.showCopyBanner();
+        }
+      },
+      fail: () => {
+        if (this.isPageActive) {
+          wx.showToast({
+            title: "复制失败，请重试",
+            icon: "none",
+          });
+        }
       },
     });
   },
@@ -468,11 +519,7 @@ Page<DetailPageData, DetailPageCustom>({
 
   onTapActivePlacement(event) {
     const { period, scope } = event.currentTarget.dataset;
-    if (
-      !period ||
-      !(PERIODS as readonly string[]).includes(period) ||
-      !isLanguageScope(scope)
-    ) {
+    if (!isPeriod(period) || !isLanguageScope(scope)) {
       return;
     }
     this.navigateToBoardTab(period, scope);
@@ -484,8 +531,12 @@ Page<DetailPageData, DetailPageCustom>({
     if (!tag) {
       return;
     }
+    const url = `/pages/search/index?q=${encodeURIComponent(tag)}`;
     wx.navigateTo({
-      url: `/pages/search/index?q=${encodeURIComponent(tag)}`,
+      url,
+      fail: () => {
+        wx.redirectTo({ url });
+      },
     });
   },
 
@@ -506,22 +557,9 @@ Page<DetailPageData, DetailPageCustom>({
     });
   },
 
-  scrubTrajectoryFromEvent(event) {
+  applyScrubTouch(touch, canvas) {
     const series = this.trajectorySeries;
     if (!series || series.points.length < 2) {
-      return;
-    }
-
-    const touch = (event.touches?.[0] ?? event.changedTouches?.[0]) as
-      | { x?: number; clientX?: number }
-      | undefined;
-    if (!touch) {
-      return;
-    }
-
-    const canvas = this.cachedCanvas;
-    if (!canvas) {
-      this.renderTrajectoryCanvas();
       return;
     }
 
@@ -549,6 +587,29 @@ Page<DetailPageData, DetailPageCustom>({
       trajectoryReadout: buildTrajectoryReadout(series.points[nextIndex]),
     });
     this.renderTrajectoryCanvas();
+  },
+
+  scrubTrajectoryFromEvent(event) {
+    const series = this.trajectorySeries;
+    if (!series || series.points.length < 2) {
+      return;
+    }
+
+    const touch = (event.touches?.[0] ?? event.changedTouches?.[0]) as
+      | PendingScrubTouch
+      | undefined;
+    if (!touch) {
+      return;
+    }
+
+    const canvas = this.cachedCanvas;
+    if (!canvas) {
+      this.pendingScrubTouch = { x: touch.x, clientX: touch.clientX };
+      this.renderTrajectoryCanvas();
+      return;
+    }
+
+    this.applyScrubTouch(touch, canvas);
   },
 
   onTrajectoryTouchStart(event) {
@@ -719,7 +780,7 @@ Page<DetailPageData, DetailPageCustom>({
 
   renderTrajectoryCanvas() {
     const series = this.trajectorySeries;
-    if (!series || series.points.length < 2) {
+    if (!this.isPageActive || !series || series.points.length < 2) {
       return;
     }
 
@@ -744,11 +805,20 @@ Page<DetailPageData, DetailPageCustom>({
       return;
     }
 
+    if (this.canvasQueryInFlight) {
+      return;
+    }
+
+    this.canvasQueryInFlight = true;
     const query = wx.createSelectorQuery().in(this);
     query
       .select("#trajectory-canvas")
       .fields({ node: true, size: true, rect: true })
       .exec((res) => {
+        this.canvasQueryInFlight = false;
+        if (!this.isPageActive || this.trajectorySeries !== series) {
+          return;
+        }
         const result = res?.[0] as
           | {
               node?: Canvas2DNode;
@@ -767,7 +837,13 @@ Page<DetailPageData, DetailPageCustom>({
           left: typeof result.left === "number" ? result.left : 0,
         };
         this.cachedCanvas = cached;
-        if (this.trajectorySeries === series) {
+        const pendingTouch = this.pendingScrubTouch;
+        this.pendingScrubTouch = null;
+        const indexBeforeTouch = this.activeTrajectoryIndex;
+        if (pendingTouch) {
+          this.applyScrubTouch(pendingTouch, cached);
+        }
+        if (this.activeTrajectoryIndex === indexBeforeTouch) {
           drawWithCached(cached);
         }
       });
@@ -788,12 +864,12 @@ Page<DetailPageData, DetailPageCustom>({
       const bookmarkPromise = getRepositoryBookmark(this.targetSlug).catch(
         () => getBookmarkInCache(this.targetSlug as RepositorySlug),
       );
-      const latestBoardPromise = fetchBoardLatest(DAILY_ALL_BOARD).catch(
+      const latestCycleCapturedAtPromise = fetchLatestCycleCapturedAt().catch(
         () => null,
       );
-      const [repository, latestBoard] = await Promise.all([
+      const [repository, latestCycleCapturedAt] = await Promise.all([
         fetchRepositoryBySlug(this.targetSlug),
-        latestBoardPromise,
+        latestCycleCapturedAtPromise,
       ]);
 
       if (requestId !== this.loadRequestSequence) {
@@ -833,7 +909,7 @@ Page<DetailPageData, DetailPageCustom>({
         : "";
       const freshPlacements = getFreshActivePlacements(
         repository,
-        latestBoard?.capturedAt ?? null,
+        latestCycleCapturedAt,
       );
       const activePlacements: DisplayActivePlacement[] = freshPlacements.map(
         (placement) => ({
@@ -910,7 +986,11 @@ Page<DetailPageData, DetailPageCustom>({
           singleDayPoint,
         },
         () => {
-          if (series.points.length >= 2) {
+          if (
+            requestId === this.loadRequestSequence &&
+            this.isPageActive &&
+            series.points.length >= 2
+          ) {
             this.renderTrajectoryCanvas();
           }
         },

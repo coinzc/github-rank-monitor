@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  diffUtc8DateKeys,
   findNearestTrajectoryPointIndex,
   projectTrajectorySeries,
   upsertTrajectoryPoint,
@@ -184,7 +185,7 @@ describe("projectTrajectorySeries", () => {
 });
 
 describe("findNearestTrajectoryPointIndex", () => {
-  test("returns -1 for empty series and 0 for single-point series", () => {
+  test("returns -1 for empty series or non-finite targetXRatio and 0 for single-point series", () => {
     expect(findNearestTrajectoryPointIndex([], 0.5)).toBe(-1);
 
     const single = projectTrajectorySeries(
@@ -193,6 +194,17 @@ describe("findNearestTrajectoryPointIndex", () => {
     );
     expect(findNearestTrajectoryPointIndex(single.points, 0)).toBe(0);
     expect(findNearestTrajectoryPointIndex(single.points, 1)).toBe(0);
+    expect(findNearestTrajectoryPointIndex(single.points, Number.NaN)).toBe(-1);
+    expect(
+      findNearestTrajectoryPointIndex(single.points, Number.POSITIVE_INFINITY),
+    ).toBe(-1);
+  });
+
+  test("diffUtc8DateKeys computes signed calendar day differences across leap years and year boundaries", () => {
+    expect(diffUtc8DateKeys("2026-12-18", "2026-12-18")).toBe(0);
+    expect(diffUtc8DateKeys("2026-12-20", "2026-12-18")).toBe(-2);
+    expect(diffUtc8DateKeys("2024-02-28", "2024-03-01")).toBe(2);
+    expect(diffUtc8DateKeys("2025-12-30", "2026-01-02")).toBe(3);
   });
 
   test("snaps touch xRatio to the nearest recorded point across uneven calendar gaps", () => {

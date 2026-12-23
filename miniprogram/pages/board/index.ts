@@ -549,8 +549,13 @@ Page<BoardPageData, BoardPageCustom>({
 
   onLoad(options?: Record<string, string | undefined>) {
     const today = toUtc8DateKey(new Date());
+    const pendingTarget = consumeBoardTabTarget();
     const route = parseBoardRouteParams(options, today);
-    const periodDef = getPeriodDefinition(route.period);
+    const activePeriod = pendingTarget?.period ?? route.period;
+    const activeLanguageScope =
+      pendingTarget?.languageScope ?? route.languageScope;
+    const selectedDate = pendingTarget ? "" : route.selectedDate;
+    const periodDef = getPeriodDefinition(activePeriod);
     const navMetrics = getNavMetricsData();
 
     this.archiveDatesCache = new Map();
@@ -560,19 +565,20 @@ Page<BoardPageData, BoardPageCustom>({
     this.readMarkerActionSequence = 0;
     this.setData({
       ...navMetrics,
-      activePeriod: route.period,
-      activeLanguageScope: route.languageScope,
+      activePeriod,
+      activeLanguageScope,
       activeSortMode: route.sortMode,
       activeSortLabel: getBoardSortModeDefinition(route.sortMode).label,
       activePeriodLabel: periodDef.label,
-      activeLanguageLabel: formatScopeHeadingLabel(route.languageScope),
+      activeLanguageLabel: formatScopeHeadingLabel(activeLanguageScope),
       gainUnitLabel: periodDef.gainUnitLabel,
       todayDateKey: today,
-      selectedDate: route.selectedDate,
-      archivePeriodNote: describeArchivePeriodNote(route.period),
-      languageScrollIntoView:
-        route.hasExplicitScope && route.languageScope !== "all"
-          ? `lang-${route.languageScope}`
+      selectedDate,
+      archivePeriodNote: describeArchivePeriodNote(activePeriod),
+      languageScrollIntoView: pendingTarget
+        ? `lang-${activeLanguageScope}`
+        : route.hasExplicitScope && activeLanguageScope !== "all"
+          ? `lang-${activeLanguageScope}`
           : "",
     });
     this.hasPlayedInitialSweep = false;
@@ -580,7 +586,7 @@ Page<BoardPageData, BoardPageCustom>({
     this.undoTimer = null;
     this.syncLanguageOptions();
     void this.loadBoard(false);
-    if (route.selectedDate) {
+    if (selectedDate) {
       void this.loadAvailableArchiveDates(false);
     }
     this.ensurePreferencesSynced();
@@ -594,14 +600,12 @@ Page<BoardPageData, BoardPageCustom>({
 
     const pendingTarget = consumeBoardTabTarget();
     if (pendingTarget) {
-      const scrollIntoView =
-        pendingTarget.languageScope !== "all"
-          ? `lang-${pendingTarget.languageScope}`
-          : "";
+      const scrollIntoView = `lang-${pendingTarget.languageScope}`;
       const needsSwitch =
         pendingTarget.period !== this.data.activePeriod ||
         pendingTarget.languageScope !== this.data.activeLanguageScope ||
-        Boolean(this.data.selectedDate);
+        Boolean(this.data.selectedDate) ||
+        this.data.status === "error";
 
       if (needsSwitch) {
         const periodDef = getPeriodDefinition(pendingTarget.period);
@@ -621,7 +625,7 @@ Page<BoardPageData, BoardPageCustom>({
         return;
       }
 
-      if (scrollIntoView && scrollIntoView !== this.data.languageScrollIntoView) {
+      if (scrollIntoView !== this.data.languageScrollIntoView) {
         this.setData({ languageScrollIntoView: scrollIntoView });
       }
     }

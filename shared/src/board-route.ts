@@ -1,8 +1,8 @@
 import { isBoardSortMode, type BoardSortMode } from "./board-projection";
 import {
   DAILY_ALL_BOARD,
-  PERIODS,
   isLanguageScope,
+  isPeriod,
   type LanguageScope,
   type Period,
 } from "./index";
@@ -51,10 +51,9 @@ export function parseBoardRouteParams(
   const requestedSort = safeDecodeRouteParam(options?.sort);
   const requestedDate = safeDecodeRouteParam(options?.date);
 
-  const period: Period =
-    requestedPeriod && (PERIODS as readonly string[]).includes(requestedPeriod)
-      ? (requestedPeriod as Period)
-      : DAILY_ALL_BOARD.period;
+  const period: Period = isPeriod(requestedPeriod)
+    ? requestedPeriod
+    : DAILY_ALL_BOARD.period;
   const hasExplicitScope = isLanguageScope(requestedScope);
   const languageScope: LanguageScope = hasExplicitScope
     ? requestedScope

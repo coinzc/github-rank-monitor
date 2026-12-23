@@ -191,10 +191,10 @@ export function findNearestTrajectoryPointIndex(
   points: readonly Pick<ProjectedTrajectoryPoint, "xRatio">[],
   targetXRatio: number,
 ): number {
-  if (points.length === 0) {
+  if (points.length === 0 || !Number.isFinite(targetXRatio)) {
     return -1;
   }
-  if (points.length === 1 || !Number.isFinite(targetXRatio)) {
+  if (points.length === 1) {
     return 0;
   }
 

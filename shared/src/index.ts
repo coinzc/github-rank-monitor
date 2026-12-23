@@ -342,6 +342,10 @@ export function getLanguageScopeDefinition(
   return LANGUAGE_SCOPE_MAP[scope];
 }
 
+export function isPeriod(value: unknown): value is Period {
+  return typeof value === "string" && Object.hasOwn(PERIOD_MAP, value);
+}
+
 export function isLanguageScope(value: unknown): value is LanguageScope {
   return typeof value === "string" && Object.hasOwn(LANGUAGE_SCOPE_MAP, value);
 }

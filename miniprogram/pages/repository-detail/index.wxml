@@ -283,8 +283,9 @@
           type="2d"
           id="trajectory-canvas"
           class="trajectory-canvas"
+          disable-scroll="{{true}}"
           bind:touchstart="onTrajectoryTouchStart"
-          bind:touchmove="onTrajectoryTouchMove"
+          catch:touchmove="onTrajectoryTouchMove"
         />
       </block>
 

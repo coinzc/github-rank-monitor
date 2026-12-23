@@ -1,6 +1,8 @@
 import {
   getLanguageScopeDefinition,
   getPeriodDefinition,
+  isLanguageScope,
+  isPeriod,
   type BoardKey,
   type LanguageScope,
   type Period,
@@ -61,6 +63,19 @@ export function areActivePlacementsFresh(
   );
 }
 
+function isValidActiveBoardPlacement(
+  placement: ActiveBoardPlacement | null | undefined,
+): placement is ActiveBoardPlacement {
+  return (
+    Boolean(placement) &&
+    isPeriod(placement?.period) &&
+    isLanguageScope(placement?.languageScope) &&
+    typeof placement?.rank === "number" &&
+    Number.isFinite(placement.rank) &&
+    placement.rank > 0
+  );
+}
+
 export function getFreshActivePlacements(
   repository:
     | Pick<Repository, "activePlacements" | "activePlacementsCapturedAt">
@@ -79,19 +94,27 @@ export function getFreshActivePlacements(
   ) {
     return [];
   }
-  return sortActiveBoardPlacements(repository.activePlacements);
+  const validPlacements = repository.activePlacements.filter(
+    isValidActiveBoardPlacement,
+  );
+  if (validPlacements.length === 0) {
+    return [];
+  }
+  return sortActiveBoardPlacements(validPlacements);
 }
 
 export function formatActivePlacementLabel(
   placement: Pick<ActiveBoardPlacement, "period" | "languageScope" | "rank">,
 ): string {
-  const periodLabel = getPeriodDefinition(placement.period).label;
+  const periodLabel = isPeriod(placement.period)
+    ? getPeriodDefinition(placement.period).label
+    : String(placement.period);
   const rankLabel = `#${String(placement.rank).padStart(2, "0")}`;
   if (placement.languageScope === "all") {
     return `${periodLabel} ${rankLabel}`;
   }
-  const languageLabel = getLanguageScopeDefinition(
-    placement.languageScope,
-  ).label;
+  const languageLabel = isLanguageScope(placement.languageScope)
+    ? getLanguageScopeDefinition(placement.languageScope).label
+    : String(placement.languageScope);
   return `${languageLabel} ${periodLabel} ${rankLabel}`;
 }

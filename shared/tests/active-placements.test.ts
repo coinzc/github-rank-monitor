@@ -3,6 +3,7 @@ import {
   areActivePlacementsFresh,
   formatActivePlacementLabel,
   getFreshActivePlacements,
+  isPeriod,
   resolveTrackedLanguageScope,
   sortActiveBoardPlacements,
   type ActiveBoardPlacement,
@@ -162,6 +163,48 @@ describe("ActiveBoardPlacement sorting and freshness", () => {
         rank: 4,
       }),
     ).toBe("Jupyter 月榜 #04");
+  });
+
+  test("filters unrecognized future period or languageScope placements safely without throwing", () => {
+    const watermark = "2026-12-18T12:00:00.000Z";
+    const mixedRepository = makeRepository({
+      activePlacementsCapturedAt: watermark,
+      activePlacements: [
+        {
+          boardKey: "daily:zig" as ActiveBoardPlacement["boardKey"],
+          period: "daily",
+          languageScope: "zig" as ActiveBoardPlacement["languageScope"],
+          rank: 1,
+        },
+        {
+          boardKey: "yearly:all" as ActiveBoardPlacement["boardKey"],
+          period: "yearly" as ActiveBoardPlacement["period"],
+          languageScope: "all",
+          rank: 2,
+        },
+        {
+          boardKey: "daily:all",
+          period: "daily",
+          languageScope: "all",
+          rank: 4,
+        },
+      ],
+    });
+
+    expect(getFreshActivePlacements(mixedRepository, watermark)).toEqual([
+      { boardKey: "daily:all", period: "daily", languageScope: "all", rank: 4 },
+    ]);
+  });
+});
+
+describe("Period and tracked Language Scope helpers", () => {
+  test("validates canonical Period identifiers via isPeriod", () => {
+    expect(isPeriod("daily")).toBe(true);
+    expect(isPeriod("weekly")).toBe(true);
+    expect(isPeriod("monthly")).toBe(true);
+    expect(isPeriod("yearly")).toBe(false);
+    expect(isPeriod("")).toBe(false);
+    expect(isPeriod(null)).toBe(false);
   });
 
   test("resolves tracked Language Scope from primaryLanguage strings and ignores untracked or all values", () => {

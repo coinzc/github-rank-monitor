@@ -1,6 +1,5 @@
 import {
   COLLECTIONS,
-  DAILY_ALL_BOARD,
   createBookmarkFromRankEntry,
   createBookmarkFromRepository,
   isNonNegativeFiniteNumber,
@@ -15,7 +14,7 @@ import {
   type Repository,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
-import { fetchBoardLatest } from "./board-service";
+import { fetchLatestCycleCapturedAt } from "./board-service";
 import {
   fetchOrderedReaderDocs,
   removeReaderDocsBySlugKey,
@@ -367,14 +366,14 @@ export async function loadEnrichedBookmarks(
     return [];
   }
 
-  const [repositoriesByDocId, latestBoard] = await Promise.all([
+  const [repositoriesByDocId, latestCycleCapturedAt] = await Promise.all([
     fetchRepositoriesBySlugs(bookmarks.map((entry) => entry.slug)).catch(
       (error) => {
         console.warn("Failed to refresh bookmarked repositories:", error);
         return new Map<string, Repository>();
       },
     ),
-    fetchBoardLatest(DAILY_ALL_BOARD).catch(() => null),
+    fetchLatestCycleCapturedAt(forceRefresh).catch(() => null),
   ]);
 
   // Re-compose latest local cache/overlays so concurrent shelf changes or removals
@@ -383,6 +382,6 @@ export async function loadEnrichedBookmarks(
   return mergeBookmarksWithRepositories(
     latestBookmarks,
     repositoriesByDocId,
-    latestBoard?.capturedAt ?? null,
+    latestCycleCapturedAt,
   );
 }

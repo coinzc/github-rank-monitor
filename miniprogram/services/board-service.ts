@@ -12,9 +12,32 @@ import {
 import { CLOUDBASE_CLIENT_PAGE_LIMIT } from "../config";
 
 const DEFAULT_ARCHIVE_DATES_LIMIT = 60;
+const CYCLE_WATERMARK_CACHE_TTL_MS = 60 * 1000;
 
 interface ArchiveDateProjectionDoc {
   readonly dateKey?: string;
+}
+
+interface CycleWatermarkProjectionDoc {
+  readonly capturedAt?: string;
+}
+
+interface CachedCycleWatermark {
+  readonly capturedAt: string;
+  readonly observedAtMs: number;
+}
+
+let cachedCycleWatermark: CachedCycleWatermark | null = null;
+let inFlightCycleWatermark: Promise<string | null> | null = null;
+
+function rememberCycleWatermark(capturedAt: unknown): void {
+  if (typeof capturedAt !== "string" || capturedAt.trim().length === 0) {
+    return;
+  }
+  cachedCycleWatermark = {
+    capturedAt,
+    observedAtMs: Date.now(),
+  };
 }
 
 export async function fetchBoardLatest(
@@ -29,7 +52,52 @@ export async function fetchBoardLatest(
     .get();
 
   const docs = result.data as unknown as BoardLatest[];
-  return docs[0] ?? null;
+  const doc = docs[0] ?? null;
+  if (boardKey === makeBoardKey(DAILY_ALL_BOARD) && doc?.capturedAt) {
+    rememberCycleWatermark(doc.capturedAt);
+  }
+  return doc;
+}
+
+export async function fetchLatestCycleCapturedAt(
+  forceRefresh = false,
+): Promise<string | null> {
+  if (
+    !forceRefresh &&
+    cachedCycleWatermark &&
+    Date.now() - cachedCycleWatermark.observedAtMs < CYCLE_WATERMARK_CACHE_TTL_MS
+  ) {
+    return cachedCycleWatermark.capturedAt;
+  }
+
+  if (!forceRefresh && inFlightCycleWatermark) {
+    return inFlightCycleWatermark;
+  }
+
+  const db = wx.cloud.database();
+  const boardKey = makeBoardKey(DAILY_ALL_BOARD);
+  const request = db
+    .collection(COLLECTIONS.BOARD_LATEST)
+    .where({ _id: boardKey })
+    .field({ capturedAt: true })
+    .limit(1)
+    .get()
+    .then((result) => {
+      const docs = result.data as unknown as CycleWatermarkProjectionDoc[];
+      const capturedAt = docs[0]?.capturedAt ?? null;
+      if (capturedAt) {
+        rememberCycleWatermark(capturedAt);
+      }
+      return capturedAt;
+    })
+    .finally(() => {
+      if (inFlightCycleWatermark === request) {
+        inFlightCycleWatermark = null;
+      }
+    });
+
+  inFlightCycleWatermark = request;
+  return request;
 }
 
 export async function fetchArchivedSnapshot(
