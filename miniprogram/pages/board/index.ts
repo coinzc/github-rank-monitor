@@ -84,6 +84,7 @@ interface BoardPageData {
   gainUnitLabel: string;
   periodOptions: readonly PeriodDefinition[];
   languageOptions: readonly DisplayLanguageOption[];
+  languageScrollIntoView: string;
   newOnly: boolean;
   hideRead: boolean;
   todayDateKey: DateKey;
@@ -156,6 +157,17 @@ function toDisplayLanguageOptions(
     ...item,
     dotColor: getLanguageColor(item.scope),
   }));
+}
+
+function safeDecodeParam(raw: string | undefined): string {
+  if (!raw) {
+    return "";
+  }
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
 }
 
 function formatScopeHeadingLabel(scope: LanguageScope): string {
@@ -308,6 +320,7 @@ Page<BoardPageData, BoardPageCustom>({
     languageOptions: toDisplayLanguageOptions(
       orderLanguageScopes(getCachedPinnedLanguageScopes()),
     ),
+    languageScrollIntoView: "",
     newOnly: false,
     hideRead: false,
     todayDateKey: initialToday,
@@ -330,17 +343,18 @@ Page<BoardPageData, BoardPageCustom>({
 
   onLoad(options?: Record<string, string | undefined>) {
     const metrics = getNavMetrics();
-    const requestedPeriod = options?.period;
-    const requestedScope = options?.scope;
+    const requestedPeriod = safeDecodeParam(options?.period);
+    const requestedScope = safeDecodeParam(options?.scope);
     const initialPeriod =
       requestedPeriod && (PERIODS as readonly string[]).includes(requestedPeriod)
         ? (requestedPeriod as Period)
         : this.data.activePeriod;
-    const initialScope =
-      requestedScope &&
-      LANGUAGE_SCOPE_DEFINITIONS.some((item) => item.scope === requestedScope)
-        ? (requestedScope as LanguageScope)
-        : this.data.activeLanguageScope;
+    const hasValidRequestedScope =
+      Boolean(requestedScope) &&
+      LANGUAGE_SCOPE_DEFINITIONS.some((item) => item.scope === requestedScope);
+    const initialScope = hasValidRequestedScope
+      ? (requestedScope as LanguageScope)
+      : this.data.activeLanguageScope;
     const periodDef = getPeriodDefinition(initialPeriod);
 
     this.setData({
@@ -352,6 +366,10 @@ Page<BoardPageData, BoardPageCustom>({
       activePeriodLabel: periodDef.label,
       activeLanguageLabel: formatScopeHeadingLabel(initialScope),
       gainUnitLabel: periodDef.gainUnitLabel,
+      languageScrollIntoView:
+        hasValidRequestedScope && initialScope !== "all"
+          ? `lang-${initialScope}`
+          : "",
     });
     this.hasPlayedInitialSweep = false;
     this.sweepTimer = null;
@@ -437,6 +455,9 @@ Page<BoardPageData, BoardPageCustom>({
     this.setData({
       activeLanguageScope: scope,
       activeLanguageLabel: formatScopeHeadingLabel(scope),
+      ...(this.data.languageScrollIntoView
+        ? { languageScrollIntoView: "" }
+        : {}),
     });
     void this.loadBoard(false);
   },

@@ -51,6 +51,7 @@ interface DisplaySearchResult {
 interface SearchPageData {
   status: SearchStatus;
   query: string;
+  autoFocus: boolean;
   suggestionGroups: readonly SuggestionGroup[];
   results: DisplaySearchResult[];
   hasMore: boolean;
@@ -79,6 +80,17 @@ interface SearchPageCustom {
   onTapResult(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
+}
+
+function safeDecodeParam(raw: string | undefined): string {
+  if (!raw) {
+    return "";
+  }
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
 }
 
 function toDisplayResult(repository: Repository): DisplaySearchResult {
@@ -120,6 +132,7 @@ Page<SearchPageData, SearchPageCustom>({
   data: {
     status: "idle",
     query: "",
+    autoFocus: true,
     suggestionGroups: SUGGESTION_GROUPS,
     results: [],
     hasMore: false,
@@ -127,10 +140,16 @@ Page<SearchPageData, SearchPageCustom>({
     errorMessage: "",
   },
 
-  onLoad() {
+  onLoad(options?: Record<string, string | undefined>) {
     this.loadedDocIds = new Set<string>();
     this.activeExecutedQuery = "";
     this.currentPage = 0;
+
+    const initialQuery = safeDecodeParam(options?.q);
+    if (initialQuery) {
+      this.setData({ query: initialQuery, autoFocus: false });
+      void this.executeSearch(initialQuery, 0);
+    }
   },
 
   onUnload() {
@@ -320,16 +339,15 @@ Page<SearchPageData, SearchPageCustom>({
 
   onShareAppMessage() {
     const query = this.data.query.trim();
-    return {
-      title: query ? `星标雷达 · 搜索「${query}」` : "星标雷达 · 发现热门开源仓库",
-      path: "/pages/board/index",
-    };
-  },
-
-  onShareTimeline() {
+    if (query) {
+      return {
+        title: `星标雷达 · 搜索「${query}」`,
+        path: `/pages/search/index?q=${encodeURIComponent(query)}`,
+      };
+    }
     return {
       title: "星标雷达 · 发现热门开源仓库",
-      query: "",
+      path: "/pages/board/index",
     };
   },
 });

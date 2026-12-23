@@ -6,7 +6,7 @@
       <input
         class="search-input"
         type="text"
-        focus="{{true}}"
+        focus="{{autoFocus}}"
         value="{{query}}"
         placeholder="搜索仓库名、语言、标签或中文速览"
         placeholder-class="search-placeholder"

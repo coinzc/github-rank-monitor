@@ -78,6 +78,17 @@ interface DetailPageCustom {
   onRetry(): void;
 }
 
+function safeDecodeParam(raw: string | undefined): string {
+  if (!raw) {
+    return "";
+  }
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
 function parsePeriod(raw: string | undefined): Period {
   if (raw && (PERIODS as readonly string[]).includes(raw)) {
     return raw as Period;
@@ -165,7 +176,7 @@ Page<DetailPageData, DetailPageCustom>({
   onLoad(options) {
     const metrics = getNavMetrics();
     const canNavigateBack = getCurrentPages().length > 1;
-    const decodedSlug = options.slug ? decodeURIComponent(options.slug) : "";
+    const decodedSlug = safeDecodeParam(options.slug);
     this.activePeriod = parsePeriod(options.period);
 
     this.setData({

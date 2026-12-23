@@ -374,13 +374,6 @@ Page<MePageData, MePageCustom>({
     };
   },
 
-  onShareTimeline() {
-    return {
-      title: "星标雷达 · 发现热门开源仓库",
-      query: "",
-    };
-  },
-
   onClearAllReadMarkers() {
     if (this.data.totalReadCount === 0 || this.data.isClearingReadMarkers) {
       return;

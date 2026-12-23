@@ -147,13 +147,6 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     };
   },
 
-  onShareTimeline() {
-    return {
-      title: "星标雷达 · 发现热门开源仓库",
-      query: "",
-    };
-  },
-
   onKeywordInput(event) {
     this.setData({ keyword: event.detail.value ?? "" });
     this.applyFilter();
