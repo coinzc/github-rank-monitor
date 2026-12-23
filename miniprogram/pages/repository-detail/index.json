@@ -5,6 +5,7 @@
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-empty": "tdesign-miniprogram/empty/empty",
-    "t-button": "tdesign-miniprogram/button/button"
+    "t-button": "tdesign-miniprogram/button/button",
+    "shelf-sheet": "../../components/shelf-sheet/index"
   }
 }

@@ -42,6 +42,14 @@ _Avoid_: Summary, translation, AI text, intro
 A bounded 30-day history of UTC+8 dates on which a **Repository** appeared in a **Snapshot**, recording its best rank and total stars for each recorded date without polling unranked days.
 _Avoid_: Sparkline, timeseries, star log
 
+**Sort Lens**:
+One of three deterministic client-side ordering lenses applied to a **Board**—`official` (native GitHub Trending rank), `starsGained` (descending **Period** stars gained), or `surgeRatio` (descending **Period** surge ratio relative to prior stars with a 100-star floor)—always preserving each **Rank Entry**'s native official rank.
+_Avoid_: Filter tab, ranking algorithm, custom sort
+
+**Observatory Pulse**:
+An in-memory macro telemetry strip computed from the active **Snapshot** of a **Board**, summarizing total **Period** stars gained, top primary language share on All-languages **Board**s, and up to three clickable standout beacons (Top Gain, Top Climber, Top Supernova).
+_Avoid_: Dashboard banner, stats header, summary widget
+
 ### Reader State
 
 **Reader**:
@@ -49,8 +57,12 @@ A WeChat Mini Program user whose pinned **Language Scope** preferences, **Bookma
 _Avoid_: Account, member, visitor
 
 **Bookmark**:
-A **Repository** explicitly saved by a **Reader** for later reference.
+A **Repository** explicitly saved by a **Reader** for later reference, preserving its baseline star count (`initialStars`) recorded at bookmark time and assigned to a **Tactical Shelf**.
 _Avoid_: Star, favorite, like
+
+**Tactical Shelf**:
+One of four fixed, zero-UGC preset follow-up buckets assigned to a **Bookmark**—`try` (`⚡ 待试用`), `in-use` (`🛠 主力在用`), `study` (`📖 研读源码`), or `watch` (`✦ 持续观察`, default)—updated strictly through tap-only selection.
+_Avoid_: Folder, custom tag, collection, category, note
 
 **Read Marker**:
 A record created when a **Reader** inspects or explicitly dismisses a **Repository**, storing the last-read timestamp; a **Repository** re-surfaces as unread if it enters a **Board** as a new entry more than 7 days after being read.

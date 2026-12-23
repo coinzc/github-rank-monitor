@@ -1,13 +1,27 @@
 import { describe, expect, test } from "vitest";
 import {
+  BOOKMARK_SHELVES,
+  BOOKMARK_SHELF_DEFINITIONS,
+  BOOKMARK_SORT_MODES,
+  BOOKMARK_SORT_MODE_DEFINITIONS,
+  DEFAULT_BOOKMARK_SHELF,
   createBookmarkFromRepository,
   filterBookmarks,
+  filterBookmarksByShelfAndKeyword,
   formatGrowthPercentage,
+  getBookmarkShelfDefinition,
+  getBookmarkSortModeDefinition,
+  isBookmarkShelf,
+  isBookmarkSortMode,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
+  normalizeBookmarkShelf,
   repositoryDocId,
+  sortEnrichedBookmarks,
   summarizeBookmarkPortfolio,
   type Bookmark,
+  type BookmarkShelf,
+  type BookmarkSortMode,
   type Repository,
 } from "../src/index";
 
@@ -357,6 +371,89 @@ describe("mergeBookmarksWithRepositories", () => {
       starsGrowthPct: 25,
     });
   });
+
+  test("assigns default watch shelf on new and legacy Bookmarks while preserving valid Tactical Shelves across enrichment", () => {
+    expect(DEFAULT_BOOKMARK_SHELF).toBe("watch");
+    expect(BOOKMARK_SHELVES).toEqual(["try", "in-use", "study", "watch"]);
+    expect(BOOKMARK_SHELF_DEFINITIONS.map((d) => d.shelf)).toEqual([
+      "try",
+      "in-use",
+      "study",
+      "watch",
+    ]);
+    expect(getBookmarkShelfDefinition("try")).toMatchObject({
+      shelf: "try",
+      icon: "⚡",
+      label: "待试用",
+    });
+    expect(isBookmarkShelf("in-use")).toBe(true);
+    expect(isBookmarkShelf("custom-folder")).toBe(false);
+    expect(normalizeBookmarkShelf("study")).toBe("study");
+    expect(normalizeBookmarkShelf("unknown")).toBe("watch");
+    expect(normalizeBookmarkShelf(undefined)).toBe("watch");
+
+    const defaultNew = createBookmarkFromRepository(
+      makeRepository({ slug: "astral-sh/uv", owner: "astral-sh", name: "uv" }),
+      "2026-12-19T10:00:00.000Z",
+    );
+    expect(defaultNew.shelf).toBe("watch");
+
+    const explicitTry = createBookmarkFromRepository(
+      makeRepository({
+        slug: "oven-sh/bun",
+        owner: "oven-sh",
+        name: "bun",
+      }),
+      "2026-12-19T09:00:00.000Z",
+      "try",
+    );
+    expect(explicitTry.shelf).toBe("try");
+
+    const legacyWithoutShelf = makeBookmark({
+      slug: "vercel/next.js",
+      bookmarkedAt: "2026-12-19T08:00:00.000Z",
+    });
+    const corruptedShelf = makeBookmark({
+      slug: "owner/corrupted-shelf",
+      owner: "owner",
+      name: "corrupted-shelf",
+      shelf: "free-text" as unknown as BookmarkShelf,
+      bookmarkedAt: "2026-12-19T07:00:00.000Z",
+    });
+    const inUseSaved = makeBookmark({
+      slug: "astral-sh/ruff",
+      owner: "astral-sh",
+      name: "ruff",
+      shelf: "in-use",
+      bookmarkedAt: "2026-12-19T06:00:00.000Z",
+    });
+
+    const repositories = new Map<string, Repository>([
+      [
+        repositoryDocId("astral-sh/ruff"),
+        makeRepository({
+          slug: "astral-sh/ruff",
+          owner: "astral-sh",
+          name: "ruff",
+          totalStars: 40000,
+        }),
+      ],
+    ]);
+
+    const merged = mergeBookmarksWithRepositories(
+      [defaultNew, explicitTry, legacyWithoutShelf, corruptedShelf, inUseSaved],
+      repositories,
+      "2026-12-20T12:00:00.000Z",
+    );
+
+    expect(merged.map((entry) => [entry.slug, entry.shelf])).toEqual([
+      ["astral-sh/uv", "watch"],
+      ["oven-sh/bun", "try"],
+      ["vercel/next.js", "watch"],
+      ["owner/corrupted-shelf", "watch"],
+      ["astral-sh/ruff", "in-use"],
+    ]);
+  });
 });
 
 describe("filterBookmarks", () => {
@@ -418,6 +515,100 @@ describe("filterBookmarks", () => {
   });
 });
 
+describe("filterBookmarksByShelfAndKeyword", () => {
+  test("combines Tactical Shelf filtering with local keyword matching seamlessly", () => {
+    const list = mergeBookmarksWithRepositories(
+      [
+        makeBookmark({
+          slug: "astral-sh/uv",
+          owner: "astral-sh",
+          name: "uv",
+          primaryLanguage: "Rust",
+          briefOneLine: "极速 Python 包管理器",
+          technologyTags: ["Python", "Rust"],
+          shelf: "try",
+          bookmarkedAt: "2026-12-18T11:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "astral-sh/ruff",
+          owner: "astral-sh",
+          name: "ruff",
+          primaryLanguage: "Rust",
+          briefOneLine: "极速 Python 代码检查与格式化工具",
+          technologyTags: ["Python", "Linter"],
+          shelf: "in-use",
+          bookmarkedAt: "2026-12-18T10:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "vercel/next.js",
+          primaryLanguage: "TypeScript",
+          briefOneLine: "React 全栈应用框架",
+          technologyTags: ["React"],
+          shelf: "study",
+          bookmarkedAt: "2026-12-18T09:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "sindresorhus/awesome",
+          owner: "sindresorhus",
+          name: "awesome",
+          primaryLanguage: null,
+          description: "Curated awesome lists",
+          briefOneLine: null,
+          technologyTags: [],
+          bookmarkedAt: "2026-12-18T08:00:00.000Z",
+        }),
+      ],
+      new Map(),
+      null,
+    );
+
+    expect(
+      filterBookmarksByShelfAndKeyword(list, { shelf: "all", keyword: "" }).map(
+        (entry) => entry.slug,
+      ),
+    ).toEqual([
+      "astral-sh/uv",
+      "astral-sh/ruff",
+      "vercel/next.js",
+      "sindresorhus/awesome",
+    ]);
+
+    expect(
+      filterBookmarksByShelfAndKeyword(list, { shelf: "try", keyword: "" }).map(
+        (entry) => entry.slug,
+      ),
+    ).toEqual(["astral-sh/uv"]);
+
+    expect(
+      filterBookmarksByShelfAndKeyword(list, {
+        shelf: "watch",
+        keyword: "",
+      }).map((entry) => entry.slug),
+    ).toEqual(["sindresorhus/awesome"]);
+
+    expect(
+      filterBookmarksByShelfAndKeyword(list, {
+        shelf: "all",
+        keyword: "rust python",
+      }).map((entry) => entry.slug),
+    ).toEqual(["astral-sh/uv", "astral-sh/ruff"]);
+
+    expect(
+      filterBookmarksByShelfAndKeyword(list, {
+        shelf: "in-use",
+        keyword: "rust python",
+      }).map((entry) => entry.slug),
+    ).toEqual(["astral-sh/ruff"]);
+
+    expect(
+      filterBookmarksByShelfAndKeyword(list, {
+        shelf: "study",
+        keyword: "rust",
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("formatGrowthPercentage", () => {
   test("formats growth percentage edge cases cleanly without broken labels", () => {
     expect(formatGrowthPercentage(undefined)).toBe("");
@@ -438,11 +629,17 @@ describe("formatGrowthPercentage", () => {
 });
 
 describe("summarizeBookmarkPortfolio", () => {
-  test("computes totalCount, rankedCount, and totalWitnessedStarsDelta across empty and populated portfolios", () => {
+  test("computes totalCount, rankedCount, totalWitnessedStarsDelta, and shelfCounts across empty and populated portfolios", () => {
     expect(summarizeBookmarkPortfolio([])).toEqual({
       totalCount: 0,
       rankedCount: 0,
       totalWitnessedStarsDelta: 0,
+      shelfCounts: {
+        watch: 0,
+        try: 0,
+        "in-use": 0,
+        study: 0,
+      },
     });
 
     const enriched = mergeBookmarksWithRepositories(
@@ -453,11 +650,13 @@ describe("summarizeBookmarkPortfolio", () => {
           name: "uv",
           totalStars: 2000,
           initialStars: 2000,
+          shelf: "try",
           bookmarkedAt: "2026-12-18T10:00:00.000Z",
         }),
         makeBookmark({
           slug: "vercel/next.js",
           totalStars: 120000,
+          shelf: "in-use",
           bookmarkedAt: "2026-12-17T08:00:00.000Z",
         }),
         makeBookmark({
@@ -506,6 +705,109 @@ describe("summarizeBookmarkPortfolio", () => {
       totalCount: 3,
       rankedCount: 2,
       totalWitnessedStarsDelta: 5300,
+      shelfCounts: {
+        watch: 1,
+        try: 1,
+        "in-use": 1,
+        study: 0,
+      },
     });
+  });
+});
+
+describe("sortEnrichedBookmarks", () => {
+  test("sorts Bookmarks deterministically by delta, recent, and total stars with stable tie-breaking", () => {
+    expect(BOOKMARK_SORT_MODES).toEqual(["delta", "recent", "stars"]);
+    expect(BOOKMARK_SORT_MODE_DEFINITIONS.map((d) => [d.mode, d.label])).toEqual([
+      ["delta", "按涨幅"],
+      ["recent", "按时间"],
+      ["stars", "总星标"],
+    ]);
+    expect(isBookmarkSortMode("delta")).toBe(true);
+    expect(isBookmarkSortMode("recent")).toBe(true);
+    expect(isBookmarkSortMode("stars")).toBe(true);
+    expect(isBookmarkSortMode("random")).toBe(false);
+    expect(getBookmarkSortModeDefinition("delta").label).toBe("按涨幅");
+
+    const enriched = mergeBookmarksWithRepositories(
+      [
+        makeBookmark({
+          slug: "owner/steady-giant",
+          owner: "owner",
+          name: "steady-giant",
+          totalStars: 120000,
+          initialStars: 119500,
+          bookmarkedAt: "2026-12-16T08:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "owner/rocket-a",
+          owner: "owner",
+          name: "rocket-a",
+          totalStars: 9000,
+          initialStars: 4000,
+          bookmarkedAt: "2026-12-17T08:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "owner/rocket-b",
+          owner: "owner",
+          name: "rocket-b",
+          totalStars: 7000,
+          initialStars: 2000,
+          bookmarkedAt: "2026-12-18T08:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "owner/brand-new",
+          owner: "owner",
+          name: "brand-new",
+          totalStars: 3000,
+          initialStars: 3000,
+          bookmarkedAt: "2026-12-19T08:00:00.000Z",
+        }),
+        makeBookmark({
+          slug: "owner/alpha-tie",
+          owner: "owner",
+          name: "alpha-tie",
+          totalStars: 3000,
+          initialStars: 3000,
+          bookmarkedAt: "2026-12-19T08:00:00.000Z",
+        }),
+      ],
+      new Map(),
+      null,
+    );
+
+    // By delta: rocket-b (+5000, newer) -> rocket-a (+5000, older) -> steady-giant (+500) -> alpha-tie (+0, slug asc) -> brand-new (+0)
+    expect(
+      sortEnrichedBookmarks(enriched, "delta").map((entry) => entry.slug),
+    ).toEqual([
+      "owner/rocket-b",
+      "owner/rocket-a",
+      "owner/steady-giant",
+      "owner/alpha-tie",
+      "owner/brand-new",
+    ]);
+
+    // By recent: newest bookmarkedAt first, then slug asc on identical timestamp
+    expect(
+      sortEnrichedBookmarks(enriched, "recent").map((entry) => entry.slug),
+    ).toEqual([
+      "owner/alpha-tie",
+      "owner/brand-new",
+      "owner/rocket-b",
+      "owner/rocket-a",
+      "owner/steady-giant",
+    ]);
+
+    // By stars: highest totalStars first, then bookmarkedAt desc, then slug asc
+    const starsOrder: BookmarkSortMode = "stars";
+    expect(
+      sortEnrichedBookmarks(enriched, starsOrder).map((entry) => entry.slug),
+    ).toEqual([
+      "owner/steady-giant",
+      "owner/rocket-a",
+      "owner/rocket-b",
+      "owner/alpha-tie",
+      "owner/brand-new",
+    ]);
   });
 });

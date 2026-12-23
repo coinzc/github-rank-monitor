@@ -65,7 +65,48 @@
           清空
         </view>
       </view>
-      <text class="num bookmark-count" wx:if="{{keyword}}">{{bookmarks.length}}/{{totalCount}}</text>
+      <text class="num bookmark-count" wx:if="{{hasActiveFilter}}">{{bookmarks.length}}/{{totalCount}}</text>
+    </view>
+
+    <!-- Horizontal Preset Tactical Shelf Filter Pills -->
+    <scroll-view
+      wx:if="{{status === 'ready' && totalCount > 0}}"
+      class="shelf-filter-scroll"
+      scroll-x
+      enhanced
+      show-scrollbar="{{false}}"
+    >
+      <view class="shelf-filter-list">
+        <view
+          wx:for="{{shelfTabs}}"
+          wx:key="value"
+          class="shelf-filter-pill shelf-filter-pill--{{item.value}} {{selectedShelf === item.value ? 'shelf-filter-pill--active' : ''}}"
+          hover-class="press-chip"
+          data-shelf="{{item.value}}"
+          bind:tap="onSelectShelfFilter"
+        >
+          <text wx:if="{{item.icon}}" class="shelf-filter-pill__icon">{{item.icon}}</text>
+          <text class="shelf-filter-pill__label">{{item.label}}</text>
+          <text class="num shelf-filter-pill__count">{{item.count}}</text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- Flush Watchlist 3-Way Sort HUD Bar -->
+  <view class="watchlist-sort-bar" wx:if="{{status === 'ready' && totalCount > 0}}">
+    <text class="watchlist-sort-label">排序维度</text>
+    <view class="astral-well watchlist-sort-seg">
+      <view
+        wx:for="{{sortOptions}}"
+        wx:key="mode"
+        class="watchlist-sort-item {{sortMode === item.mode ? 'watchlist-sort-item--active' : ''}}"
+        hover-class="press-chip"
+        data-mode="{{item.mode}}"
+        bind:tap="onSelectSortMode"
+      >
+        {{item.label}}
+      </view>
     </view>
   </view>
 
@@ -85,9 +126,9 @@
   </view>
 
   <view class="state-container" wx:elif="{{bookmarks.length === 0}}">
-    <t-empty icon="search" description="没有匹配的收藏仓库" />
+    <t-empty icon="search" description="{{emptyFilterDescription}}" />
     <view class="action-wrap">
-      <t-button theme="light" size="small" bind:tap="onClearKeyword">清空筛选词</t-button>
+      <t-button theme="light" size="small" bind:tap="onResetFilters">{{emptyFilterActionLabel}}</t-button>
     </view>
   </view>
 
@@ -129,7 +170,17 @@
 
         <text class="bookmark-desc {{item.hasBrief ? '' : 'bookmark-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
 
-        <view class="bookmark-telemetry" wx:if="{{item.showTelemetryRow}}">
+        <view class="bookmark-telemetry">
+          <view
+            class="shelf-chip shelf-chip--{{item.shelf}}"
+            hover-class="press-chip"
+            hover-stop-propagation="{{true}}"
+            data-slug="{{item.slug}}"
+            catch:tap="onOpenShelfSheet"
+          >
+            <text class="shelf-chip__text">{{item.shelfIcon}} {{item.shelfLabel}}</text>
+            <text class="shelf-chip__caret">▾</text>
+          </view>
           <text
             wx:if="{{item.hasStarGain}}"
             class="num bookmark-delta-badge"
@@ -154,4 +205,13 @@
       </view>
     </view>
   </view>
+
+  <!-- Frosted 2x2 Tap-Only Preset Tactical Shelf Bottom Action Sheet -->
+  <shelf-sheet
+    visible="{{sheetVisible}}"
+    repo-slug="{{sheetSlug}}"
+    current-shelf="{{sheetCurrentShelf}}"
+    bind:close="onCloseShelfSheet"
+    bind:select="onSelectBookmarkShelf"
+  />
 </view>

@@ -1,15 +1,28 @@
 import {
-  filterBookmarks,
+  BOOKMARK_SHELF_DEFINITIONS,
+  BOOKMARK_SORT_MODE_DEFINITIONS,
+  DEFAULT_BOOKMARK_SHELF,
+  filterBookmarksByShelfAndKeyword,
   formatGrowthPercentage,
+  getBookmarkShelfDefinition,
+  isBookmarkShelf,
+  isBookmarkSortMode,
+  normalizeBookmarkShelf,
   repositoryDocId,
   sortBookmarksNewestFirst,
+  sortEnrichedBookmarks,
   summarizeBookmarkPortfolio,
+  type BookmarkShelf,
+  type BookmarkShelfFilter,
+  type BookmarkSortMode,
+  type BookmarkSortModeDefinition,
   type EnrichedBookmark,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import {
   loadEnrichedBookmarks,
   removeBookmark,
+  updateBookmarkShelf,
 } from "../../services/bookmark-service";
 import {
   formatCompactNumber,
@@ -24,6 +37,13 @@ import {
 
 type PageStatus = "loading" | "ready" | "error";
 
+interface ShelfFilterTab {
+  readonly value: BookmarkShelfFilter;
+  readonly icon: string;
+  readonly label: string;
+  readonly count: number;
+}
+
 interface DisplayBookmark extends EnrichedBookmark {
   readonly totalStarsLabel: string;
   readonly briefOneLineText: string;
@@ -34,7 +54,8 @@ interface DisplayBookmark extends EnrichedBookmark {
   readonly hasStarGain: boolean;
   readonly starGainBadgeText: string;
   readonly lastRankedNotice: string;
-  readonly showTelemetryRow: boolean;
+  readonly shelfIcon: string;
+  readonly shelfLabel: string;
 }
 
 interface LoadBookmarksOptions {
@@ -49,22 +70,48 @@ interface BookmarksPageData {
   capsuleRightPx: number;
   status: PageStatus;
   keyword: string;
+  selectedShelf: BookmarkShelfFilter;
+  sortMode: BookmarkSortMode;
+  shelfTabs: ShelfFilterTab[];
+  sortOptions: readonly BookmarkSortModeDefinition[];
+  hasActiveFilter: boolean;
+  emptyFilterDescription: string;
+  emptyFilterActionLabel: string;
   totalCount: number;
   rankedCount: number;
   totalWitnessedStarsDelta: number;
   totalWitnessedDeltaLabel: string;
   bookmarks: DisplayBookmark[];
+  sheetVisible: boolean;
+  sheetSlug: RepositorySlug | "";
+  sheetCurrentShelf: BookmarkShelf;
   errorMessage: string;
 }
 
 interface BookmarksPageCustom {
   requestSequence: number;
+  shelfMutationSequence: number;
   allBookmarks: EnrichedBookmark[];
   removingDocIds: Set<string>;
+  shelfMutationTokenByDocId: Map<string, number>;
   loadBookmarks(options: LoadBookmarksOptions): Promise<void>;
   applyFilter(): void;
   onKeywordInput(event: WechatMiniprogram.Input): void;
   onClearKeyword(): void;
+  onResetFilters(): void;
+  onSelectShelfFilter(
+    event: WechatMiniprogram.TouchEvent<{ shelf?: BookmarkShelfFilter }>,
+  ): void;
+  onSelectSortMode(
+    event: WechatMiniprogram.TouchEvent<{ mode?: BookmarkSortMode }>,
+  ): void;
+  onOpenShelfSheet(
+    event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
+  ): void;
+  onCloseShelfSheet(): void;
+  onSelectBookmarkShelf(
+    event: WechatMiniprogram.CustomEvent<{ shelf?: BookmarkShelf }>,
+  ): Promise<void>;
   onTapBookmark(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
@@ -108,9 +155,12 @@ function toDisplayBookmarks(
     const lastRankedNotice = latestRankedDate
       ? `截至最近上榜 ${latestRankedDate}`
       : "";
+    const shelf = normalizeBookmarkShelf(entry.shelf);
+    const shelfDef = getBookmarkShelfDefinition(shelf);
 
     return {
       ...entry,
+      shelf,
       totalStarsLabel,
       briefOneLineText,
       displaySummary: briefOneLineText || fallbackDesc,
@@ -120,17 +170,45 @@ function toDisplayBookmarks(
       hasStarGain,
       starGainBadgeText,
       lastRankedNotice,
-      showTelemetryRow: hasStarGain || Boolean(lastRankedNotice),
+      shelfIcon: shelfDef.icon,
+      shelfLabel: shelfDef.label,
     };
   });
+}
+
+function buildShelfTabs(
+  totalCount: number,
+  shelfCounts: Readonly<Record<BookmarkShelf, number>>,
+): ShelfFilterTab[] {
+  return [
+    {
+      value: "all",
+      icon: "",
+      label: "全部",
+      count: totalCount,
+    },
+    ...BOOKMARK_SHELF_DEFINITIONS.map((definition) => ({
+      value: definition.shelf,
+      icon: definition.icon,
+      label: definition.label,
+      count: shelfCounts[definition.shelf] ?? 0,
+    })),
+  ];
 }
 
 function buildPortfolioViewData(
   allBookmarks: readonly EnrichedBookmark[],
   keyword: string,
+  selectedShelf: BookmarkShelfFilter,
+  sortMode: BookmarkSortMode,
 ): Pick<
   BookmarksPageData,
   | "keyword"
+  | "selectedShelf"
+  | "shelfTabs"
+  | "hasActiveFilter"
+  | "emptyFilterDescription"
+  | "emptyFilterActionLabel"
   | "totalCount"
   | "rankedCount"
   | "totalWitnessedStarsDelta"
@@ -138,37 +216,79 @@ function buildPortfolioViewData(
   | "bookmarks"
 > {
   const nextKeyword = allBookmarks.length === 0 ? "" : keyword;
+  const nextShelf: BookmarkShelfFilter =
+    allBookmarks.length === 0 ? "all" : selectedShelf;
   const summary = summarizeBookmarkPortfolio(allBookmarks);
-  const filtered = filterBookmarks(allBookmarks, nextKeyword);
+  const filtered = filterBookmarksByShelfAndKeyword(allBookmarks, {
+    shelf: nextShelf,
+    keyword: nextKeyword,
+  });
+  const sorted = sortEnrichedBookmarks(filtered, sortMode);
   const totalWitnessedDeltaLabel =
     summary.totalWitnessedStarsDelta > 0
       ? `+${formatCompactNumber(summary.totalWitnessedStarsDelta)}`
       : "0";
+  const hasKeyword = nextKeyword.trim().length > 0;
+  const hasShelfFilter = nextShelf !== "all";
+  const emptyFilterDescription =
+    hasShelfFilter && hasKeyword
+      ? "当前货架下没有匹配的收藏仓库"
+      : hasShelfFilter
+        ? "该战术货架暂时为空"
+        : "没有匹配的收藏仓库";
+  const emptyFilterActionLabel =
+    hasShelfFilter && hasKeyword
+      ? "清空筛选条件"
+      : hasShelfFilter
+        ? "查看全部收藏"
+        : "清空筛选词";
 
   return {
     keyword: nextKeyword,
+    selectedShelf: nextShelf,
+    shelfTabs: buildShelfTabs(summary.totalCount, summary.shelfCounts),
+    hasActiveFilter: hasKeyword || hasShelfFilter,
+    emptyFilterDescription,
+    emptyFilterActionLabel,
     totalCount: summary.totalCount,
     rankedCount: summary.rankedCount,
     totalWitnessedStarsDelta: summary.totalWitnessedStarsDelta,
     totalWitnessedDeltaLabel,
-    bookmarks: toDisplayBookmarks(filtered),
+    bookmarks: toDisplayBookmarks(sorted),
   };
 }
 
 Page<BookmarksPageData, BookmarksPageCustom>({
   requestSequence: 0,
+  shelfMutationSequence: 0,
   allBookmarks: [],
   removingDocIds: new Set<string>(),
+  shelfMutationTokenByDocId: new Map<string, number>(),
 
   data: {
     ...DEFAULT_NAV_METRICS_DATA,
     status: "loading",
     keyword: "",
+    selectedShelf: "all",
+    sortMode: "recent",
+    shelfTabs: buildShelfTabs(0, {
+      watch: 0,
+      try: 0,
+      "in-use": 0,
+      study: 0,
+    }),
+    sortOptions: BOOKMARK_SORT_MODE_DEFINITIONS,
+    hasActiveFilter: false,
+    emptyFilterDescription: "没有匹配的收藏仓库",
+    emptyFilterActionLabel: "清空筛选词",
     totalCount: 0,
     rankedCount: 0,
     totalWitnessedStarsDelta: 0,
     totalWitnessedDeltaLabel: "0",
     bookmarks: [],
+    sheetVisible: false,
+    sheetSlug: "",
+    sheetCurrentShelf: DEFAULT_BOOKMARK_SHELF,
     errorMessage: "",
   },
 
@@ -221,6 +341,113 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     this.applyFilter();
   },
 
+  onResetFilters() {
+    if (!this.data.keyword && this.data.selectedShelf === "all") {
+      return;
+    }
+    this.setData({ keyword: "", selectedShelf: "all" });
+    this.applyFilter();
+  },
+
+  onSelectShelfFilter(event) {
+    const rawShelf = event.currentTarget.dataset.shelf;
+    const nextShelf: BookmarkShelfFilter =
+      rawShelf === "all" || isBookmarkShelf(rawShelf) ? rawShelf : "all";
+    if (nextShelf === this.data.selectedShelf) {
+      return;
+    }
+    this.setData({ selectedShelf: nextShelf });
+    this.applyFilter();
+  },
+
+  onSelectSortMode(event) {
+    const mode = event.currentTarget.dataset.mode;
+    if (!isBookmarkSortMode(mode) || mode === this.data.sortMode) {
+      return;
+    }
+    this.setData({ sortMode: mode });
+    this.applyFilter();
+  },
+
+  onOpenShelfSheet(event) {
+    const slug = event.currentTarget.dataset.slug;
+    if (!slug) {
+      return;
+    }
+    const docId = repositoryDocId(slug);
+    const entry = this.allBookmarks.find(
+      (item) => repositoryDocId(item.slug) === docId,
+    );
+    if (!entry) {
+      return;
+    }
+    this.setData({
+      sheetVisible: true,
+      sheetSlug: entry.slug,
+      sheetCurrentShelf: normalizeBookmarkShelf(entry.shelf),
+    });
+  },
+
+  onCloseShelfSheet() {
+    if (!this.data.sheetVisible) {
+      return;
+    }
+    this.setData({ sheetVisible: false });
+  },
+
+  async onSelectBookmarkShelf(event) {
+    const nextShelf = event.detail?.shelf;
+    const slug = this.data.sheetSlug;
+    this.setData({ sheetVisible: false });
+
+    if (!slug || !isBookmarkShelf(nextShelf)) {
+      return;
+    }
+
+    const docId = repositoryDocId(slug);
+    const targetEntry = this.allBookmarks.find(
+      (entry) => repositoryDocId(entry.slug) === docId,
+    );
+    if (!targetEntry) {
+      return;
+    }
+
+    const previousShelf = normalizeBookmarkShelf(targetEntry.shelf);
+    if (previousShelf === nextShelf) {
+      return;
+    }
+
+    const token = ++this.shelfMutationSequence;
+    this.shelfMutationTokenByDocId.set(docId, token);
+
+    this.allBookmarks = this.allBookmarks.map((entry) =>
+      repositoryDocId(entry.slug) === docId
+        ? { ...entry, shelf: nextShelf }
+        : entry,
+    );
+    this.applyFilter();
+
+    try {
+      await updateBookmarkShelf(slug, nextShelf);
+      const def = getBookmarkShelfDefinition(nextShelf);
+      wx.showToast({
+        title: `已移至 ${def.icon} ${def.label}`,
+        icon: "none",
+      });
+    } catch (error) {
+      console.error("Failed to update bookmark shelf:", slug, error);
+      if (this.shelfMutationTokenByDocId.get(docId) === token) {
+        this.allBookmarks = this.allBookmarks.map((entry) =>
+          repositoryDocId(entry.slug) === docId
+            ? { ...entry, shelf: previousShelf }
+            : entry,
+        );
+        this.applyFilter();
+      }
+      wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
+    }
+  },
+
   onTapBookmark(event) {
     const slug = event.currentTarget.dataset.slug;
     if (!slug) {
@@ -249,6 +476,10 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     }
 
     this.removingDocIds.add(docId);
+    this.shelfMutationTokenByDocId.set(docId, ++this.shelfMutationSequence);
+    if (this.data.sheetVisible && this.data.sheetSlug === removedEntry.slug) {
+      this.setData({ sheetVisible: false });
+    }
     this.allBookmarks = this.allBookmarks.filter(
       (entry) => repositoryDocId(entry.slug) !== docId,
     );
@@ -276,7 +507,14 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   applyFilter() {
-    this.setData(buildPortfolioViewData(this.allBookmarks, this.data.keyword));
+    this.setData(
+      buildPortfolioViewData(
+        this.allBookmarks,
+        this.data.keyword,
+        this.data.selectedShelf,
+        this.data.sortMode,
+      ),
+    );
   },
 
   async loadBookmarks(options) {
@@ -294,7 +532,12 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       this.allBookmarks = enriched;
       this.setData({
         status: "ready",
-        ...buildPortfolioViewData(this.allBookmarks, this.data.keyword),
+        ...buildPortfolioViewData(
+          this.allBookmarks,
+          this.data.keyword,
+          this.data.selectedShelf,
+          this.data.sortMode,
+        ),
       });
     } catch (error) {
       if (requestId !== this.requestSequence) {

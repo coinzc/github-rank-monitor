@@ -24,15 +24,33 @@ export {
 } from "./trajectory";
 
 export {
+  BOOKMARK_SHELVES,
+  BOOKMARK_SHELF_DEFINITIONS,
+  BOOKMARK_SORT_MODES,
+  BOOKMARK_SORT_MODE_DEFINITIONS,
+  DEFAULT_BOOKMARK_SHELF,
   createBookmarkFromRepository,
   filterBookmarks,
+  filterBookmarksByShelfAndKeyword,
   formatGrowthPercentage,
+  getBookmarkShelfDefinition,
+  getBookmarkSortModeDefinition,
+  isBookmarkShelf,
+  isBookmarkSortMode,
   isRepositoryCurrentlyRanked,
   mergeBookmarksWithRepositories,
+  normalizeBookmarkShelf,
   sortBookmarksNewestFirst,
+  sortEnrichedBookmarks,
   summarizeBookmarkPortfolio,
   type Bookmark,
+  type BookmarkFilterOptions,
   type BookmarkPortfolioSummary,
+  type BookmarkShelf,
+  type BookmarkShelfDefinition,
+  type BookmarkShelfFilter,
+  type BookmarkSortMode,
+  type BookmarkSortModeDefinition,
   type EnrichedBookmark,
 } from "./bookmarks";
 

@@ -4,9 +4,11 @@ import {
   createBookmarkFromRepository,
   isNonNegativeFiniteNumber,
   mergeBookmarksWithRepositories,
+  normalizeBookmarkShelf,
   repositoryDocId,
   sortBookmarksNewestFirst,
   type Bookmark,
+  type BookmarkShelf,
   type EnrichedBookmark,
   type Repository,
   type RepositorySlug,
@@ -26,7 +28,9 @@ let cachedBookmarks: Bookmark[] = [];
 let hasHydrated = false;
 let inFlightHydration: Promise<Bookmark[]> | null = null;
 let hydrationSequence = 0;
+let mutationSequence = 0;
 const pendingOverlays = new Map<string, Bookmark | null>();
+const activeMutationBySlug = new Map<string, number>();
 
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   const totalStars = isNonNegativeFiniteNumber(doc.totalStars)
@@ -41,6 +45,7 @@ function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
     primaryLanguage: doc.primaryLanguage ?? null,
     totalStars,
     ...(hasInitialStars ? { initialStars: doc.initialStars } : {}),
+    shelf: normalizeBookmarkShelf(doc.shelf),
     description: doc.description ?? null,
     briefOneLine: doc.briefOneLine ?? null,
     technologyTags: Array.isArray(doc.technologyTags) ? doc.technologyTags : [],
@@ -112,31 +117,48 @@ export function hydrateBookmarksSilently(): void {
   });
 }
 
-export function isBookmarkedInCache(slug: RepositorySlug): boolean {
+export function getBookmarkInCache(slug: RepositorySlug): Bookmark | null {
   const targetKey = repositoryDocId(slug);
   if (pendingOverlays.has(targetKey)) {
-    return pendingOverlays.get(targetKey) !== null;
+    return pendingOverlays.get(targetKey) ?? null;
   }
-  return cachedBookmarks.some(
-    (bookmark) => repositoryDocId(bookmark.slug) === targetKey,
+  return (
+    cachedBookmarks.find(
+      (bookmark) => repositoryDocId(bookmark.slug) === targetKey,
+    ) ?? null
   );
+}
+
+export function isBookmarkedInCache(slug: RepositorySlug): boolean {
+  return getBookmarkInCache(slug) !== null;
+}
+
+export async function getRepositoryBookmark(
+  slug: RepositorySlug,
+): Promise<Bookmark | null> {
+  if (hasHydrated) {
+    return getBookmarkInCache(slug);
+  }
+  await hydrateBookmarks(false);
+  return getBookmarkInCache(slug);
 }
 
 export async function isRepositoryBookmarked(
   slug: RepositorySlug,
 ): Promise<boolean> {
-  if (hasHydrated) {
-    return isBookmarkedInCache(slug);
-  }
-  await hydrateBookmarks(false);
-  return isBookmarkedInCache(slug);
+  return (await getRepositoryBookmark(slug)) !== null;
 }
 
-export async function addBookmark(repository: Repository): Promise<Bookmark> {
+export async function addBookmark(
+  repository: Repository,
+  shelf?: BookmarkShelf,
+): Promise<Bookmark> {
   const slugKey = repositoryDocId(repository.slug);
+  activeMutationBySlug.set(slugKey, ++mutationSequence);
   const bookmark = createBookmarkFromRepository(
     repository,
     new Date().toISOString(),
+    shelf,
   );
   await upsertReaderDocBySlugKey(COLLECTIONS.READER_BOOKMARKS, slugKey, {
     slugKey,
@@ -151,6 +173,7 @@ export async function addBookmark(repository: Repository): Promise<Bookmark> {
 export async function removeBookmark(slug: RepositorySlug): Promise<void> {
   const db = wx.cloud.database();
   const slugKey = repositoryDocId(slug);
+  activeMutationBySlug.set(slugKey, ++mutationSequence);
 
   const existing = await db
     .collection(COLLECTIONS.READER_BOOKMARKS)
@@ -170,6 +193,81 @@ export async function removeBookmark(slug: RepositorySlug): Promise<void> {
 
   pendingOverlays.set(slugKey, null);
   cachedBookmarks = applyOverlays(cachedBookmarks);
+}
+
+export async function updateBookmarkShelf(
+  slug: RepositorySlug,
+  shelf: BookmarkShelf,
+): Promise<Bookmark> {
+  const nextShelf = normalizeBookmarkShelf(shelf);
+  const slugKey = repositoryDocId(slug);
+  const mutationToken = ++mutationSequence;
+  activeMutationBySlug.set(slugKey, mutationToken);
+
+  const hadPendingOverlay = pendingOverlays.has(slugKey);
+  const previousOverlay = pendingOverlays.get(slugKey);
+  const previousCached =
+    cachedBookmarks.find(
+      (bookmark) => repositoryDocId(bookmark.slug) === slugKey,
+    ) ?? null;
+  const previousBookmark = getBookmarkInCache(slug);
+
+  if (previousBookmark) {
+    const optimisticBookmark: Bookmark = {
+      ...previousBookmark,
+      shelf: nextShelf,
+    };
+    pendingOverlays.set(slugKey, optimisticBookmark);
+    cachedBookmarks = applyOverlays(cachedBookmarks);
+  }
+
+  try {
+    const db = wx.cloud.database();
+    const existing = await db
+      .collection(COLLECTIONS.READER_BOOKMARKS)
+      .where({ slugKey })
+      .limit(1)
+      .get();
+    const existingDoc = (existing.data as unknown as StoredBookmarkDoc[])[0];
+
+    if (!existingDoc?._id) {
+      throw new Error(`Bookmark document not found for ${slug}`);
+    }
+
+    await db
+      .collection(COLLECTIONS.READER_BOOKMARKS)
+      .doc(existingDoc._id)
+      .update({
+        data: { shelf: nextShelf },
+      });
+
+    const updatedBookmark: Bookmark = {
+      ...(previousBookmark ?? toPlainBookmark(existingDoc)),
+      shelf: nextShelf,
+    };
+
+    if (activeMutationBySlug.get(slugKey) === mutationToken) {
+      pendingOverlays.set(slugKey, updatedBookmark);
+      cachedBookmarks = applyOverlays(cachedBookmarks);
+    }
+
+    return updatedBookmark;
+  } catch (error) {
+    if (activeMutationBySlug.get(slugKey) === mutationToken) {
+      if (hadPendingOverlay) {
+        pendingOverlays.set(slugKey, previousOverlay ?? null);
+      } else {
+        pendingOverlays.delete(slugKey);
+      }
+      const withoutTarget = cachedBookmarks.filter(
+        (bookmark) => repositoryDocId(bookmark.slug) !== slugKey,
+      );
+      cachedBookmarks = applyOverlays(
+        previousCached ? [...withoutTarget, previousCached] : withoutTarget,
+      );
+    }
+    throw error;
+  }
 }
 
 export async function loadEnrichedBookmarks(

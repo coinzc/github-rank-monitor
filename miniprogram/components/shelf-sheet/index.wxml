@@ -1,0 +1,47 @@
+<view
+  wx:if="{{visible}}"
+  class="shelf-sheet-mask"
+  catchtouchmove="noop"
+  bind:tap="onClose"
+>
+  <view class="shelf-sheet-panel" catch:tap="noop">
+    <view class="shelf-sheet-handle" />
+
+    <view class="shelf-sheet-header">
+      <view class="shelf-sheet-heading">
+        <text class="shelf-sheet-title">归类到战术货架</text>
+        <text wx:if="{{repoSlug}}" class="mono shelf-sheet-slug">{{repoSlug}}</text>
+      </view>
+      <view
+        class="shelf-sheet-close"
+        hover-class="press-chip"
+        bind:tap="onClose"
+      >✕</view>
+    </view>
+
+    <view class="shelf-grid">
+      <view
+        wx:for="{{shelves}}"
+        wx:key="shelf"
+        class="shelf-tile shelf-tile--{{item.shelf}} {{currentShelf === item.shelf ? 'shelf-tile--active' : ''}}"
+        hover-class="press-chip"
+        data-shelf="{{item.shelf}}"
+        bind:tap="onSelectShelf"
+      >
+        <view class="shelf-tile-top">
+          <view class="shelf-tile-name-wrap">
+            <text class="shelf-tile-icon">{{item.icon}}</text>
+            <text class="shelf-tile-label">{{item.label}}</text>
+          </view>
+          <text
+            wx:if="{{currentShelf === item.shelf}}"
+            class="shelf-tile-active-tag"
+          >当前</text>
+        </view>
+        <text class="shelf-tile-desc">{{item.description}}</text>
+      </view>
+    </view>
+
+    <text class="shelf-sheet-footnote">预设四档战术货架 · 轻触即完成归类</text>
+  </view>
+</view>

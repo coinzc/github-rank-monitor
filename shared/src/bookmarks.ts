@@ -9,6 +9,105 @@ import {
 } from "./index";
 import { normalizeIsoTimestamp } from "./repository-lifecycle";
 
+export const BOOKMARK_SHELVES = ["try", "in-use", "study", "watch"] as const;
+
+export type BookmarkShelf = (typeof BOOKMARK_SHELVES)[number];
+
+export const DEFAULT_BOOKMARK_SHELF: BookmarkShelf = "watch";
+
+export interface BookmarkShelfDefinition {
+  readonly shelf: BookmarkShelf;
+  readonly icon: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+export const BOOKMARK_SHELF_DEFINITIONS: readonly BookmarkShelfDefinition[] = [
+  {
+    shelf: "try",
+    icon: "⚡",
+    label: "待试用",
+    description: "本地跑通或体验核心功能",
+  },
+  {
+    shelf: "in-use",
+    icon: "🛠",
+    label: "主力在用",
+    description: "已纳入日常工具链或项目依赖",
+  },
+  {
+    shelf: "study",
+    icon: "📖",
+    label: "研读源码",
+    description: "拆解架构设计与实现细节",
+  },
+  {
+    shelf: "watch",
+    icon: "✦",
+    label: "持续观察",
+    description: "默认状态，持续追踪星标与迭代",
+  },
+];
+
+const BOOKMARK_SHELF_MAP: Readonly<Record<BookmarkShelf, BookmarkShelfDefinition>> =
+  Object.fromEntries(
+    BOOKMARK_SHELF_DEFINITIONS.map((definition) => [
+      definition.shelf,
+      definition,
+    ]),
+  ) as Record<BookmarkShelf, BookmarkShelfDefinition>;
+
+export function isBookmarkShelf(value: unknown): value is BookmarkShelf {
+  return typeof value === "string" && Object.hasOwn(BOOKMARK_SHELF_MAP, value);
+}
+
+export function normalizeBookmarkShelf(value: unknown): BookmarkShelf {
+  return isBookmarkShelf(value) ? value : DEFAULT_BOOKMARK_SHELF;
+}
+
+export function getBookmarkShelfDefinition(
+  shelf: BookmarkShelf,
+): BookmarkShelfDefinition {
+  return BOOKMARK_SHELF_MAP[shelf];
+}
+
+export const BOOKMARK_SORT_MODES = ["delta", "recent", "stars"] as const;
+
+export type BookmarkSortMode = (typeof BOOKMARK_SORT_MODES)[number];
+
+export interface BookmarkSortModeDefinition {
+  readonly mode: BookmarkSortMode;
+  readonly label: string;
+}
+
+export const BOOKMARK_SORT_MODE_DEFINITIONS: readonly BookmarkSortModeDefinition[] =
+  [
+    { mode: "delta", label: "按涨幅" },
+    { mode: "recent", label: "按时间" },
+    { mode: "stars", label: "总星标" },
+  ];
+
+const BOOKMARK_SORT_MODE_MAP: Readonly<
+  Record<BookmarkSortMode, BookmarkSortModeDefinition>
+> = Object.fromEntries(
+  BOOKMARK_SORT_MODE_DEFINITIONS.map((definition) => [
+    definition.mode,
+    definition,
+  ]),
+) as Record<BookmarkSortMode, BookmarkSortModeDefinition>;
+
+export function isBookmarkSortMode(value: unknown): value is BookmarkSortMode {
+  return (
+    typeof value === "string" && Object.hasOwn(BOOKMARK_SORT_MODE_MAP, value)
+  );
+}
+
+export function getBookmarkSortModeDefinition(
+  mode: BookmarkSortMode,
+): BookmarkSortModeDefinition {
+  return BOOKMARK_SORT_MODE_MAP[mode];
+}
+
 export interface Bookmark {
   readonly slug: RepositorySlug;
   readonly owner: string;
@@ -16,6 +115,7 @@ export interface Bookmark {
   readonly primaryLanguage: string | null;
   readonly totalStars: number;
   readonly initialStars?: number;
+  readonly shelf?: BookmarkShelf;
   readonly description: string | null;
   readonly briefOneLine: string | null;
   readonly technologyTags: readonly string[];
@@ -25,6 +125,7 @@ export interface Bookmark {
 export interface EnrichedBookmark extends Bookmark {
   readonly isCurrentlyRanked: boolean;
   readonly initialStars: number;
+  readonly shelf: BookmarkShelf;
   readonly starsDeltaSinceBookmark: number;
   readonly starsGrowthPct: number | null;
   readonly latestRankedAt: string | null;
@@ -34,6 +135,7 @@ export interface BookmarkPortfolioSummary {
   readonly totalCount: number;
   readonly rankedCount: number;
   readonly totalWitnessedStarsDelta: number;
+  readonly shelfCounts: Readonly<Record<BookmarkShelf, number>>;
 }
 
 function resolveBookmarkInitialStars(
@@ -48,6 +150,7 @@ function resolveBookmarkInitialStars(
 export function createBookmarkFromRepository(
   repository: Repository,
   bookmarkedAt: string,
+  shelf: BookmarkShelf = DEFAULT_BOOKMARK_SHELF,
 ): Bookmark {
   const safeTotalStars = normalizeNonNegativeMetric(repository.totalStars);
   return {
@@ -57,6 +160,7 @@ export function createBookmarkFromRepository(
     primaryLanguage: repository.primaryLanguage,
     totalStars: safeTotalStars,
     initialStars: safeTotalStars,
+    shelf: normalizeBookmarkShelf(shelf),
     description: repository.description,
     briefOneLine: repository.brief?.oneLinePositioning ?? null,
     technologyTags: repository.brief?.technologyTags ?? [],
@@ -82,12 +186,46 @@ export function isRepositoryCurrentlyRanked(
 export function sortBookmarksNewestFirst<T extends Pick<Bookmark, "slug" | "bookmarkedAt">>(
   bookmarks: readonly T[],
 ): T[] {
+  return [...bookmarks].sort(compareBookmarksRecentFirst);
+}
+
+function compareBookmarksRecentFirst(
+  a: Pick<Bookmark, "slug" | "bookmarkedAt">,
+  b: Pick<Bookmark, "slug" | "bookmarkedAt">,
+): number {
+  const timeOrder = b.bookmarkedAt.localeCompare(a.bookmarkedAt);
+  if (timeOrder !== 0) {
+    return timeOrder;
+  }
+  return a.slug.localeCompare(b.slug);
+}
+
+export function sortEnrichedBookmarks(
+  bookmarks: readonly EnrichedBookmark[],
+  sortMode: BookmarkSortMode,
+): EnrichedBookmark[] {
+  if (sortMode === "recent") {
+    return sortBookmarksNewestFirst(bookmarks);
+  }
+
   return [...bookmarks].sort((a, b) => {
-    const timeOrder = b.bookmarkedAt.localeCompare(a.bookmarkedAt);
-    if (timeOrder !== 0) {
-      return timeOrder;
+    if (sortMode === "delta") {
+      const deltaDiff =
+        normalizeNonNegativeMetric(b.starsDeltaSinceBookmark) -
+        normalizeNonNegativeMetric(a.starsDeltaSinceBookmark);
+      if (deltaDiff !== 0) {
+        return deltaDiff;
+      }
+      return compareBookmarksRecentFirst(a, b);
     }
-    return a.slug.localeCompare(b.slug);
+
+    const starsDiff =
+      normalizeNonNegativeMetric(b.totalStars) -
+      normalizeNonNegativeMetric(a.totalStars);
+    if (starsDiff !== 0) {
+      return starsDiff;
+    }
+    return compareBookmarksRecentFirst(a, b);
   });
 }
 
@@ -117,14 +255,16 @@ export function mergeBookmarksWithRepositories(
     const starsGrowthPct =
       baselineStars > 0 ? (starsDeltaSinceBookmark / baselineStars) * 100 : null;
     const latestRankedAt = normalizeIsoTimestamp(repository?.latestRankedAt);
+    const shelf = normalizeBookmarkShelf(bookmark.shelf);
     const base = repository
-      ? createBookmarkFromRepository(repository, bookmark.bookmarkedAt)
+      ? createBookmarkFromRepository(repository, bookmark.bookmarkedAt, shelf)
       : bookmark;
 
     merged.push({
       ...base,
       totalStars: latestStars,
       initialStars: baselineStars,
+      shelf,
       isCurrentlyRanked: isRepositoryCurrentlyRanked(
         repository?.latestRankedAt,
         latestCycleCapturedAt,
@@ -167,6 +307,26 @@ export function filterBookmarks(
   });
 }
 
+export type BookmarkShelfFilter = "all" | BookmarkShelf;
+
+export interface BookmarkFilterOptions {
+  readonly shelf: BookmarkShelfFilter;
+  readonly keyword: string;
+}
+
+export function filterBookmarksByShelfAndKeyword(
+  bookmarks: readonly EnrichedBookmark[],
+  options: BookmarkFilterOptions,
+): EnrichedBookmark[] {
+  const shelfScoped =
+    options.shelf === "all"
+      ? bookmarks
+      : bookmarks.filter(
+          (bookmark) => normalizeBookmarkShelf(bookmark.shelf) === options.shelf,
+        );
+  return filterBookmarks(shelfScoped, options.keyword);
+}
+
 export function formatGrowthPercentage(
   growthPct: number | null | undefined,
 ): string {
@@ -191,6 +351,12 @@ export function summarizeBookmarkPortfolio(
 ): BookmarkPortfolioSummary {
   let rankedCount = 0;
   let totalWitnessedStarsDelta = 0;
+  const shelfCounts: Record<BookmarkShelf, number> = {
+    watch: 0,
+    try: 0,
+    "in-use": 0,
+    study: 0,
+  };
 
   for (const bookmark of bookmarks) {
     if (bookmark.isCurrentlyRanked) {
@@ -199,11 +365,14 @@ export function summarizeBookmarkPortfolio(
     totalWitnessedStarsDelta += normalizeNonNegativeMetric(
       bookmark.starsDeltaSinceBookmark,
     );
+    const shelf = normalizeBookmarkShelf(bookmark.shelf);
+    shelfCounts[shelf] += 1;
   }
 
   return {
     totalCount: bookmarks.length,
     rankedCount,
     totalWitnessedStarsDelta,
+    shelfCounts,
   };
 }

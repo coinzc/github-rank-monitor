@@ -24,12 +24,23 @@
           <text class="mono hero-owner">{{owner}}/</text>
           <text class="hero-name">{{name}}</text>
         </view>
-        <view
-          class="bookmark-btn {{isBookmarked ? 'bookmark-btn--active' : ''}}"
-          hover-class="press-chip"
-          bind:tap="onToggleBookmark"
-        >
-          <text>{{isBookmarked ? '★ 已锁定' : '☆ 收藏星标'}}</text>
+        <view class="hero-actions">
+          <view
+            class="bookmark-btn {{isBookmarked ? 'bookmark-btn--active' : ''}}"
+            hover-class="press-chip"
+            bind:tap="onToggleBookmark"
+          >
+            <text>{{isBookmarked ? '★ 已锁定' : '☆ 收藏星标'}}</text>
+          </view>
+          <view
+            wx:if="{{isBookmarked}}"
+            class="detail-shelf-chip detail-shelf-chip--{{bookmarkShelf}}"
+            hover-class="press-chip"
+            bind:tap="onOpenShelfSheet"
+          >
+            <text>{{bookmarkShelfIcon}} {{bookmarkShelfLabel}}</text>
+            <text class="detail-shelf-chip__caret">▾</text>
+          </view>
         </view>
       </view>
 
@@ -205,4 +216,13 @@
       {{homepage ? '转发好友' : '转发给好友'}}
     </button>
   </view>
+
+  <!-- Frosted 2x2 Tap-Only Preset Tactical Shelf Bottom Action Sheet -->
+  <shelf-sheet
+    visible="{{shelfSheetVisible}}"
+    repo-slug="{{slug}}"
+    current-shelf="{{bookmarkShelf}}"
+    bind:close="onCloseShelfSheet"
+    bind:select="onSelectBookmarkShelf"
+  />
 </view>

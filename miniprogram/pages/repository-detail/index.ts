@@ -1,9 +1,15 @@
 import {
+  DEFAULT_BOOKMARK_SHELF,
   PERIODS,
+  getBookmarkShelfDefinition,
   getPeriodDefinition,
+  isBookmarkShelf,
+  normalizeBookmarkShelf,
   projectTrajectorySeries,
   sanitizeHomepageUrl,
   toUtc8DateKey,
+  type Bookmark,
+  type BookmarkShelf,
   type Brief,
   type Period,
   type Repository,
@@ -12,9 +18,10 @@ import {
 } from "@github-rank-monitor/shared";
 import {
   addBookmark,
-  isBookmarkedInCache,
-  isRepositoryBookmarked,
+  getBookmarkInCache,
+  getRepositoryBookmark,
   removeBookmark,
+  updateBookmarkShelf,
 } from "../../services/bookmark-service";
 import { markRepositoryAsRead } from "../../services/read-marker-service";
 import { fetchRepositoryBySlug } from "../../services/repository-service";
@@ -60,6 +67,10 @@ interface DetailPageData {
   description: string;
   brief: Brief | null;
   isBookmarked: boolean;
+  bookmarkShelf: BookmarkShelf;
+  bookmarkShelfIcon: string;
+  bookmarkShelfLabel: string;
+  shelfSheetVisible: boolean;
   markedAsRead: boolean;
   totalStarsLabel: string;
   forksLabel: string;
@@ -78,7 +89,9 @@ interface DetailPageCustom {
   targetSlug: RepositorySlug | "";
   loadedRepository: Repository | null;
   bookmarkMutationCount: number;
+  shelfMutationSequence: number;
   bookmarkSyncInFlight: boolean;
+  shelfSyncInFlight: boolean;
   trajectorySeries: TrajectoryChartSeries | null;
   loadRepository(): Promise<void>;
   renderTrajectoryCanvas(): void;
@@ -87,6 +100,11 @@ interface DetailPageCustom {
     event: WechatMiniprogram.TouchEvent<{ metric?: TrajectoryChartMetric }>,
   ): void;
   onToggleBookmark(): Promise<void>;
+  onOpenShelfSheet(): void;
+  onCloseShelfSheet(): void;
+  onSelectBookmarkShelf(
+    event: WechatMiniprogram.CustomEvent<{ shelf?: BookmarkShelf }>,
+  ): Promise<void>;
   onCopyUrl(): void;
   onCopyHomepage(): void;
   onRetry(): void;
@@ -163,12 +181,37 @@ function copyToClipboard(data: string, toastTitle: string): void {
   });
 }
 
+function buildShelfViewState(shelf: BookmarkShelf): Pick<
+  DetailPageData,
+  "bookmarkShelf" | "bookmarkShelfIcon" | "bookmarkShelfLabel"
+> {
+  const normalized = normalizeBookmarkShelf(shelf);
+  const definition = getBookmarkShelfDefinition(normalized);
+  return {
+    bookmarkShelf: normalized,
+    bookmarkShelfIcon: definition.icon,
+    bookmarkShelfLabel: definition.label,
+  };
+}
+
+function buildBookmarkState(bookmark: Bookmark | null): Pick<
+  DetailPageData,
+  "isBookmarked" | "bookmarkShelf" | "bookmarkShelfIcon" | "bookmarkShelfLabel"
+> {
+  return {
+    isBookmarked: bookmark !== null,
+    ...buildShelfViewState(normalizeBookmarkShelf(bookmark?.shelf)),
+  };
+}
+
 Page<DetailPageData, DetailPageCustom>({
   activePeriod: "daily",
   targetSlug: "",
   loadedRepository: null,
   bookmarkMutationCount: 0,
+  shelfMutationSequence: 0,
   bookmarkSyncInFlight: false,
+  shelfSyncInFlight: false,
   trajectorySeries: null,
 
   data: {
@@ -190,6 +233,8 @@ Page<DetailPageData, DetailPageCustom>({
     description: "",
     brief: null,
     isBookmarked: false,
+    ...buildShelfViewState(DEFAULT_BOOKMARK_SHELF),
+    shelfSheetVisible: false,
     markedAsRead: false,
     totalStarsLabel: "",
     forksLabel: "",
@@ -219,14 +264,18 @@ Page<DetailPageData, DetailPageCustom>({
     }
 
     this.targetSlug = decodedSlug;
-    this.setData({ isBookmarked: isBookmarkedInCache(decodedSlug) });
+    this.setData(buildBookmarkState(getBookmarkInCache(decodedSlug)));
     void this.loadRepository();
   },
 
   onShow() {
     syncPageNavMetrics(this);
-    if (this.targetSlug && !this.bookmarkSyncInFlight) {
-      this.setData({ isBookmarked: isBookmarkedInCache(this.targetSlug) });
+    if (
+      this.targetSlug &&
+      !this.bookmarkSyncInFlight &&
+      !this.shelfSyncInFlight
+    ) {
+      this.setData(buildBookmarkState(getBookmarkInCache(this.targetSlug)));
     }
   },
 
@@ -266,15 +315,24 @@ Page<DetailPageData, DetailPageCustom>({
   },
 
   async onToggleBookmark() {
-    if (!this.loadedRepository || this.bookmarkSyncInFlight) {
+    if (
+      !this.loadedRepository ||
+      this.bookmarkSyncInFlight ||
+      this.shelfSyncInFlight
+    ) {
       return;
     }
 
-    const previous = this.data.isBookmarked;
-    const next = !previous;
+    const previousBookmarked = this.data.isBookmarked;
+    const previousShelf = this.data.bookmarkShelf;
+    const next = !previousBookmarked;
     this.bookmarkMutationCount += 1;
     this.bookmarkSyncInFlight = true;
-    this.setData({ isBookmarked: next });
+    this.setData({
+      isBookmarked: next,
+      shelfSheetVisible: false,
+      ...buildShelfViewState(DEFAULT_BOOKMARK_SHELF),
+    });
 
     try {
       if (next) {
@@ -286,13 +344,81 @@ Page<DetailPageData, DetailPageCustom>({
       }
     } catch (error) {
       console.error("Failed to toggle bookmark:", error);
-      this.setData({ isBookmarked: previous });
+      this.setData({
+        isBookmarked: previousBookmarked,
+        ...buildShelfViewState(previousShelf),
+      });
       wx.showToast({
         title: next ? "收藏失败，请重试" : "取消收藏失败，请重试",
         icon: "none",
       });
     } finally {
       this.bookmarkSyncInFlight = false;
+    }
+  },
+
+  onOpenShelfSheet() {
+    if (
+      !this.data.isBookmarked ||
+      !this.loadedRepository ||
+      this.bookmarkSyncInFlight
+    ) {
+      return;
+    }
+    this.setData({ shelfSheetVisible: true });
+  },
+
+  onCloseShelfSheet() {
+    if (!this.data.shelfSheetVisible) {
+      return;
+    }
+    this.setData({ shelfSheetVisible: false });
+  },
+
+  async onSelectBookmarkShelf(event) {
+    const nextShelf = event.detail?.shelf;
+    this.setData({ shelfSheetVisible: false });
+
+    if (
+      !this.loadedRepository ||
+      !this.data.isBookmarked ||
+      this.bookmarkSyncInFlight ||
+      !isBookmarkShelf(nextShelf)
+    ) {
+      return;
+    }
+
+    const previousShelf = this.data.bookmarkShelf;
+    if (previousShelf === nextShelf) {
+      return;
+    }
+
+    const token = ++this.shelfMutationSequence;
+    this.bookmarkMutationCount += 1;
+    this.shelfSyncInFlight = true;
+    this.setData(buildShelfViewState(nextShelf));
+
+    try {
+      await updateBookmarkShelf(this.loadedRepository.slug, nextShelf);
+      const definition = getBookmarkShelfDefinition(nextShelf);
+      wx.showToast({
+        title: `已移至 ${definition.icon} ${definition.label}`,
+        icon: "none",
+      });
+    } catch (error) {
+      console.error(
+        "Failed to update bookmark shelf on detail page:",
+        this.loadedRepository.slug,
+        error,
+      );
+      if (this.data.isBookmarked && this.shelfMutationSequence === token) {
+        this.setData(buildShelfViewState(previousShelf));
+      }
+      wx.showToast({ title: "货架归类失败，请重试", icon: "none" });
+    } finally {
+      if (this.shelfMutationSequence === token) {
+        this.shelfSyncInFlight = false;
+      }
     }
   },
 
@@ -373,8 +499,8 @@ Page<DetailPageData, DetailPageCustom>({
 
     try {
       const mutationSnapshot = this.bookmarkMutationCount;
-      const bookmarkPromise = isRepositoryBookmarked(this.targetSlug).catch(
-        () => isBookmarkedInCache(this.targetSlug as RepositorySlug),
+      const bookmarkPromise = getRepositoryBookmark(this.targetSlug).catch(
+        () => getBookmarkInCache(this.targetSlug as RepositorySlug),
       );
       const repository = await fetchRepositoryBySlug(this.targetSlug);
       if (!repository) {
@@ -442,9 +568,9 @@ Page<DetailPageData, DetailPageCustom>({
         },
       );
 
-      void bookmarkPromise.then((bookmarked) => {
+      void bookmarkPromise.then((bookmark) => {
         if (mutationSnapshot === this.bookmarkMutationCount) {
-          this.setData({ isBookmarked: bookmarked });
+          this.setData(buildBookmarkState(bookmark));
         }
       });
     } catch (error) {

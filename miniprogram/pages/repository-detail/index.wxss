@@ -73,6 +73,14 @@
   line-height: 1.2;
 }
 
+.hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
+
 .bookmark-btn {
   flex-shrink: 0;
   padding: 12rpx 24rpx;
@@ -90,6 +98,49 @@
   color: var(--beacon-gold);
   font-weight: 700;
   box-shadow: 0 0 20rpx -6rpx rgba(255, 181, 71, 0.45);
+}
+
+.detail-shelf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background-color: rgba(155, 190, 245, 0.1);
+  border: 1rpx solid var(--rim-subtle);
+  color: var(--ink-secondary);
+  font-size: 21rpx;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.detail-shelf-chip__caret {
+  font-size: 18rpx;
+  opacity: 0.72;
+}
+
+.detail-shelf-chip--try {
+  background-color: rgba(255, 193, 69, 0.14);
+  border-color: rgba(255, 193, 69, 0.42);
+  color: var(--beacon-gold);
+}
+
+.detail-shelf-chip--in-use {
+  background-color: rgba(59, 139, 255, 0.16);
+  border-color: rgba(59, 139, 255, 0.44);
+  color: var(--signal-cyan);
+}
+
+.detail-shelf-chip--study {
+  background-color: rgba(159, 122, 234, 0.16);
+  border-color: rgba(183, 148, 246, 0.44);
+  color: #cbb2ff;
+}
+
+.detail-shelf-chip--watch {
+  background-color: rgba(155, 190, 245, 0.1);
+  border-color: var(--rim-subtle);
+  color: var(--ink-secondary);
 }
 
 .hero-meta-row {
