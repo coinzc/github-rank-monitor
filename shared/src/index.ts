@@ -76,6 +76,8 @@ export {
   normalizePinnedLanguageScopes,
   orderLanguageScopes,
   partitionLanguageScopes,
+  pinLanguageScopeToTop,
+  reorderPinnedLanguageScope,
   togglePinnedLanguageScope,
   type ReaderPreferences,
 } from "./preferences";

@@ -157,3 +157,41 @@ export function movePinnedLanguageScope(
   }
   return reordered;
 }
+
+export function reorderPinnedLanguageScope(
+  pinnedScopes: readonly LanguageScope[],
+  fromIndex: number,
+  toIndex: number,
+): LanguageScope[] {
+  const normalized = normalizePinnedLanguageScopes(pinnedScopes);
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= normalized.length ||
+    toIndex >= normalized.length ||
+    fromIndex === toIndex
+  ) {
+    return normalized;
+  }
+
+  const reordered = [...normalized];
+  const [moved] = reordered.splice(fromIndex, 1);
+  if (moved !== undefined) {
+    reordered.splice(toIndex, 0, moved);
+  }
+  return reordered;
+}
+
+export function pinLanguageScopeToTop(
+  pinnedScopes: readonly LanguageScope[],
+  scope: LanguageScope,
+): LanguageScope[] {
+  const normalized = normalizePinnedLanguageScopes(pinnedScopes);
+  const currentIndex = normalized.indexOf(scope);
+  if (currentIndex <= 0) {
+    return normalized;
+  }
+  return reorderPinnedLanguageScope(normalized, currentIndex, 0);
+}

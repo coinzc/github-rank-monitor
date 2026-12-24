@@ -6,6 +6,8 @@ import {
   normalizePinnedLanguageScopes,
   orderLanguageScopes,
   partitionLanguageScopes,
+  pinLanguageScopeToTop,
+  reorderPinnedLanguageScope,
   togglePinnedLanguageScope,
 } from "../src/index";
 
@@ -136,5 +138,49 @@ describe("Pinned Language Scope preferences", () => {
       "rust",
       "go",
     ]);
+  });
+
+  test("reorders pinned Language Scopes by index for drag-to-reorder without mutating input", () => {
+    const original = ["python", "typescript", "go", "rust"] as const;
+    const copy = [...original];
+
+    // Drag down (0 -> 2)
+    expect(reorderPinnedLanguageScope(copy, 0, 2)).toEqual([
+      "typescript",
+      "go",
+      "python",
+      "rust",
+    ]);
+    // Drag up (3 -> 1)
+    expect(reorderPinnedLanguageScope(copy, 3, 1)).toEqual([
+      "python",
+      "rust",
+      "typescript",
+      "go",
+    ]);
+    // Same index or invalid/out-of-range indices are no-ops
+    expect(reorderPinnedLanguageScope(copy, 1, 1)).toEqual([...original]);
+    expect(reorderPinnedLanguageScope(copy, -1, 2)).toEqual([...original]);
+    expect(reorderPinnedLanguageScope(copy, 2, 10)).toEqual([...original]);
+    expect(reorderPinnedLanguageScope(copy, 0, Number.NaN)).toEqual([...original]);
+    expect(copy).toEqual([...original]);
+  });
+
+  test("pins an existing Language Scope to the top slot safely", () => {
+    const original = ["python", "typescript", "go", "rust"] as const;
+    const copy = [...original];
+
+    expect(pinLanguageScopeToTop(copy, "go")).toEqual([
+      "go",
+      "python",
+      "typescript",
+      "rust",
+    ]);
+    // Already first is a no-op
+    expect(pinLanguageScopeToTop(copy, "python")).toEqual([...original]);
+    // Unpinned or 'all' scope is a no-op
+    expect(pinLanguageScopeToTop(copy, "swift")).toEqual([...original]);
+    expect(pinLanguageScopeToTop(copy, "all")).toEqual([...original]);
+    expect(copy).toEqual([...original]);
   });
 });

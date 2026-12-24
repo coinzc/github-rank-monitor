@@ -9,23 +9,23 @@
       style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
     >
       <view class="masthead-brand">
-        <text class="masthead-title">雷达校准台</text>
+        <text class="masthead-title">偏好与记录</text>
       </view>
     </view>
 
     <view class="me-status-row">
-      <text class="me-status-desc">个人观测偏好 · 微信云端静默隔离同步</text>
-      <text class="mono num me-status-metrics">{{pinnedScopes.length}} 频段 · {{totalReadCount}} 已读</text>
+      <text class="me-status-desc">自动绑定当前微信云端同步 · 清理缓存不丢失</text>
+      <text class="mono num me-status-metrics">{{pinnedScopes.length}} 个置顶 · {{totalReadCount}} 条已读</text>
     </view>
   </view>
 
   <view class="me-body">
-    <!-- Section 1: Pinned Language Channels -->
+    <!-- Section 1: Pinned Language Scopes (Drag-to-Reorder) -->
     <view id="pinned-languages-section" class="astral-card section-panel">
       <view class="section-header">
-        <view>
-          <text class="section-title">置顶语言频段</text>
-          <text class="section-subtitle">「全部」固定首位，已置顶频段按顺序展示在榜单页最前</text>
+        <view class="section-header__copy">
+          <text class="section-title">置顶语言</text>
+          <text class="section-subtitle">「全部」固定首位，按住左侧 ≡ 可拖拽调整展示顺序</text>
         </view>
         <view
           class="text-action"
@@ -49,43 +49,49 @@
       </view>
 
       <block wx:else>
-        <view class="pinned-list" wx:if="{{pinnedScopes.length > 0}}">
+        <view
+          class="pinned-list {{isDraggingPinned ? 'pinned-list--dragging' : ''}}"
+          wx:if="{{pinnedScopes.length > 0}}"
+        >
           <view
-            class="astral-well pinned-row"
+            class="astral-well pinned-row {{item.isDragging ? 'pinned-row--dragging' : ''}}"
+            style="{{item.rowStyle}}"
             wx:for="{{pinnedScopes}}"
             wx:key="scope"
           >
             <view class="pinned-info">
-              <text class="mono num pinned-order">{{item.channelCode}}</text>
+              <view
+                class="drag-handle {{pinnedScopes.length <= 1 ? 'drag-handle--disabled' : ''}}"
+                data-scope="{{item.scope}}"
+                data-index="{{index}}"
+                catch:touchstart="onPinnedDragStart"
+                catch:touchmove="onPinnedDragMove"
+                catch:touchend="onPinnedDragEnd"
+                catch:touchcancel="onPinnedDragCancel"
+              >
+                <view class="ui-icon ui-icon--sm ui-icon--grip drag-handle__icon" />
+              </view>
               <view class="lang-dot" style="background-color: {{item.dotColor}};" />
               <text class="pinned-label">{{item.label}}</text>
             </view>
+
             <view class="pinned-actions">
               <view
-                class="icon-action {{index === 0 ? 'icon-action--disabled' : ''}}"
-                hover-class="{{index === 0 ? '' : 'press-chip'}}"
+                wx:if="{{index > 0}}"
+                class="pin-top-btn"
+                hover-class="press-chip"
                 data-scope="{{item.scope}}"
-                data-direction="up"
-                bind:tap="onMovePinnedScope"
+                bind:tap="onPinScopeToTop"
               >
-                ↑
+                置顶
               </view>
               <view
-                class="icon-action {{index === pinnedScopes.length - 1 ? 'icon-action--disabled' : ''}}"
-                hover-class="{{index === pinnedScopes.length - 1 ? '' : 'press-chip'}}"
-                data-scope="{{item.scope}}"
-                data-direction="down"
-                bind:tap="onMovePinnedScope"
-              >
-                ↓
-              </view>
-              <view
-                class="icon-action icon-action--remove"
+                class="remove-lang-btn"
                 hover-class="press-danger"
                 data-scope="{{item.scope}}"
                 bind:tap="onToggleLanguageScope"
               >
-                ×
+                移除
               </view>
             </view>
           </view>
@@ -96,7 +102,7 @@
         </view>
 
         <view class="unpinned-block" wx:if="{{unpinnedScopes.length > 0}}">
-          <text class="sub-label">点击添加置顶频段</text>
+          <text class="sub-label">点击添加置顶语言</text>
           <view class="scope-pool">
             <view
               class="scope-chip"
@@ -114,11 +120,11 @@
       </block>
     </view>
 
-    <!-- Section 2: Read Marker History & Clear All -->
+    <!-- Section 2: Enriched Read Marker History & Single-Item Unread -->
     <view class="astral-card section-panel">
       <view class="section-header">
-        <view>
-          <text class="section-title">已读记录管理</text>
+        <view class="section-header__copy">
+          <text class="section-title">已读记录</text>
           <text class="section-subtitle">{{readCountLabel}} · 7 天后新上榜将自动恢复未读</text>
         </view>
       </view>
@@ -148,21 +154,45 @@
             data-slug="{{item.slug}}"
             bind:tap="onTapReadMarker"
           >
-            <view class="history-identity">
-              <text class="eyebrow" wx:if="{{item.owner}}">{{item.owner}}/</text>
-              <text class="history-name">{{item.name}}</text>
+            <view class="history-main">
+              <view class="history-top-line">
+                <view
+                  class="lang-dot history-lang-dot {{item.languageColor ? '' : 'history-lang-dot--fallback'}}"
+                  style="{{item.languageColor ? 'background-color: ' + item.languageColor + ';' : ''}}"
+                />
+                <text class="history-slug"><text class="history-owner" wx:if="{{item.owner}}">{{item.owner}}/</text><text class="history-name">{{item.name}}</text></text>
+              </view>
+              <text class="history-summary" wx:if="{{item.summary}}">{{item.summary}}</text>
+              <text class="num history-time">{{item.lastReadAtLabel}}</text>
             </view>
-            <text class="num history-time">{{item.lastReadAtLabel}}</text>
+
+            <view
+              class="unread-action-btn"
+              hover-class="press-chip"
+              hover-stop-propagation
+              data-slug="{{item.slug}}"
+              catch:tap="onUnmarkRead"
+            >
+              <view class="ui-icon ui-icon--sm ui-icon--eye unread-action-btn__icon" />
+              <text>恢复未读</text>
+            </view>
           </view>
         </view>
 
-        <view
-          class="expand-toggle"
-          wx:if="{{hasMoreReadMarkers}}"
-          hover-class="press-chip"
-          bind:tap="onShowMoreReadMarkers"
-        >
-          展开更多（剩余 {{totalReadCount - visibleReadMarkers.length}} 条）
+        <view class="history-footer">
+          <view
+            class="load-more-btn"
+            wx:if="{{hasMoreReadMarkers}}"
+            hover-class="press"
+            bind:tap="onShowMoreReadMarkers"
+          >
+            加载更多（剩余 {{totalReadCount - visibleReadMarkers.length}} 条）
+          </view>
+          <view class="footer-end-wrap" wx:else>
+            <view class="footer-rule" />
+            <text class="footer-end">已显示全部已读记录</text>
+            <view class="footer-rule" />
+          </view>
         </view>
 
         <view class="danger-footer">
@@ -177,10 +207,10 @@
       </block>
     </view>
 
-    <!-- Section 3: About & Dual-Window Orbital Scan Schedule -->
+    <!-- Section 3: About, Update Schedule & Native WeChat Feedback -->
     <view class="astral-card section-panel">
       <view class="section-header section-header--compact">
-        <text class="section-title">关于与扫描时刻表</text>
+        <text class="section-title">关于与更新时刻表</text>
       </view>
 
       <view class="about-list">
@@ -190,7 +220,7 @@
         </view>
 
         <view class="about-entry">
-          <text class="about-key">每日双窗口扫描与归档（北京时间 UTC+8）</text>
+          <text class="about-key">每日双窗口自动更新（北京时间 UTC+8）</text>
           <view class="astral-well scan-timeline">
             <view class="timeline-step">
               <text class="num timeline-time timeline-time--cobalt">08:00</text>
@@ -199,18 +229,18 @@
                 <view class="timeline-line" />
               </view>
               <view class="timeline-body">
-                <text class="timeline-title">早间雷达扫描最新榜单</text>
-                <text class="timeline-desc">同步当日日榜、周榜与月榜快照并刷新顶部扫描时间</text>
+                <text class="timeline-title">早间同步最新榜单</text>
+                <text class="timeline-desc">更新当日日榜、周榜与月榜快照及顶部更新时间戳</text>
               </view>
             </view>
 
             <view class="timeline-step">
               <text class="num timeline-time timeline-time--gold">20:00</text>
               <view class="timeline-track">
-                <text class="timeline-star">✦</text>
+                <view class="ui-icon ui-icon--sm ui-icon--spark timeline-star-icon" />
               </view>
               <view class="timeline-body">
-                <text class="timeline-title">晚间扫描并定稿永久归档</text>
+                <text class="timeline-title">晚间同步并定稿永久归档</text>
                 <text class="timeline-desc">最近 7 天保留每次采集快照，更早日期自动保留每日一份永久历史归档供按日期回看</text>
               </view>
             </view>
@@ -219,7 +249,21 @@
 
         <view class="about-entry">
           <text class="about-key">状态同步</text>
-          <text class="about-value">置顶语言偏好、收藏列表与已读记录均按当前微信账号静默隔离存储于云端，跨设备自动同步。</text>
+          <text class="about-value">置顶语言、收藏列表与已读记录均自动绑定当前微信账号云端同步，清理缓存或更换设备不丢失。</text>
+        </view>
+
+        <view class="feedback-entry">
+          <button
+            class="feedback-btn"
+            hover-class="press"
+            open-type="feedback"
+          >
+            <view class="feedback-btn__left">
+              <view class="ui-icon ui-icon--feedback feedback-btn__icon" />
+              <text class="feedback-btn__label">问题反馈与建议</text>
+            </view>
+            <view class="ui-icon ui-icon--sm ui-icon--chevron-right feedback-btn__chevron" />
+          </button>
         </view>
       </view>
     </view>
