@@ -62,7 +62,6 @@
             <view class="pinned-info">
               <view
                 class="drag-handle {{pinnedScopes.length <= 1 ? 'drag-handle--disabled' : ''}}"
-                data-scope="{{item.scope}}"
                 data-index="{{index}}"
                 catch:touchstart="onPinnedDragStart"
                 catch:touchmove="onPinnedDragMove"
@@ -255,7 +254,7 @@
         <view class="feedback-entry">
           <button
             class="feedback-btn"
-            hover-class="press"
+            hover-class="feedback-btn--pressed"
             open-type="feedback"
           >
             <view class="feedback-btn__left">

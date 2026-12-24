@@ -108,11 +108,11 @@
   min-height: var(--touch-primary);
   padding: 8rpx 12rpx 8rpx 8rpx;
   z-index: 1;
-  will-change: transform;
 }
 
 .pinned-list--dragging .pinned-row {
   transition: transform 160ms var(--ease-out);
+  will-change: transform;
 }
 
 .pinned-row--dragging {
@@ -196,7 +196,7 @@
 }
 
 .press-danger {
-  background-color: var(--redshift-soft) !important;
+  background-color: var(--astral-well) !important;
   border-color: var(--redshift-coral) !important;
   color: var(--redshift-coral) !important;
 }
@@ -552,6 +552,7 @@
 }
 
 .feedback-btn {
+  box-sizing: border-box;
   width: 100%;
   min-height: var(--touch-primary);
   margin: 0;
@@ -565,6 +566,16 @@
   justify-content: space-between;
   line-height: 1.3;
   text-align: left;
+  transition:
+    background-color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out),
+    transform var(--dur-press) var(--ease-out);
+}
+
+.feedback-btn--pressed {
+  background-color: var(--astral-well);
+  border-color: var(--rim-strong);
+  transform: scale(0.99);
 }
 
 .feedback-btn::after {

@@ -134,6 +134,31 @@ export function togglePinnedLanguageScope(
   return [...normalized, scope];
 }
 
+function moveItemByIndex(
+  items: readonly LanguageScope[],
+  fromIndex: number,
+  toIndex: number,
+): LanguageScope[] {
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  ) {
+    return [...items];
+  }
+
+  const reordered = [...items];
+  const [moved] = reordered.splice(fromIndex, 1);
+  if (moved !== undefined) {
+    reordered.splice(toIndex, 0, moved);
+  }
+  return reordered;
+}
+
 export function movePinnedLanguageScope(
   pinnedScopes: readonly LanguageScope[],
   scope: LanguageScope,
@@ -146,16 +171,7 @@ export function movePinnedLanguageScope(
   }
 
   const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
-  if (targetIndex < 0 || targetIndex >= normalized.length) {
-    return normalized;
-  }
-
-  const reordered = [...normalized];
-  const [moved] = reordered.splice(currentIndex, 1);
-  if (moved !== undefined) {
-    reordered.splice(targetIndex, 0, moved);
-  }
-  return reordered;
+  return moveItemByIndex(normalized, currentIndex, targetIndex);
 }
 
 export function reorderPinnedLanguageScope(
@@ -163,25 +179,11 @@ export function reorderPinnedLanguageScope(
   fromIndex: number,
   toIndex: number,
 ): LanguageScope[] {
-  const normalized = normalizePinnedLanguageScopes(pinnedScopes);
-  if (
-    !Number.isInteger(fromIndex) ||
-    !Number.isInteger(toIndex) ||
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= normalized.length ||
-    toIndex >= normalized.length ||
-    fromIndex === toIndex
-  ) {
-    return normalized;
-  }
-
-  const reordered = [...normalized];
-  const [moved] = reordered.splice(fromIndex, 1);
-  if (moved !== undefined) {
-    reordered.splice(toIndex, 0, moved);
-  }
-  return reordered;
+  return moveItemByIndex(
+    normalizePinnedLanguageScopes(pinnedScopes),
+    fromIndex,
+    toIndex,
+  );
 }
 
 export function pinLanguageScopeToTop(
@@ -193,5 +195,5 @@ export function pinLanguageScopeToTop(
   if (currentIndex <= 0) {
     return normalized;
   }
-  return reorderPinnedLanguageScope(normalized, currentIndex, 0);
+  return moveItemByIndex(normalized, currentIndex, 0);
 }
