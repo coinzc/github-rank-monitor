@@ -148,10 +148,13 @@
           class="language-filter-scroll"
           scroll-x
           enable-flex
+          scroll-with-animation
+          scroll-into-view="{{languageScrollIntoView}}"
           show-scrollbar="{{false}}"
         >
           <view class="language-filter-track">
             <view
+              id="lang-filter-{{item.scope}}"
               class="lang-filter-pill {{activeLanguageScope === item.scope ? 'lang-filter-pill--active' : ''}}"
               hover-class="press-chip"
               wx:for="{{languageFilterOptions}}"
@@ -250,7 +253,7 @@
                 <text
                   wx:for="{{item.ownerSegments}}"
                   wx:for-item="seg"
-                  wx:key="index"
+                  wx:key="key"
                   class="{{seg.matched ? 'hl-match' : ''}}"
                 >{{seg.text}}</text><text>/</text>
               </view>
@@ -258,7 +261,7 @@
                 <text
                   wx:for="{{item.nameSegments}}"
                   wx:for-item="seg"
-                  wx:key="index"
+                  wx:key="key"
                   class="{{seg.matched ? 'hl-match' : ''}}"
                 >{{seg.text}}</text>
               </view>
@@ -283,7 +286,7 @@
               <text
                 wx:for="{{item.summarySegments}}"
                 wx:for-item="seg"
-                wx:key="index"
+                wx:key="key"
                 class="{{seg.matched ? 'hl-match' : ''}}"
               >{{seg.text}}</text>
             </block>
@@ -300,7 +303,7 @@
               <text
                 wx:for="{{tag.segments}}"
                 wx:for-item="seg"
-                wx:key="index"
+                wx:key="key"
                 class="{{seg.matched ? 'hl-match' : ''}}"
               >{{seg.text}}</text>
             </view>

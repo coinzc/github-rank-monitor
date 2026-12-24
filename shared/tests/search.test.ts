@@ -4,6 +4,7 @@ import {
   SEARCH_PAGE_SIZE,
   SEARCH_SORT_MODES,
   SEARCH_SORT_MODE_DEFINITIONS,
+  buildHighlightedSlugSegments,
   buildHighlightedTextSegments,
   buildRepositorySearchIndex,
   computeSearchPagination,
@@ -146,6 +147,35 @@ describe("buildHighlightedTextSegments", () => {
     expect(buildHighlightedTextSegments("astral-sh/ruff", "golang")).toEqual([
       { text: "astral-sh/ruff", matched: false },
     ]);
+  });
+
+  test("highlights owner/name queries cleanly across the slash boundary", () => {
+    expect(
+      buildHighlightedSlugSegments("Vercel", "Next.js", "vercel/next.js"),
+    ).toEqual({
+      ownerSegments: [{ text: "Vercel", matched: true }],
+      nameSegments: [{ text: "Next.js", matched: true }],
+    });
+
+    expect(
+      buildHighlightedSlugSegments("astral-sh", "ruff", "sh/ru"),
+    ).toEqual({
+      ownerSegments: [
+        { text: "astral-", matched: false },
+        { text: "sh", matched: true },
+      ],
+      nameSegments: [
+        { text: "ru", matched: true },
+        { text: "ff", matched: false },
+      ],
+    });
+
+    expect(
+      buildHighlightedSlugSegments("astral-sh", "ruff", "ruff"),
+    ).toEqual({
+      ownerSegments: [{ text: "astral-sh", matched: false }],
+      nameSegments: [{ text: "ruff", matched: true }],
+    });
   });
 });
 

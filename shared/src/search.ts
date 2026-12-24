@@ -54,6 +54,11 @@ export interface HighlightedTextSegment {
   readonly matched: boolean;
 }
 
+export interface HighlightedSlugSegments {
+  readonly ownerSegments: readonly HighlightedTextSegment[];
+  readonly nameSegments: readonly HighlightedTextSegment[];
+}
+
 function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -239,6 +244,47 @@ export function buildHighlightedTextSegments(
   }
 
   return segments.length > 0 ? segments : [{ text, matched: false }];
+}
+
+export function buildHighlightedSlugSegments(
+  owner: string,
+  name: string,
+  rawQuery: string,
+): HighlightedSlugSegments {
+  const fullSlug = `${owner}/${name}`;
+  const fullSegments = buildHighlightedTextSegments(fullSlug, rawQuery);
+  const slashIndex = owner.length;
+  const ownerSegments: HighlightedTextSegment[] = [];
+  const nameSegments: HighlightedTextSegment[] = [];
+
+  let offset = 0;
+  for (const segment of fullSegments) {
+    const start = offset;
+    const end = offset + segment.text.length;
+    offset = end;
+
+    if (end <= slashIndex) {
+      ownerSegments.push(segment);
+      continue;
+    }
+
+    if (start > slashIndex) {
+      nameSegments.push(segment);
+      continue;
+    }
+
+    const beforeSlash = segment.text.slice(0, slashIndex - start);
+    if (beforeSlash.length > 0) {
+      ownerSegments.push({ text: beforeSlash, matched: segment.matched });
+    }
+
+    const afterSlash = segment.text.slice(slashIndex - start + 1);
+    if (afterSlash.length > 0) {
+      nameSegments.push({ text: afterSlash, matched: segment.matched });
+    }
+  }
+
+  return { ownerSegments, nameSegments };
 }
 
 function normalizeRecentQueryEntry(raw: unknown): string {

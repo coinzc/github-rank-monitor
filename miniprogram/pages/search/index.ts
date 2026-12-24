@@ -1,6 +1,7 @@
 import {
   LANGUAGE_SCOPE_DEFINITIONS,
   SEARCH_SORT_MODE_DEFINITIONS,
+  buildHighlightedSlugSegments,
   buildHighlightedTextSegments,
   getLanguageScopeDefinition,
   isLanguageScope,
@@ -60,9 +61,13 @@ interface LanguageFilterOption {
   readonly color: string;
 }
 
+interface DisplayTextSegment extends HighlightedTextSegment {
+  readonly key: number;
+}
+
 interface DisplayHighlightedTag {
   readonly text: string;
-  readonly segments: readonly HighlightedTextSegment[];
+  readonly segments: readonly DisplayTextSegment[];
 }
 
 interface DisplaySearchResult {
@@ -70,14 +75,14 @@ interface DisplaySearchResult {
   readonly slug: RepositorySlug;
   readonly owner: string;
   readonly name: string;
-  readonly ownerSegments: readonly HighlightedTextSegment[];
-  readonly nameSegments: readonly HighlightedTextSegment[];
+  readonly ownerSegments: readonly DisplayTextSegment[];
+  readonly nameSegments: readonly DisplayTextSegment[];
   readonly primaryLanguage: string;
   readonly languageColor: string;
   readonly totalStarsLabel: string;
   readonly latestRankedLabel: string;
   readonly displaySummary: string;
-  readonly summarySegments: readonly HighlightedTextSegment[];
+  readonly summarySegments: readonly DisplayTextSegment[];
   readonly hasBrief: boolean;
   readonly displayTags: readonly DisplayHighlightedTag[];
   readonly isRead: boolean;
@@ -131,6 +136,7 @@ interface SearchPageData extends NavMetricsData {
   sortModeOptions: readonly SearchSortModeDefinition[];
   activeLanguageScope: LanguageScope;
   activeLanguageLabel: string;
+  languageScrollIntoView: string;
   languageFilterOptions: readonly LanguageFilterOption[];
   recentSearches: readonly string[];
   suggestionGroups: readonly SuggestionGroup[];
@@ -151,13 +157,16 @@ interface SearchPageCustom {
   repositoriesByDocId: Map<string, Repository>;
   inFlightBookmarkSlugs: Set<string>;
   isPageActive: boolean;
+  isUnloaded: boolean;
   clearDebounceTimer(): void;
   buildRequestKey(
     query: string,
     sortMode: SearchSortMode,
     scope: LanguageScope,
   ): string;
+  applyLanguageScope(scope: LanguageScope, triggerSearch?: boolean): void;
   syncReaderBadges(): void;
+  syncRecentSearches(): void;
   hydrateReaderCaches(): void;
   resetToIdle(clearQuery: boolean): void;
   scheduleSearch(rawQuery: string): void;
@@ -209,6 +218,31 @@ function buildRecoveryKeywords(rawQuery: string): string[] {
   ).slice(0, 5);
 }
 
+function toDisplaySegments(
+  segments: readonly HighlightedTextSegment[],
+): DisplayTextSegment[] {
+  return segments.map((segment, index) => ({
+    key: index,
+    text: segment.text,
+    matched: segment.matched,
+  }));
+}
+
+function areStringListsEqual(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function toDisplayResult(
   repository: Repository,
   activeQuery: string,
@@ -232,23 +266,32 @@ function toDisplayResult(
     .slice(0, 3)
     .map((tag) => ({
       text: tag,
-      segments: buildHighlightedTextSegments(tag, activeQuery),
+      segments: toDisplaySegments(
+        buildHighlightedTextSegments(tag, activeQuery),
+      ),
     }));
+  const slugSegments = buildHighlightedSlugSegments(
+    repository.owner,
+    repository.name,
+    activeQuery,
+  );
 
   return {
     docId,
     slug: repository.slug,
     owner: repository.owner,
     name: repository.name,
-    ownerSegments: buildHighlightedTextSegments(repository.owner, activeQuery),
-    nameSegments: buildHighlightedTextSegments(repository.name, activeQuery),
+    ownerSegments: toDisplaySegments(slugSegments.ownerSegments),
+    nameSegments: toDisplaySegments(slugSegments.nameSegments),
     primaryLanguage: repository.primaryLanguage ?? "",
     languageColor: getLanguageColor(repository.primaryLanguage),
     totalStarsLabel,
     latestRankedLabel: formatUtc8MonthDay(repository.latestRankedAt),
     displaySummary,
     summarySegments: displaySummary
-      ? buildHighlightedTextSegments(displaySummary, activeQuery)
+      ? toDisplaySegments(
+          buildHighlightedTextSegments(displaySummary, activeQuery),
+        )
       : [],
     hasBrief: Boolean(briefOneLineText),
     displayTags,
@@ -267,6 +310,7 @@ Page<SearchPageData, SearchPageCustom>({
   repositoriesByDocId: new Map<string, Repository>(),
   inFlightBookmarkSlugs: new Set<string>(),
   isPageActive: false,
+  isUnloaded: false,
 
   data: {
     ...DEFAULT_NAV_METRICS_DATA,
@@ -278,6 +322,7 @@ Page<SearchPageData, SearchPageCustom>({
     sortModeOptions: SEARCH_SORT_MODE_DEFINITIONS,
     activeLanguageScope: "all",
     activeLanguageLabel: getLanguageScopeDefinition("all").label,
+    languageScrollIntoView: "",
     languageFilterOptions: LANGUAGE_FILTER_OPTIONS,
     recentSearches: [],
     suggestionGroups: SUGGESTION_GROUPS,
@@ -290,6 +335,7 @@ Page<SearchPageData, SearchPageCustom>({
 
   onLoad(options?: Record<string, string | undefined>) {
     this.isPageActive = true;
+    this.isUnloaded = false;
     this.loadedDocIds = new Set<string>();
     this.repositoriesByDocId = new Map<string, Repository>();
     this.inFlightBookmarkSlugs = new Set<string>();
@@ -316,6 +362,8 @@ Page<SearchPageData, SearchPageCustom>({
       sortMode: initialSortMode,
       activeLanguageScope: initialScope,
       activeLanguageLabel: getLanguageScopeDefinition(initialScope).label,
+      languageScrollIntoView:
+        initialScope !== "all" ? `lang-filter-${initialScope}` : "",
       recoveryKeywords: buildRecoveryKeywords(initialQuery),
       ...(initialQuery ? { query: initialQuery, autoFocus: false } : {}),
     });
@@ -330,15 +378,18 @@ Page<SearchPageData, SearchPageCustom>({
   onShow() {
     this.isPageActive = true;
     syncPageNavMetrics(this);
+    this.syncRecentSearches();
     this.syncReaderBadges();
   },
 
   onHide() {
     this.isPageActive = false;
+    this.clearDebounceTimer();
   },
 
   onUnload() {
     this.isPageActive = false;
+    this.isUnloaded = true;
     this.clearDebounceTimer();
     this.requestSequence += 1;
     this.loadedDocIds.clear();
@@ -361,11 +412,33 @@ Page<SearchPageData, SearchPageCustom>({
     return `${normalizeSearchQuery(query).normalizedQuery}|${sortMode}|${scope}`;
   },
 
+  applyLanguageScope(scope, triggerSearch = true) {
+    if (scope === this.data.activeLanguageScope) {
+      return;
+    }
+    this.clearDebounceTimer();
+    this.setData({
+      activeLanguageScope: scope,
+      activeLanguageLabel: getLanguageScopeDefinition(scope).label,
+      languageScrollIntoView: `lang-filter-${scope}`,
+    });
+    if (triggerSearch && !normalizeSearchQuery(this.data.query).isEmpty) {
+      void this.executeSearch(this.data.query, 0);
+    }
+  },
+
+  syncRecentSearches() {
+    const latest = loadRecentSearchQueries();
+    if (!areStringListsEqual(latest, this.data.recentSearches)) {
+      this.setData({ recentSearches: latest });
+    }
+  },
+
   hydrateReaderCaches() {
     if (!isBookmarksHydrated()) {
       void ensureBookmarksHydrated()
         .then(() => {
-          if (this.isPageActive) {
+          if (!this.isUnloaded) {
             this.syncReaderBadges();
           }
         })
@@ -377,7 +450,7 @@ Page<SearchPageData, SearchPageCustom>({
     if (!isReadMarkersHydrated()) {
       void ensureReadMarkersHydrated()
         .then(() => {
-          if (this.isPageActive) {
+          if (!this.isUnloaded) {
             this.syncReaderBadges();
           }
         })
@@ -422,6 +495,9 @@ Page<SearchPageData, SearchPageCustom>({
     this.setData({
       status: "idle",
       ...(clearQuery ? { query: "" } : {}),
+      activeLanguageScope: "all",
+      activeLanguageLabel: getLanguageScopeDefinition("all").label,
+      languageScrollIntoView: "lang-filter-all",
       results: [],
       hasMore: false,
       loadingMore: false,
@@ -482,7 +558,13 @@ Page<SearchPageData, SearchPageCustom>({
       return;
     }
     this.clearDebounceTimer();
-    this.setData({ query: keyword, autoFocus: false });
+    this.setData({
+      query: keyword,
+      autoFocus: false,
+      activeLanguageScope: "all",
+      activeLanguageLabel: getLanguageScopeDefinition("all").label,
+      languageScrollIntoView: "lang-filter-all",
+    });
     void this.executeSearch(keyword, 0, { recordRecent: true });
   },
 
@@ -500,34 +582,14 @@ Page<SearchPageData, SearchPageCustom>({
 
   onSelectLanguageScope(event) {
     const nextScope = event.currentTarget.dataset.scope;
-    if (
-      !isLanguageScope(nextScope) ||
-      nextScope === this.data.activeLanguageScope
-    ) {
+    if (!isLanguageScope(nextScope)) {
       return;
     }
-    this.clearDebounceTimer();
-    this.setData({
-      activeLanguageScope: nextScope,
-      activeLanguageLabel: getLanguageScopeDefinition(nextScope).label,
-    });
-    if (!normalizeSearchQuery(this.data.query).isEmpty) {
-      void this.executeSearch(this.data.query, 0);
-    }
+    this.applyLanguageScope(nextScope, true);
   },
 
   onClearLanguageFilter() {
-    if (this.data.activeLanguageScope === "all") {
-      return;
-    }
-    this.clearDebounceTimer();
-    this.setData({
-      activeLanguageScope: "all",
-      activeLanguageLabel: getLanguageScopeDefinition("all").label,
-    });
-    if (!normalizeSearchQuery(this.data.query).isEmpty) {
-      void this.executeSearch(this.data.query, 0);
-    }
+    this.applyLanguageScope("all", true);
   },
 
   async onToggleBookmark(event) {
@@ -554,12 +616,18 @@ Page<SearchPageData, SearchPageCustom>({
             slug,
             hydrationError,
           );
-          wx.showToast({
-            title: "收藏状态同步中，请稍后重试",
-            icon: "none",
-          });
+          if (this.isPageActive) {
+            wx.showToast({
+              title: "收藏状态同步中，请稍后重试",
+              icon: "none",
+            });
+          }
           return;
         }
+      }
+
+      if (this.isUnloaded) {
+        return;
       }
 
       wasBookmarked = isSlugBookmarkedInCache(slug);
@@ -569,18 +637,20 @@ Page<SearchPageData, SearchPageCustom>({
       this.syncReaderBadges();
 
       await syncPromise;
-      if (this.isPageActive) {
+      if (!this.isUnloaded) {
         this.syncReaderBadges();
       }
     } catch (error) {
       console.error("Failed to toggle bookmark in search:", slug, error);
-      if (this.isPageActive) {
+      if (!this.isUnloaded) {
         this.syncReaderBadges();
       }
-      wx.showToast({
-        title: wasBookmarked ? "取消收藏失败，请重试" : "收藏失败，请重试",
-        icon: "none",
-      });
+      if (this.isPageActive) {
+        wx.showToast({
+          title: wasBookmarked ? "取消收藏失败，请重试" : "收藏失败，请重试",
+          icon: "none",
+        });
+      }
     } finally {
       this.inFlightBookmarkSlugs.delete(slug);
     }
@@ -615,8 +685,10 @@ Page<SearchPageData, SearchPageCustom>({
     if (!slug) {
       return;
     }
-    if (this.data.query.trim()) {
-      const nextRecent = saveRecentSearchQuery(this.data.query);
+    this.clearDebounceTimer();
+    const queryToRecord = this.activeExecutedQuery.trim();
+    if (queryToRecord) {
+      const nextRecent = saveRecentSearchQuery(queryToRecord);
       this.setData({ recentSearches: nextRecent });
     }
     wx.navigateTo({
@@ -666,7 +738,7 @@ Page<SearchPageData, SearchPageCustom>({
         sortBy: sortMode,
         primaryLanguage,
       });
-      if (requestId !== this.requestSequence || !this.isPageActive) {
+      if (requestId !== this.requestSequence || this.isUnloaded) {
         return;
       }
 
@@ -697,27 +769,23 @@ Page<SearchPageData, SearchPageCustom>({
         return;
       }
 
-      const recentPatch =
-        isInitialPage && !options.recordRecent
-          ? { recentSearches: saveRecentSearchQuery(rawQuery) }
-          : {};
-
       this.setData({
         status: "ready",
         results: combined,
         hasMore: response.hasMore,
         loadingMore: false,
-        ...recentPatch,
       });
     } catch (error) {
-      if (requestId !== this.requestSequence || !this.isPageActive) {
+      if (requestId !== this.requestSequence || this.isUnloaded) {
         return;
       }
 
       console.error("Repository search failed:", rawQuery, pageIndex, error);
       if (!isInitialPage) {
         this.setData({ loadingMore: false });
-        wx.showToast({ title: "加载更多失败，请重试", icon: "none" });
+        if (this.isPageActive) {
+          wx.showToast({ title: "加载更多失败，请重试", icon: "none" });
+        }
         return;
       }
 
