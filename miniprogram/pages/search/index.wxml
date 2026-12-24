@@ -1,8 +1,30 @@
 <view class="search-page">
-  <!-- Focused Deep-Space Search Console -->
-  <view class="search-console">
+  <!-- Unified Polar Masthead with Adaptive Back Capsule & Search Console -->
+  <view
+    class="polar-masthead search-masthead"
+    style="padding-top: {{navTopPx}}px;"
+  >
+    <view
+      class="masthead-bar search-nav-bar"
+      style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
+    >
+      <view
+        class="back-pill"
+        hover-class="press-chip"
+        bind:tap="onNavigateBack"
+      >
+        <text wx:if="{{canNavigateBack}}" class="back-pill__icon">‹</text>
+        <view
+          wx:else
+          class="ui-icon ui-icon--sm ui-icon--radar back-pill__radar"
+        />
+        <text class="back-pill__label">{{canNavigateBack ? '返回' : '首页榜单'}}</text>
+      </view>
+      <text class="masthead-title search-nav-title">搜索收录仓库</text>
+    </view>
+
     <view class="search-input-box search-console-box">
-      <view class="icon-search" />
+      <view class="ui-icon ui-icon--sm ui-icon--search search-console-icon" />
       <input
         class="search-input"
         type="text"
@@ -15,29 +37,70 @@
         bindconfirm="onConfirmSearch"
       />
       <view
-        class="search-clear"
+        class="search-clear-btn"
         wx:if="{{query}}"
         hover-class="press-chip"
         bind:tap="onClearQuery"
       >
-        清空
+        <view class="ui-icon ui-icon--sm ui-icon--close search-clear-btn__icon" />
+        <text>清空</text>
       </view>
     </view>
   </view>
 
-  <!-- Idle Frequency Matrix Panels -->
+  <!-- Idle View: Scope Guidance, Local Recent Searches, and Curated Suggestions -->
   <view class="idle-panel" wx:if="{{status === 'idle'}}">
-    <text class="idle-title">在已收录的星图库里检索</text>
-    <text class="idle-subtitle">支持按 owner/name、编程语言、技术标签或中文速览关键词实时匹配</text>
+    <view class="scope-notice">
+      <view class="ui-icon ui-icon--sm ui-icon--radar scope-notice__icon" />
+      <view class="scope-notice__body">
+        <text class="scope-notice__title">检索范围涵盖曾登上 GitHub Trending 的已收录仓库</text>
+        <text class="scope-notice__desc">支持按 owner/name、编程语言、技术标签或中文速览实时匹配</text>
+      </view>
+    </view>
 
+    <!-- Local Recent Search History -->
+    <view
+      class="astral-card suggestion-card recent-card"
+      wx:if="{{recentSearches.length > 0}}"
+    >
+      <view class="suggestion-head suggestion-head--between">
+        <view class="suggestion-head__left">
+          <view class="ui-icon ui-icon--sm ui-icon--search suggestion-icon suggestion-icon--muted" />
+          <text class="suggestion-group-title">最近搜索</text>
+        </view>
+        <view
+          class="recent-clear-btn"
+          hover-class="press-chip"
+          bind:tap="onClearRecentSearches"
+        >
+          清空
+        </view>
+      </view>
+      <view class="suggestion-list">
+        <view
+          class="suggestion-chip suggestion-chip--recent"
+          hover-class="press-chip"
+          wx:for="{{recentSearches}}"
+          wx:key="*this"
+          data-keyword="{{item}}"
+          bind:tap="onTapSuggestion"
+        >
+          {{item}}
+        </view>
+      </view>
+    </view>
+
+    <!-- Curated Language & Topic Suggestions -->
     <view class="suggestion-groups">
       <view
         class="astral-card suggestion-card"
         wx:for="{{suggestionGroups}}"
-        wx:key="code"
+        wx:key="id"
       >
         <view class="suggestion-head">
-          <text class="mono suggestion-code suggestion-code--{{item.tone}}">{{item.code}}</text>
+          <view
+            class="ui-icon ui-icon--sm ui-icon--{{item.iconName}} suggestion-icon suggestion-icon--{{item.tone}}"
+          />
           <text class="suggestion-group-title">{{item.label}}</text>
         </view>
         <view class="suggestion-list">
@@ -57,75 +120,238 @@
     </view>
   </view>
 
-  <view class="state-container" wx:elif="{{status === 'loading'}}">
-    <t-loading theme="circular" size="48rpx" text="正在扫描星图索引..." layout="vertical" />
-  </view>
+  <!-- Active Query View: Compact Toolbar + Results / States -->
+  <block wx:else>
+    <view class="results-toolbar">
+      <view class="toolbar-top">
+        <text class="num toolbar-count" wx:if="{{status === 'ready'}}">已加载 {{results.length}}{{hasMore ? '+' : ''}} 个仓库</text>
+        <text class="num toolbar-count" wx:elif="{{status === 'empty'}}">找到 0 个匹配仓库</text>
+        <text class="toolbar-count" wx:elif="{{status === 'loading'}}">正在检索收录仓库...</text>
+        <text class="toolbar-count" wx:else>检索暂时失败</text>
 
-  <view class="state-container" wx:elif="{{status === 'error'}}">
-    <t-empty icon="error-circle" description="{{errorMessage}}" />
-    <view class="action-wrap">
-      <t-button theme="primary" size="small" bind:tap="onRetry">重新搜索</t-button>
+        <view class="sort-toggle">
+          <view
+            class="sort-pill {{sortMode === item.mode ? 'sort-pill--active' : ''}}"
+            hover-class="press-chip"
+            wx:for="{{sortModeOptions}}"
+            wx:key="mode"
+            data-sort="{{item.mode}}"
+            bind:tap="onSelectSortMode"
+          >
+            {{item.label}}
+          </view>
+        </view>
+      </view>
+
+      <view class="language-filter-wrap">
+        <scroll-view
+          class="language-filter-scroll"
+          scroll-x
+          enable-flex
+          show-scrollbar="{{false}}"
+        >
+          <view class="language-filter-track">
+            <view
+              class="lang-filter-pill {{activeLanguageScope === item.scope ? 'lang-filter-pill--active' : ''}}"
+              hover-class="press-chip"
+              wx:for="{{languageFilterOptions}}"
+              wx:key="scope"
+              data-scope="{{item.scope}}"
+              bind:tap="onSelectLanguageScope"
+            >
+              <view
+                wx:if="{{item.color}}"
+                class="lang-dot"
+                style="background-color: {{item.color}};"
+              />
+              <text>{{item.label}}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="language-filter-fade" />
+      </view>
     </view>
-  </view>
 
-  <view class="state-container" wx:elif="{{status === 'empty'}}">
-    <t-empty icon="search" description="未找到匹配的已收录仓库" />
-  </view>
+    <view class="state-container" wx:if="{{status === 'loading'}}">
+      <t-loading
+        theme="circular"
+        size="48rpx"
+        text="正在检索收录仓库..."
+        layout="vertical"
+      />
+    </view>
 
-  <!-- Search Result Cards -->
-  <view class="results-section" wx:else>
-    <view class="result-list">
-      <view
-        class="astral-card result-card"
-        hover-class="press"
-        wx:for="{{results}}"
-        wx:key="slug"
-        data-slug="{{item.slug}}"
-        bind:tap="onTapResult"
-      >
-        <view class="result-top">
-          <text class="eyebrow">{{item.owner}}/</text>
-          <text class="repo-title">{{item.name}}</text>
+    <view class="state-container" wx:elif="{{status === 'error'}}">
+      <t-empty icon="error-circle" description="{{errorMessage}}" />
+      <view class="action-wrap">
+        <t-button theme="primary" size="small" bind:tap="onRetry">重新搜索</t-button>
+      </view>
+    </view>
+
+    <!-- Actionable Zero-Result Recovery State -->
+    <view class="empty-recovery" wx:elif="{{status === 'empty'}}">
+      <view class="astral-card empty-card">
+        <view class="empty-card__icon-wrap">
+          <view class="ui-icon ui-icon--lg ui-icon--search empty-card__icon" />
+        </view>
+        <text class="empty-card__title">未找到匹配的已收录仓库</text>
+        <text class="empty-card__desc">检索范围涵盖曾登上 GitHub Trending 的已收录仓库。{{activeLanguageScope !== 'all' ? '当前已限定主语言为「' + activeLanguageLabel + '」，可尝试清除语言筛选或更换关键词。' : '建议缩短关键词、使用英文仓库名或尝试下方热门方向。'}}</text>
+
+        <view class="empty-actions">
+          <view
+            wx:if="{{activeLanguageScope !== 'all'}}"
+            class="recovery-btn recovery-btn--primary"
+            hover-class="press-chip"
+            bind:tap="onClearLanguageFilter"
+          >
+            清除语言筛选
+          </view>
+          <view
+            class="recovery-btn"
+            hover-class="press-chip"
+            bind:tap="onClearQuery"
+          >
+            清空搜索词
+          </view>
         </view>
 
-        <text class="result-desc {{item.hasBrief ? '' : 'result-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
-
-        <view class="result-meta">
-          <view class="result-meta-cluster">
+        <view class="empty-suggestions" wx:if="{{recoveryKeywords.length > 0}}">
+          <text class="empty-suggestions__label">试试相关关键词</text>
+          <view class="suggestion-list empty-suggestions__list">
             <view
-              wx:if="{{item.primaryLanguage}}"
-              class="lang-dot"
-              style="background-color: {{item.languageColor}};"
-            />
-            <text class="num result-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
+              class="suggestion-chip"
+              hover-class="press-chip"
+              wx:for="{{recoveryKeywords}}"
+              wx:key="*this"
+              data-keyword="{{item}}"
+              bind:tap="onTapSuggestion"
+            >
+              {{item}}
+            </view>
           </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- Search Result Cards with Safe Keyword Highlighting & Quick Bookmark -->
+    <view class="results-section" wx:else>
+      <view class="result-list">
+        <view
+          class="astral-card result-card {{item.isRead ? 'result-card--read' : ''}}"
+          hover-class="press"
+          wx:for="{{results}}"
+          wx:key="slug"
+          data-slug="{{item.slug}}"
+          bind:tap="onTapResult"
+        >
+          <view class="result-header">
+            <view class="result-identity">
+              <view class="eyebrow result-owner">
+                <text
+                  wx:for="{{item.ownerSegments}}"
+                  wx:for-item="seg"
+                  wx:key="index"
+                  class="{{seg.matched ? 'hl-match' : ''}}"
+                >{{seg.text}}</text><text>/</text>
+              </view>
+              <view class="repo-title result-name">
+                <text
+                  wx:for="{{item.nameSegments}}"
+                  wx:for-item="seg"
+                  wx:key="index"
+                  class="{{seg.matched ? 'hl-match' : ''}}"
+                >{{seg.text}}</text>
+              </view>
+            </view>
+
+            <view
+              class="result-bookmark-btn {{item.isBookmarked ? 'result-bookmark-btn--active' : ''}}"
+              hover-class="press-chip"
+              hover-stop-propagation
+              data-slug="{{item.slug}}"
+              catch:tap="onToggleBookmark"
+            >
+              <view
+                class="ui-icon ui-icon--sm {{item.isBookmarked ? 'ui-icon--bookmark' : 'ui-icon--bookmark-outline'}}"
+              />
+              <text>{{item.isBookmarked ? '已收藏' : '收藏'}}</text>
+            </view>
+          </view>
+
+          <view class="result-desc {{item.hasBrief ? '' : 'result-desc--fallback'}}">
+            <block wx:if="{{item.summarySegments.length > 0}}">
+              <text
+                wx:for="{{item.summarySegments}}"
+                wx:for-item="seg"
+                wx:key="index"
+                class="{{seg.matched ? 'hl-match' : ''}}"
+              >{{seg.text}}</text>
+            </block>
+            <text wx:else>暂无仓库简介</text>
+          </view>
+
           <view class="result-tags" wx:if="{{item.displayTags.length > 0}}">
-            <text
+            <view
               class="mono mini-tag"
               wx:for="{{item.displayTags}}"
               wx:for-item="tag"
-              wx:key="*this"
-            >{{tag}}</text>
+              wx:key="text"
+            >
+              <text
+                wx:for="{{tag.segments}}"
+                wx:for-item="seg"
+                wx:key="index"
+                class="{{seg.matched ? 'hl-match' : ''}}"
+              >{{seg.text}}</text>
+            </view>
+          </view>
+
+          <view class="result-footer">
+            <view class="result-meta-cluster">
+              <view
+                wx:if="{{item.primaryLanguage}}"
+                class="lang-dot"
+                style="background-color: {{item.languageColor}};"
+              />
+              <text class="num result-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
+              <text
+                class="num result-meta-sep"
+                wx:if="{{item.latestRankedLabel}}"
+              >·</text>
+              <text
+                class="num result-ranked-date"
+                wx:if="{{item.latestRankedLabel}}"
+              >最近上榜 {{item.latestRankedLabel}}</text>
+            </view>
+
+            <view class="result-status-pills" wx:if="{{item.isRead}}">
+              <text class="status-pill status-pill--read">已读</text>
+            </view>
           </view>
         </view>
       </view>
-    </view>
 
-    <view class="footer-loader">
-      <t-loading wx:if="{{loadingMore}}" theme="circular" size="36rpx" text="正在加载更多..." />
-      <view
-        class="load-more-btn"
-        wx:elif="{{hasMore}}"
-        hover-class="press"
-        bind:tap="onLoadMore"
-      >
-        加载更多
-      </view>
-      <view class="footer-end-wrap" wx:else>
-        <view class="footer-rule" />
-        <text class="footer-end">已显示全部匹配结果</text>
-        <view class="footer-rule" />
+      <view class="footer-loader">
+        <t-loading
+          wx:if="{{loadingMore}}"
+          theme="circular"
+          size="36rpx"
+          text="正在加载更多..."
+        />
+        <view
+          class="load-more-btn"
+          wx:elif="{{hasMore}}"
+          hover-class="press"
+          bind:tap="onLoadMore"
+        >
+          加载更多
+        </view>
+        <view class="footer-end-wrap" wx:else>
+          <view class="footer-rule" />
+          <text class="footer-end">已显示全部匹配结果</text>
+          <view class="footer-rule" />
+        </view>
       </view>
     </view>
-  </view>
+  </block>
 </view>

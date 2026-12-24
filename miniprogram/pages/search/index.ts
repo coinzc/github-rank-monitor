@@ -1,58 +1,140 @@
 import {
+  LANGUAGE_SCOPE_DEFINITIONS,
+  SEARCH_SORT_MODE_DEFINITIONS,
+  buildHighlightedTextSegments,
+  getLanguageScopeDefinition,
+  isLanguageScope,
+  isSearchSortMode,
   normalizeSearchQuery,
   repositoryDocId,
+  resolvePrimaryLanguageForScope,
+  type HighlightedTextSegment,
+  type LanguageScope,
   type Repository,
   type RepositorySlug,
+  type SearchSortMode,
+  type SearchSortModeDefinition,
 } from "@github-rank-monitor/shared";
-import { searchCollectedRepositories } from "../../services/search-service";
-import { formatCompactNumber } from "../../utils/format";
+import {
+  addBookmark,
+  ensureBookmarksHydrated,
+  isBookmarksHydrated,
+  isSlugBookmarkedInCache,
+  removeBookmark,
+} from "../../services/bookmark-service";
+import {
+  ensureReadMarkersHydrated,
+  getCachedReadMarkers,
+  isReadMarkersHydrated,
+} from "../../services/read-marker-service";
+import {
+  clearRecentSearchQueries,
+  loadRecentSearchQueries,
+  saveRecentSearchQuery,
+  searchCollectedRepositories,
+} from "../../services/search-service";
+import { formatCompactNumber, formatUtc8MonthDay } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
+import {
+  DEFAULT_NAV_METRICS_DATA,
+  getNavMetricsData,
+  syncPageNavMetrics,
+  type NavMetricsData,
+} from "../../utils/nav-metrics";
 
 type SearchStatus = "idle" | "loading" | "ready" | "empty" | "error";
 
 const SEARCH_DEBOUNCE_MS = 350;
 
 interface SuggestionGroup {
-  readonly code: string;
+  readonly id: string;
   readonly label: string;
+  readonly iconName: string;
   readonly tone: "cobalt" | "gold";
   readonly keywords: readonly string[];
 }
 
+interface LanguageFilterOption {
+  readonly scope: LanguageScope;
+  readonly label: string;
+  readonly color: string;
+}
+
+interface DisplayHighlightedTag {
+  readonly text: string;
+  readonly segments: readonly HighlightedTextSegment[];
+}
+
+interface DisplaySearchResult {
+  readonly docId: string;
+  readonly slug: RepositorySlug;
+  readonly owner: string;
+  readonly name: string;
+  readonly ownerSegments: readonly HighlightedTextSegment[];
+  readonly nameSegments: readonly HighlightedTextSegment[];
+  readonly primaryLanguage: string;
+  readonly languageColor: string;
+  readonly totalStarsLabel: string;
+  readonly latestRankedLabel: string;
+  readonly displaySummary: string;
+  readonly summarySegments: readonly HighlightedTextSegment[];
+  readonly hasBrief: boolean;
+  readonly displayTags: readonly DisplayHighlightedTag[];
+  readonly isRead: boolean;
+  readonly isBookmarked: boolean;
+}
+
 const SUGGESTION_GROUPS: readonly SuggestionGroup[] = [
   {
-    code: "FREQ.01",
-    label: "热门语言频段",
+    id: "languages",
+    label: "主流编程语言",
+    iconName: "sliders",
     tone: "cobalt",
     keywords: ["TypeScript", "Python", "Rust", "Go", "C++", "Vue"],
   },
   {
-    code: "FREQ.02",
-    label: "技术方向与场景",
+    id: "topics",
+    label: "热门技术方向",
+    iconName: "spark",
     tone: "gold",
     keywords: ["Agent", "CLI", "终端", "知识库", "自动化", "3D"],
   },
 ];
 
-interface DisplaySearchResult {
-  readonly slug: RepositorySlug;
-  readonly owner: string;
-  readonly name: string;
-  readonly primaryLanguage: string;
-  readonly languageColor: string;
-  readonly totalStarsLabel: string;
-  readonly description: string;
-  readonly briefOneLineText: string;
-  readonly displaySummary: string;
-  readonly hasBrief: boolean;
-  readonly displayTags: readonly string[];
+const RECOVERY_KEYWORDS: readonly string[] = [
+  "Agent",
+  "CLI",
+  "Python",
+  "TypeScript",
+  "Rust",
+  "Go",
+];
+
+const LANGUAGE_FILTER_OPTIONS: readonly LanguageFilterOption[] =
+  LANGUAGE_SCOPE_DEFINITIONS.map((definition) => ({
+    scope: definition.scope,
+    label: definition.label,
+    color:
+      definition.scope === "all" ? "" : getLanguageColor(definition.scope),
+  }));
+
+interface ExecuteSearchOptions {
+  readonly recordRecent?: boolean;
 }
 
-interface SearchPageData {
+interface SearchPageData extends NavMetricsData {
+  canNavigateBack: boolean;
   status: SearchStatus;
   query: string;
   autoFocus: boolean;
+  sortMode: SearchSortMode;
+  sortModeOptions: readonly SearchSortModeDefinition[];
+  activeLanguageScope: LanguageScope;
+  activeLanguageLabel: string;
+  languageFilterOptions: readonly LanguageFilterOption[];
+  recentSearches: readonly string[];
   suggestionGroups: readonly SuggestionGroup[];
+  recoveryKeywords: readonly string[];
   results: DisplaySearchResult[];
   hasMore: boolean;
   loadingMore: boolean;
@@ -64,17 +146,44 @@ interface SearchPageCustom {
   requestSequence: number;
   currentPage: number;
   activeExecutedQuery: string;
+  activeRequestKey: string;
   loadedDocIds: Set<string>;
+  repositoriesByDocId: Map<string, Repository>;
+  inFlightBookmarkSlugs: Set<string>;
+  isPageActive: boolean;
   clearDebounceTimer(): void;
+  buildRequestKey(
+    query: string,
+    sortMode: SearchSortMode,
+    scope: LanguageScope,
+  ): string;
+  syncReaderBadges(): void;
+  hydrateReaderCaches(): void;
   resetToIdle(clearQuery: boolean): void;
   scheduleSearch(rawQuery: string): void;
-  executeSearch(rawQuery: string, pageIndex: number): Promise<void>;
+  executeSearch(
+    rawQuery: string,
+    pageIndex: number,
+    options?: ExecuteSearchOptions,
+  ): Promise<void>;
+  onNavigateBack(): void;
   onQueryInput(event: WechatMiniprogram.Input): void;
   onConfirmSearch(): void;
   onClearQuery(): void;
+  onClearRecentSearches(): void;
   onTapSuggestion(
     event: WechatMiniprogram.TouchEvent<{ keyword?: string }>,
   ): void;
+  onSelectSortMode(
+    event: WechatMiniprogram.TouchEvent<{ sort?: SearchSortMode }>,
+  ): void;
+  onSelectLanguageScope(
+    event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
+  ): void;
+  onClearLanguageFilter(): void;
+  onToggleBookmark(
+    event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
+  ): Promise<void>;
   onLoadMore(): void;
   onRetry(): void;
   onTapResult(
@@ -93,7 +202,19 @@ function safeDecodeParam(raw: string | undefined): string {
   }
 }
 
-function toDisplayResult(repository: Repository): DisplaySearchResult {
+function buildRecoveryKeywords(rawQuery: string): string[] {
+  const normalized = normalizeSearchQuery(rawQuery).normalizedQuery;
+  return RECOVERY_KEYWORDS.filter(
+    (keyword) => keyword.toLowerCase() !== normalized,
+  ).slice(0, 5);
+}
+
+function toDisplayResult(
+  repository: Repository,
+  activeQuery: string,
+  readMarkerDocIds: ReadonlyMap<string, unknown>,
+): DisplaySearchResult {
+  const docId = repositoryDocId(repository.slug);
   const totalStarsLabel = formatCompactNumber(repository.totalStars);
   const briefOneLineText =
     typeof repository.brief?.oneLinePositioning === "string"
@@ -103,22 +224,36 @@ function toDisplayResult(repository: Repository): DisplaySearchResult {
     typeof repository.description === "string"
       ? repository.description.trim()
       : "";
-  const tags = repository.brief?.technologyTags?.length
+  const displaySummary = briefOneLineText || fallbackDesc;
+  const rawTags = repository.brief?.technologyTags?.length
     ? repository.brief.technologyTags
     : repository.topics;
+  const displayTags: DisplayHighlightedTag[] = rawTags
+    .slice(0, 3)
+    .map((tag) => ({
+      text: tag,
+      segments: buildHighlightedTextSegments(tag, activeQuery),
+    }));
 
   return {
+    docId,
     slug: repository.slug,
     owner: repository.owner,
     name: repository.name,
+    ownerSegments: buildHighlightedTextSegments(repository.owner, activeQuery),
+    nameSegments: buildHighlightedTextSegments(repository.name, activeQuery),
     primaryLanguage: repository.primaryLanguage ?? "",
     languageColor: getLanguageColor(repository.primaryLanguage),
     totalStarsLabel,
-    description: fallbackDesc,
-    briefOneLineText,
-    displaySummary: briefOneLineText || fallbackDesc,
+    latestRankedLabel: formatUtc8MonthDay(repository.latestRankedAt),
+    displaySummary,
+    summarySegments: displaySummary
+      ? buildHighlightedTextSegments(displaySummary, activeQuery)
+      : [],
     hasBrief: Boolean(briefOneLineText),
-    displayTags: tags.slice(0, 3),
+    displayTags,
+    isRead: readMarkerDocIds.has(docId),
+    isBookmarked: isSlugBookmarkedInCache(repository.slug),
   };
 }
 
@@ -127,13 +262,26 @@ Page<SearchPageData, SearchPageCustom>({
   requestSequence: 0,
   currentPage: 0,
   activeExecutedQuery: "",
+  activeRequestKey: "",
   loadedDocIds: new Set<string>(),
+  repositoriesByDocId: new Map<string, Repository>(),
+  inFlightBookmarkSlugs: new Set<string>(),
+  isPageActive: false,
 
   data: {
+    ...DEFAULT_NAV_METRICS_DATA,
+    canNavigateBack: true,
     status: "idle",
     query: "",
     autoFocus: true,
+    sortMode: "stars",
+    sortModeOptions: SEARCH_SORT_MODE_DEFINITIONS,
+    activeLanguageScope: "all",
+    activeLanguageLabel: getLanguageScopeDefinition("all").label,
+    languageFilterOptions: LANGUAGE_FILTER_OPTIONS,
+    recentSearches: [],
     suggestionGroups: SUGGESTION_GROUPS,
+    recoveryKeywords: RECOVERY_KEYWORDS.slice(0, 5),
     results: [],
     hasMore: false,
     loadingMore: false,
@@ -141,21 +289,61 @@ Page<SearchPageData, SearchPageCustom>({
   },
 
   onLoad(options?: Record<string, string | undefined>) {
+    this.isPageActive = true;
     this.loadedDocIds = new Set<string>();
+    this.repositoriesByDocId = new Map<string, Repository>();
+    this.inFlightBookmarkSlugs = new Set<string>();
     this.activeExecutedQuery = "";
+    this.activeRequestKey = "";
     this.currentPage = 0;
 
+    const canNavigateBack = getCurrentPages().length > 1;
+    const recentSearches = loadRecentSearchQueries();
     const initialQuery = safeDecodeParam(options?.q);
+    const decodedSort = safeDecodeParam(options?.sort);
+    const decodedScope = safeDecodeParam(options?.scope);
+    const initialSortMode: SearchSortMode = isSearchSortMode(decodedSort)
+      ? decodedSort
+      : "stars";
+    const initialScope: LanguageScope = isLanguageScope(decodedScope)
+      ? decodedScope
+      : "all";
+
+    this.setData({
+      ...getNavMetricsData(),
+      canNavigateBack,
+      recentSearches,
+      sortMode: initialSortMode,
+      activeLanguageScope: initialScope,
+      activeLanguageLabel: getLanguageScopeDefinition(initialScope).label,
+      recoveryKeywords: buildRecoveryKeywords(initialQuery),
+      ...(initialQuery ? { query: initialQuery, autoFocus: false } : {}),
+    });
+
+    this.hydrateReaderCaches();
+
     if (initialQuery) {
-      this.setData({ query: initialQuery, autoFocus: false });
-      void this.executeSearch(initialQuery, 0);
+      void this.executeSearch(initialQuery, 0, { recordRecent: true });
     }
   },
 
+  onShow() {
+    this.isPageActive = true;
+    syncPageNavMetrics(this);
+    this.syncReaderBadges();
+  },
+
+  onHide() {
+    this.isPageActive = false;
+  },
+
   onUnload() {
+    this.isPageActive = false;
     this.clearDebounceTimer();
     this.requestSequence += 1;
     this.loadedDocIds.clear();
+    this.repositoriesByDocId.clear();
+    this.inFlightBookmarkSlugs.clear();
   },
 
   onReachBottom() {
@@ -169,12 +357,68 @@ Page<SearchPageData, SearchPageCustom>({
     }
   },
 
+  buildRequestKey(query, sortMode, scope) {
+    return `${normalizeSearchQuery(query).normalizedQuery}|${sortMode}|${scope}`;
+  },
+
+  hydrateReaderCaches() {
+    if (!isBookmarksHydrated()) {
+      void ensureBookmarksHydrated()
+        .then(() => {
+          if (this.isPageActive) {
+            this.syncReaderBadges();
+          }
+        })
+        .catch((error) => {
+          console.warn("Search bookmark hydration failed:", error);
+        });
+    }
+
+    if (!isReadMarkersHydrated()) {
+      void ensureReadMarkersHydrated()
+        .then(() => {
+          if (this.isPageActive) {
+            this.syncReaderBadges();
+          }
+        })
+        .catch((error) => {
+          console.warn("Search read-marker hydration failed:", error);
+        });
+    }
+  },
+
+  syncReaderBadges() {
+    if (this.data.results.length === 0) {
+      return;
+    }
+    const readMarkers = getCachedReadMarkers();
+    let changed = false;
+    const updatedResults = this.data.results.map((item) => {
+      const nextRead = readMarkers.has(item.docId);
+      const nextBookmarked = isSlugBookmarkedInCache(item.slug);
+      if (nextRead === item.isRead && nextBookmarked === item.isBookmarked) {
+        return item;
+      }
+      changed = true;
+      return {
+        ...item,
+        isRead: nextRead,
+        isBookmarked: nextBookmarked,
+      };
+    });
+    if (changed) {
+      this.setData({ results: updatedResults });
+    }
+  },
+
   resetToIdle(clearQuery) {
     this.clearDebounceTimer();
     this.requestSequence += 1;
     this.currentPage = 0;
     this.activeExecutedQuery = "";
+    this.activeRequestKey = "";
     this.loadedDocIds.clear();
+    this.repositoriesByDocId.clear();
     this.setData({
       status: "idle",
       ...(clearQuery ? { query: "" } : {}),
@@ -182,6 +426,7 @@ Page<SearchPageData, SearchPageCustom>({
       hasMore: false,
       loadingMore: false,
       errorMessage: "",
+      recoveryKeywords: buildRecoveryKeywords(""),
     });
   },
 
@@ -199,6 +444,18 @@ Page<SearchPageData, SearchPageCustom>({
     }, SEARCH_DEBOUNCE_MS);
   },
 
+  onNavigateBack() {
+    if (this.data.canNavigateBack) {
+      wx.navigateBack({
+        fail: () => {
+          wx.switchTab({ url: "/pages/board/index" });
+        },
+      });
+      return;
+    }
+    wx.switchTab({ url: "/pages/board/index" });
+  },
+
   onQueryInput(event) {
     const query = event.detail.value ?? "";
     this.setData({ query });
@@ -207,11 +464,16 @@ Page<SearchPageData, SearchPageCustom>({
 
   onConfirmSearch() {
     this.clearDebounceTimer();
-    void this.executeSearch(this.data.query, 0);
+    void this.executeSearch(this.data.query, 0, { recordRecent: true });
   },
 
   onClearQuery() {
     this.resetToIdle(true);
+  },
+
+  onClearRecentSearches() {
+    const cleared = clearRecentSearchQueries();
+    this.setData({ recentSearches: cleared });
   },
 
   onTapSuggestion(event) {
@@ -220,18 +482,123 @@ Page<SearchPageData, SearchPageCustom>({
       return;
     }
     this.clearDebounceTimer();
-    this.setData({ query: keyword });
-    void this.executeSearch(keyword, 0);
+    this.setData({ query: keyword, autoFocus: false });
+    void this.executeSearch(keyword, 0, { recordRecent: true });
+  },
+
+  onSelectSortMode(event) {
+    const nextSort = event.currentTarget.dataset.sort;
+    if (!isSearchSortMode(nextSort) || nextSort === this.data.sortMode) {
+      return;
+    }
+    this.clearDebounceTimer();
+    this.setData({ sortMode: nextSort });
+    if (!normalizeSearchQuery(this.data.query).isEmpty) {
+      void this.executeSearch(this.data.query, 0);
+    }
+  },
+
+  onSelectLanguageScope(event) {
+    const nextScope = event.currentTarget.dataset.scope;
+    if (
+      !isLanguageScope(nextScope) ||
+      nextScope === this.data.activeLanguageScope
+    ) {
+      return;
+    }
+    this.clearDebounceTimer();
+    this.setData({
+      activeLanguageScope: nextScope,
+      activeLanguageLabel: getLanguageScopeDefinition(nextScope).label,
+    });
+    if (!normalizeSearchQuery(this.data.query).isEmpty) {
+      void this.executeSearch(this.data.query, 0);
+    }
+  },
+
+  onClearLanguageFilter() {
+    if (this.data.activeLanguageScope === "all") {
+      return;
+    }
+    this.clearDebounceTimer();
+    this.setData({
+      activeLanguageScope: "all",
+      activeLanguageLabel: getLanguageScopeDefinition("all").label,
+    });
+    if (!normalizeSearchQuery(this.data.query).isEmpty) {
+      void this.executeSearch(this.data.query, 0);
+    }
+  },
+
+  async onToggleBookmark(event) {
+    const slug = event.currentTarget.dataset.slug;
+    if (!slug || this.inFlightBookmarkSlugs.has(slug)) {
+      return;
+    }
+
+    const docId = repositoryDocId(slug);
+    const repository = this.repositoriesByDocId.get(docId);
+    if (!repository) {
+      return;
+    }
+
+    this.inFlightBookmarkSlugs.add(slug);
+    let wasBookmarked = false;
+    try {
+      if (!isBookmarksHydrated()) {
+        try {
+          await ensureBookmarksHydrated();
+        } catch (hydrationError) {
+          console.error(
+            "Failed to hydrate bookmarks before toggling in search:",
+            slug,
+            hydrationError,
+          );
+          wx.showToast({
+            title: "收藏状态同步中，请稍后重试",
+            icon: "none",
+          });
+          return;
+        }
+      }
+
+      wasBookmarked = isSlugBookmarkedInCache(slug);
+      const syncPromise = wasBookmarked
+        ? removeBookmark(slug)
+        : addBookmark(repository);
+      this.syncReaderBadges();
+
+      await syncPromise;
+      if (this.isPageActive) {
+        this.syncReaderBadges();
+      }
+    } catch (error) {
+      console.error("Failed to toggle bookmark in search:", slug, error);
+      if (this.isPageActive) {
+        this.syncReaderBadges();
+      }
+      wx.showToast({
+        title: wasBookmarked ? "取消收藏失败，请重试" : "收藏失败，请重试",
+        icon: "none",
+      });
+    } finally {
+      this.inFlightBookmarkSlugs.delete(slug);
+    }
   },
 
   onLoadMore() {
+    const expectedKey = this.buildRequestKey(
+      this.data.query,
+      this.data.sortMode,
+      this.data.activeLanguageScope,
+    );
     if (
       this.debounceTimer !== null ||
       this.data.status !== "ready" ||
       !this.data.hasMore ||
       this.data.loadingMore ||
       !this.activeExecutedQuery ||
-      this.activeExecutedQuery !== this.data.query
+      this.activeRequestKey !== expectedKey
     ) {
       return;
     }
@@ -248,42 +615,62 @@ Page<SearchPageData, SearchPageCustom>({
     if (!slug) {
       return;
     }
+    if (this.data.query.trim()) {
+      const nextRecent = saveRecentSearchQuery(this.data.query);
+      this.setData({ recentSearches: nextRecent });
+    }
     wx.navigateTo({
       url: `/pages/repository-detail/index?slug=${encodeURIComponent(slug)}`,
     });
   },
 
-  async executeSearch(rawQuery, pageIndex) {
+  async executeSearch(rawQuery, pageIndex, options = {}) {
     const parsed = normalizeSearchQuery(rawQuery);
     if (parsed.isEmpty) {
       this.resetToIdle(true);
       return;
     }
 
+    const sortMode = this.data.sortMode;
+    const scope = this.data.activeLanguageScope;
+    const primaryLanguage = resolvePrimaryLanguageForScope(scope);
+    const requestKey = this.buildRequestKey(rawQuery, sortMode, scope);
     const requestId = ++this.requestSequence;
     const isInitialPage = pageIndex === 0;
+
+    if (isInitialPage && options.recordRecent) {
+      const nextRecent = saveRecentSearchQuery(rawQuery);
+      this.setData({ recentSearches: nextRecent });
+    }
 
     if (isInitialPage) {
       this.currentPage = 0;
       this.activeExecutedQuery = rawQuery;
+      this.activeRequestKey = requestKey;
       this.loadedDocIds.clear();
+      this.repositoriesByDocId.clear();
       this.setData({
         status: "loading",
         results: [],
         hasMore: false,
         loadingMore: false,
         errorMessage: "",
+        recoveryKeywords: buildRecoveryKeywords(rawQuery),
       });
     } else {
       this.setData({ loadingMore: true });
     }
 
     try {
-      const response = await searchCollectedRepositories(rawQuery, pageIndex);
-      if (requestId !== this.requestSequence) {
+      const response = await searchCollectedRepositories(rawQuery, pageIndex, {
+        sortBy: sortMode,
+        primaryLanguage,
+      });
+      if (requestId !== this.requestSequence || !this.isPageActive) {
         return;
       }
 
+      const readMarkers = getCachedReadMarkers();
       const freshResults: DisplaySearchResult[] = [];
       for (const repository of response.repositories) {
         const docId = repositoryDocId(repository.slug);
@@ -291,7 +678,8 @@ Page<SearchPageData, SearchPageCustom>({
           continue;
         }
         this.loadedDocIds.add(docId);
-        freshResults.push(toDisplayResult(repository));
+        this.repositoriesByDocId.set(docId, repository);
+        freshResults.push(toDisplayResult(repository, rawQuery, readMarkers));
       }
 
       const combined = isInitialPage
@@ -309,14 +697,20 @@ Page<SearchPageData, SearchPageCustom>({
         return;
       }
 
+      const recentPatch =
+        isInitialPage && !options.recordRecent
+          ? { recentSearches: saveRecentSearchQuery(rawQuery) }
+          : {};
+
       this.setData({
         status: "ready",
         results: combined,
         hasMore: response.hasMore,
         loadingMore: false,
+        ...recentPatch,
       });
     } catch (error) {
-      if (requestId !== this.requestSequence) {
+      if (requestId !== this.requestSequence || !this.isPageActive) {
         return;
       }
 
@@ -340,9 +734,18 @@ Page<SearchPageData, SearchPageCustom>({
   onShareAppMessage() {
     const query = this.data.query.trim();
     if (query) {
+      const params = [`q=${encodeURIComponent(query)}`];
+      if (this.data.sortMode !== "stars") {
+        params.push(`sort=${encodeURIComponent(this.data.sortMode)}`);
+      }
+      if (this.data.activeLanguageScope !== "all") {
+        params.push(
+          `scope=${encodeURIComponent(this.data.activeLanguageScope)}`,
+        );
+      }
       return {
         title: `星标雷达 · 搜索「${query}」`,
-        path: `/pages/search/index?q=${encodeURIComponent(query)}`,
+        path: `/pages/search/index?${params.join("&")}`,
       };
     }
     return {

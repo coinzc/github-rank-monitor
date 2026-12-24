@@ -1,5 +1,6 @@
 {
-  "navigationBarTitleText": "全频段信号检索",
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "搜索收录仓库",
   "backgroundColor": "@bgColor",
   "backgroundTextStyle": "@bgTxtStyle",
   "usingComponents": {

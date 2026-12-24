@@ -81,15 +81,25 @@ export {
 } from "./preferences";
 
 export {
+  MAX_RECENT_SEARCH_QUERIES,
   SEARCH_PAGE_SIZE,
+  SEARCH_SORT_MODES,
+  SEARCH_SORT_MODE_DEFINITIONS,
+  buildHighlightedTextSegments,
   buildRepositorySearchIndex,
   computeSearchPagination,
   hasMoreSearchResults,
+  isSearchSortMode,
+  normalizeRecentSearchQueries,
   normalizeSearchQuery,
+  recordRecentSearchQuery,
+  type HighlightedTextSegment,
   type NormalizedSearchQuery,
   type RepositorySearchIndex,
   type RepositorySearchIndexInput,
   type SearchPagination,
+  type SearchSortMode,
+  type SearchSortModeDefinition,
 } from "./search";
 
 export {
@@ -381,6 +391,18 @@ export function resolveTrackedLanguageScope(
     return null;
   }
   return getTrackedLanguageScopeLookup().get(normalized) ?? null;
+}
+
+export function resolvePrimaryLanguageForScope(
+  scope: LanguageScope,
+): string | null {
+  if (scope === "all") {
+    return null;
+  }
+  if (scope === "jupyter-notebook") {
+    return "Jupyter Notebook";
+  }
+  return getLanguageScopeDefinition(scope).label;
 }
 
 export function makeBoardKey(board: Board): BoardKey {

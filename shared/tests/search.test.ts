@@ -1,10 +1,18 @@
 import { describe, expect, test } from "vitest";
 import {
+  MAX_RECENT_SEARCH_QUERIES,
   SEARCH_PAGE_SIZE,
+  SEARCH_SORT_MODES,
+  SEARCH_SORT_MODE_DEFINITIONS,
+  buildHighlightedTextSegments,
   buildRepositorySearchIndex,
   computeSearchPagination,
   hasMoreSearchResults,
+  isSearchSortMode,
+  normalizeRecentSearchQueries,
   normalizeSearchQuery,
+  recordRecentSearchQuery,
+  resolvePrimaryLanguageForScope,
 } from "../src/index";
 
 describe("buildRepositorySearchIndex", () => {
@@ -93,5 +101,146 @@ describe("search pagination boundaries", () => {
     expect(hasMoreSearchResults(19, 20)).toBe(false);
     expect(hasMoreSearchResults(0, 20)).toBe(false);
     expect(hasMoreSearchResults(0, 0)).toBe(false);
+  });
+});
+
+describe("buildHighlightedTextSegments", () => {
+  test("highlights multi-token matches case-insensitively while escaping regex metacharacters and preserving original casing", () => {
+    expect(
+      buildHighlightedTextSegments(
+        "Modern C++ & Next.js Toolkit for C# devs",
+        "  next.js  c++  C#  ",
+      ),
+    ).toEqual([
+      { text: "Modern ", matched: false },
+      { text: "C++", matched: true },
+      { text: " & ", matched: false },
+      { text: "Next.js", matched: true },
+      { text: " Toolkit for ", matched: false },
+      { text: "C#", matched: true },
+      { text: " devs", matched: false },
+    ]);
+
+    expect(
+      buildHighlightedTextSegments("Next.js framework", "js next.js"),
+    ).toEqual([
+      { text: "Next.js", matched: true },
+      { text: " framework", matched: false },
+    ]);
+
+    expect(
+      buildHighlightedTextSegments("面向生产环境的 React 全栈框架", "react 框架"),
+    ).toEqual([
+      { text: "面向生产环境的 ", matched: false },
+      { text: "React", matched: true },
+      { text: " 全栈", matched: false },
+      { text: "框架", matched: true },
+    ]);
+  });
+
+  test("returns unhighlighted text or empty segments for blank queries, empty text, or non-matching text", () => {
+    expect(buildHighlightedTextSegments("", "rust")).toEqual([]);
+    expect(buildHighlightedTextSegments("astral-sh/ruff", "   ")).toEqual([
+      { text: "astral-sh/ruff", matched: false },
+    ]);
+    expect(buildHighlightedTextSegments("astral-sh/ruff", "golang")).toEqual([
+      { text: "astral-sh/ruff", matched: false },
+    ]);
+  });
+});
+
+describe("recent search normalization", () => {
+  test("trims, collapses whitespace, deduplicates case-insensitively, ignores invalid items, and caps at 8 entries", () => {
+    expect(MAX_RECENT_SEARCH_QUERIES).toBe(8);
+
+    expect(
+      normalizeRecentSearchQueries([
+        "  Rust  ",
+        "",
+        "   ",
+        42,
+        null,
+        "rust",
+        "Next.js   SSR",
+        "next.js ssr",
+        "Python",
+        "Go",
+        "Agent",
+        "CLI",
+        "Vue",
+        "Swift",
+        "Kotlin",
+        "Dart",
+      ]),
+    ).toEqual([
+      "Rust",
+      "Next.js SSR",
+      "Python",
+      "Go",
+      "Agent",
+      "CLI",
+      "Vue",
+      "Swift",
+    ]);
+  });
+
+  test("records a new search at the front, promotes case-insensitive duplicates, ignores blank input, and respects the 8-item cap", () => {
+    const initial = [
+      "Rust",
+      "Python",
+      "Go",
+      "Agent",
+      "CLI",
+      "Vue",
+      "Swift",
+      "Kotlin",
+    ];
+
+    expect(recordRecentSearchQuery(initial, "   ")).toEqual(initial);
+    expect(recordRecentSearchQuery(initial, "  go  ")).toEqual([
+      "go",
+      "Rust",
+      "Python",
+      "Agent",
+      "CLI",
+      "Vue",
+      "Swift",
+      "Kotlin",
+    ]);
+    expect(recordRecentSearchQuery(initial, "TypeScript")).toEqual([
+      "TypeScript",
+      "Rust",
+      "Python",
+      "Go",
+      "Agent",
+      "CLI",
+      "Vue",
+      "Swift",
+    ]);
+  });
+});
+
+describe("search sort modes and language scope mapping", () => {
+  test("exposes plain-language dual-sort definitions and validates SearchSortMode", () => {
+    expect(SEARCH_SORT_MODES).toEqual(["stars", "recentRanked"]);
+    expect(SEARCH_SORT_MODE_DEFINITIONS).toEqual([
+      { mode: "stars", label: "总 Star 最高" },
+      { mode: "recentRanked", label: "最近上榜" },
+    ]);
+    expect(isSearchSortMode("stars")).toBe(true);
+    expect(isSearchSortMode("recentRanked")).toBe(true);
+    expect(isSearchSortMode("official")).toBe(false);
+    expect(isSearchSortMode(undefined)).toBe(false);
+  });
+
+  test("resolves tracked Language Scope values to GitHub primaryLanguage strings", () => {
+    expect(resolvePrimaryLanguageForScope("all")).toBeNull();
+    expect(resolvePrimaryLanguageForScope("python")).toBe("Python");
+    expect(resolvePrimaryLanguageForScope("typescript")).toBe("TypeScript");
+    expect(resolvePrimaryLanguageForScope("cpp")).toBe("C++");
+    expect(resolvePrimaryLanguageForScope("csharp")).toBe("C#");
+    expect(resolvePrimaryLanguageForScope("jupyter-notebook")).toBe(
+      "Jupyter Notebook",
+    );
   });
 });

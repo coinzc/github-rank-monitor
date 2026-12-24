@@ -1,6 +1,25 @@
 import type { Brief, RepositorySlug } from "./index";
 
 export const SEARCH_PAGE_SIZE = 20;
+export const MAX_RECENT_SEARCH_QUERIES = 8;
+export const SEARCH_SORT_MODES = ["stars", "recentRanked"] as const;
+export type SearchSortMode = (typeof SEARCH_SORT_MODES)[number];
+
+export interface SearchSortModeDefinition {
+  readonly mode: SearchSortMode;
+  readonly label: string;
+}
+
+export const SEARCH_SORT_MODE_DEFINITIONS: readonly SearchSortModeDefinition[] =
+  [
+    { mode: "stars", label: "总 Star 最高" },
+    { mode: "recentRanked", label: "最近上榜" },
+  ];
+
+export function isSearchSortMode(value: unknown): value is SearchSortMode {
+  return value === "stars" || value === "recentRanked";
+}
+
 const MAX_SEARCH_PAGE_SIZE = 20;
 const MAX_SEARCH_TOKENS = 5;
 const MAX_SEARCH_QUERY_LENGTH = 80;
@@ -28,6 +47,11 @@ export interface NormalizedSearchQuery {
 export interface SearchPagination {
   readonly offset: number;
   readonly limit: number;
+}
+
+export interface HighlightedTextSegment {
+  readonly text: string;
+  readonly matched: boolean;
 }
 
 function escapeRegExp(literal: string): string {
@@ -150,4 +174,121 @@ export function hasMoreSearchResults(
     return false;
   }
   return fetchedCount >= Math.min(MAX_SEARCH_PAGE_SIZE, Math.floor(pageSize));
+}
+
+export function buildHighlightedTextSegments(
+  text: string,
+  rawQuery: string,
+): HighlightedTextSegment[] {
+  if (!text) {
+    return [];
+  }
+
+  const parsed = normalizeSearchQuery(rawQuery);
+  if (parsed.isEmpty) {
+    return [{ text, matched: false }];
+  }
+
+  const patternsLongestFirst = [...parsed.tokens]
+    .sort((left, right) => right.length - left.length)
+    .map(escapeRegExp);
+  const matcher = new RegExp(`(${patternsLongestFirst.join("|")})`, "gi");
+
+  const segments: HighlightedTextSegment[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null = matcher.exec(text);
+
+  while (match !== null) {
+    const matchedText = match[0];
+    const matchIndex = match.index;
+    if (matchedText.length === 0) {
+      matcher.lastIndex += 1;
+      match = matcher.exec(text);
+      continue;
+    }
+
+    if (matchIndex > cursor) {
+      segments.push({
+        text: text.slice(cursor, matchIndex),
+        matched: false,
+      });
+    }
+
+    const previous = segments[segments.length - 1];
+    if (previous?.matched) {
+      segments[segments.length - 1] = {
+        text: previous.text + matchedText,
+        matched: true,
+      };
+    } else {
+      segments.push({
+        text: matchedText,
+        matched: true,
+      });
+    }
+
+    cursor = matchIndex + matchedText.length;
+    match = matcher.exec(text);
+  }
+
+  if (cursor < text.length) {
+    segments.push({
+      text: text.slice(cursor),
+      matched: false,
+    });
+  }
+
+  return segments.length > 0 ? segments : [{ text, matched: false }];
+}
+
+function normalizeRecentQueryEntry(raw: unknown): string {
+  if (typeof raw !== "string") {
+    return "";
+  }
+  return raw.trim().replace(/\s+/g, " ").slice(0, MAX_SEARCH_QUERY_LENGTH).trim();
+}
+
+export function normalizeRecentSearchQueries(
+  rawQueries: readonly unknown[],
+  maxItems = MAX_RECENT_SEARCH_QUERIES,
+): string[] {
+  const safeMax = Number.isFinite(maxItems)
+    ? Math.max(0, Math.floor(maxItems))
+    : MAX_RECENT_SEARCH_QUERIES;
+  if (safeMax === 0) {
+    return [];
+  }
+
+  const normalized: string[] = [];
+  const seenLower = new Set<string>();
+
+  for (const raw of rawQueries) {
+    const entry = normalizeRecentQueryEntry(raw);
+    if (!entry) {
+      continue;
+    }
+    const key = entry.toLowerCase();
+    if (seenLower.has(key)) {
+      continue;
+    }
+    seenLower.add(key);
+    normalized.push(entry);
+    if (normalized.length >= safeMax) {
+      break;
+    }
+  }
+
+  return normalized;
+}
+
+export function recordRecentSearchQuery(
+  existingQueries: readonly string[],
+  rawQuery: string,
+  maxItems = MAX_RECENT_SEARCH_QUERIES,
+): string[] {
+  const entry = normalizeRecentQueryEntry(rawQuery);
+  if (!entry) {
+    return normalizeRecentSearchQueries(existingQueries, maxItems);
+  }
+  return normalizeRecentSearchQueries([entry, ...existingQueries], maxItems);
 }

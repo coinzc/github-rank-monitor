@@ -59,7 +59,8 @@
 | `board_latest` | *（仅默认 `_id` 主键）* | `_id: ASC`（内置） | 内置 | 榜单页单次主键读取 |
 | `snapshots` | `idx_snapshots_board_archive_date` | `boardKey: ASC`, `isDailyArchive: ASC`, `dateKey: DESC` | 必需 | 流水线基线快照范围查询与超 7 天细粒度快照清理 |
 | `snapshots` | `idx_snapshots_board_captured` | `boardKey: ASC`, `capturedAt: DESC` | 可选 | 运维排查时按采集时间查看近期快照 |
-| `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | 必需 | 站内搜索（`searchText` 正则过滤）的确定性 20 条分页排序，避免内存排序超限 |
+| `repositories` | `idx_repositories_stars_id` | `totalStars: DESC`, `_id: ASC` | 必需 | 站内搜索「总 Star 最高」排序的确定性 20 条分页查询，避免内存排序超限 |
+| `repositories` | `idx_repositories_latest_ranked_id` | `latestRankedAt: DESC`, `_id: ASC` | 必需 | 站内搜索「最近上榜」排序的确定性 20 条分页查询，避免内存排序超限 |
 | `reader_preferences` | `idx_reader_preferences_openid_updated` | `_openid: ASC`, `updatedAt: DESC` | 必需 | 按 `_openid` 读取最新置顶语言偏好 |
 | `reader_bookmarks` | `idx_reader_bookmarks_openid_bookmarked` | `_openid: ASC`, `bookmarkedAt: DESC` | 必需 | 按 `_openid` 倒序分页拉取收藏列表 |
 | `reader_bookmarks` | `idx_reader_bookmarks_openid_slug` | `_openid: ASC`, `slugKey: ASC` | 必需 | 按 `_openid` + `slugKey` 新增/移除单条收藏 |
@@ -150,7 +151,7 @@
 2. **历史日期回看**
    - [ ] 选择过去的 UTC+8 日期可加载历史归档快照，筛选栏下方展示琥珀边线历史提示条（`历史归档 · YYYY-MM-DD`），点击 `返回今日` 恢复实时榜单。
 3. **站内搜索**
-   - [ ] 点击雷达屏底部搜索入口进入搜索页；空闲态展示「语言 / 主题」分组建议词，输入带 350 ms 防抖，可按 `owner/name`、编程语言、技术标签或中文速览匹配，支持分页 `加载更多`，点击结果跳转仓库详情页。
+   - [ ] 点击榜单页搜索入口进入「搜索收录仓库」自定义顶栏页；空闲态展示本地「最近搜索」（支持一键清空）、「主流编程语言」「热门技术方向」及收录范围提示；输入带 350 ms 防抖，支持「总 Star 最高 / 最近上榜」双排序与语言范围筛选，匹配关键词在仓库名、速览与标签中高亮展示，并直接显示已读/收藏状态与快捷收藏按钮，支持分页 `加载更多`，点击结果跳转仓库详情页。
 4. **仓库详情页、30 天轨迹图、复制链接与转发**
    - [ ] 展示墨夜 Hero、3 列读数条（总 Star、Forks、周期增量）、完整「项目速览」（缺失时优雅降级为原始英文简介）、主语言、开源协议、最近上榜时间及 `已读` 状态。
    - [ ] 近 30 天 Canvas 2D 趋势图正常渲染（终点为琥珀四角星 ✦），支持 `Star 走势` 与 `排名轨迹` 切换，不为未上榜日期虚构数据点。

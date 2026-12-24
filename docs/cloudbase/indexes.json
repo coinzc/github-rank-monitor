@@ -40,7 +40,17 @@
           },
           "unique": false,
           "required": true,
-          "purpose": "Serves deterministic paginated in-app search sorting (orderBy('totalStars', 'desc').orderBy('_id', 'asc')) without hitting in-memory sort limits while search filters via searchText regex across collected Repositories."
+          "purpose": "Serves deterministic paginated in-app search sorting by total stars (orderBy('totalStars', 'desc').orderBy('_id', 'asc')) without hitting in-memory sort limits while search filters via searchText regex and optional primaryLanguage across collected Repositories."
+        },
+        {
+          "name": "idx_repositories_latest_ranked_id",
+          "keys": {
+            "latestRankedAt": -1,
+            "_id": 1
+          },
+          "unique": false,
+          "required": true,
+          "purpose": "Serves deterministic paginated in-app search sorting by latest ranked recency (orderBy('latestRankedAt', 'desc').orderBy('_id', 'asc')) for the '最近上榜' sort mode without hitting in-memory sort limits."
         }
       ]
     },

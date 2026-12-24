@@ -225,7 +225,13 @@ describe("CloudBase security rules and indexes manifests", () => {
 
     expect(manifest.collections[COLLECTIONS.REPOSITORIES]?.indexes).toEqual([
       expect.objectContaining({
+        name: "idx_repositories_stars_id",
         keys: { totalStars: -1, _id: 1 },
+        required: true,
+      }),
+      expect.objectContaining({
+        name: "idx_repositories_latest_ranked_id",
+        keys: { latestRankedAt: -1, _id: 1 },
         required: true,
       }),
     ]);
@@ -623,6 +629,8 @@ describe("Maintainer provisioning guide and GitHub Actions workflow", () => {
     for (const secretName of requiredSecrets) {
       expect(guide).toContain(secretName);
     }
+    expect(guide).toContain("idx_repositories_stars_id");
+    expect(guide).toContain("idx_repositories_latest_ranked_id");
     expect(guide).toContain("仅创建者可读写");
     expect(guide).toContain("workflow_dispatch");
     expect(guide).toContain("WeChat DevTools");
