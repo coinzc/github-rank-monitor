@@ -472,6 +472,7 @@ describe("Personal Mini Program compliance (ADR-0001) and package budget", () =>
         "pages/board/index",
         "pages/bookmarks/index",
         "pages/me/index",
+        "pages/read-history/index",
         "pages/repository-detail/index",
         "pages/search/index",
       ]),

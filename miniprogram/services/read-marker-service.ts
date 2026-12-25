@@ -16,9 +16,16 @@ import {
   upsertReaderDocBySlugKey,
   type StoredSlugDoc,
 } from "./reader-store-utils";
+import { fetchRepositoriesBySlugs } from "./repository-service";
 
 export const MAX_HYDRATED_READ_MARKERS = 400;
+export const MAX_FULL_READ_MARKERS = 2000;
 const DELETE_BATCH_CONCURRENCY = 5;
+
+export interface BackfilledReadMarkerMeta {
+  readonly primaryLanguage?: string;
+  readonly summary?: string;
+}
 
 interface StoredReadMarkerDoc extends ReadMarker, StoredSlugDoc {}
 
@@ -34,11 +41,19 @@ const confirmedLocalDeletions = new Set<string>();
 const pendingOverlays = new Map<string, PendingReadMarkerOverlay>();
 const inFlightWriteBySlugKey = new Map<string, Promise<unknown>>();
 let hasHydrated = false;
+let hasHydratedFull = false;
+let hasMoreRemote = false;
 let inFlightHydration: Promise<Map<string, ReadMarker>> | null = null;
+let inFlightHydrationCap = 0;
 let inFlightClear: Promise<void> | null = null;
 let hydrationSequence = 0;
 let writeSequence = 0;
 let clearGeneration = 0;
+
+// Cross-page shared legacy metadata backfill cache
+const backfilledMetaByDocId = new Map<string, BackfilledReadMarkerMeta>();
+const attemptedBackfillDocIds = new Set<string>();
+let backfillGeneration = 0;
 
 function mergeNewestMarker(
   target: Map<string, ReadMarker>,
@@ -71,14 +86,19 @@ function composeReadMarkers(): Map<string, ReadMarker> {
   return merged;
 }
 
-async function fetchReaderReadMarkers(): Promise<Map<string, ReadMarker>> {
+async function fetchReaderReadMarkers(maxDocs: number): Promise<{
+  readonly markersByDocId: Map<string, ReadMarker>;
+  readonly hasMore: boolean;
+}> {
   const docs = await fetchOrderedReaderDocs<StoredReadMarkerDoc>(
     COLLECTIONS.READER_READ_MARKERS,
     "lastReadAt",
-    MAX_HYDRATED_READ_MARKERS,
+    maxDocs + 1,
   );
+  const hasMore = docs.length > maxDocs;
+  const boundedDocs = hasMore ? docs.slice(0, maxDocs) : docs;
   const markers: ReadMarker[] = [];
-  for (const doc of docs) {
+  for (const doc of boundedDocs) {
     if (doc?.slug && doc?.lastReadAt) {
       markers.push(
         createReadMarker(doc.slug, doc.lastReadAt, {
@@ -88,25 +108,39 @@ async function fetchReaderReadMarkers(): Promise<Map<string, ReadMarker>> {
       );
     }
   }
-  return buildReadMarkerMap(markers);
+  return {
+    markersByDocId: buildReadMarkerMap(markers),
+    hasMore,
+  };
 }
 
 export function isReadMarkersHydrated(): boolean {
   return hasHydrated && inFlightClear === null;
 }
 
-export async function ensureReadMarkersHydrated(
-  forceRefresh = false,
+export function isAllReadMarkersHydrated(): boolean {
+  return hasHydrated && (hasHydratedFull || !hasMoreRemote) && inFlightClear === null;
+}
+
+export function hasMoreRemoteReadMarkers(): boolean {
+  return hasMoreRemote;
+}
+
+async function hydrateReadMarkersWithCap(
+  maxDocs: number,
+  forceRefresh: boolean,
 ): Promise<Map<string, ReadMarker>> {
   if (inFlightClear) {
     await inFlightClear.catch(() => undefined);
   }
 
-  if (!forceRefresh && hasHydrated) {
+  const satisfiesCap =
+    maxDocs <= MAX_HYDRATED_READ_MARKERS || hasHydratedFull || !hasMoreRemote;
+  if (!forceRefresh && hasHydrated && satisfiesCap) {
     return composeReadMarkers();
   }
 
-  if (!forceRefresh && inFlightHydration) {
+  if (!forceRefresh && inFlightHydration && inFlightHydrationCap >= maxDocs) {
     return inFlightHydration;
   }
 
@@ -116,26 +150,42 @@ export async function ensureReadMarkersHydrated(
 
   const requestId = ++hydrationSequence;
   const startWriteSequence = writeSequence;
-  const request = fetchReaderReadMarkers()
-    .then((remoteMap) => {
+  const request = fetchReaderReadMarkers(maxDocs)
+    .then(({ markersByDocId: remoteMap, hasMore }) => {
       if (requestId === hydrationSequence) {
         hydratedMarkersByDocId = remoteMap;
+        hasMoreRemote = hasMore;
+        hasHydrated = true;
+        hasHydratedFull = maxDocs >= MAX_FULL_READ_MARKERS || !hasMore;
         if (forceRefresh && writeSequence === startWriteSequence) {
           confirmedLocalMarkers.clear();
           confirmedLocalDeletions.clear();
         }
-        hasHydrated = true;
       }
       return composeReadMarkers();
     })
     .finally(() => {
       if (inFlightHydration === request) {
         inFlightHydration = null;
+        inFlightHydrationCap = 0;
       }
     });
 
   inFlightHydration = request;
+  inFlightHydrationCap = maxDocs;
   return request;
+}
+
+export async function ensureReadMarkersHydrated(
+  forceRefresh = false,
+): Promise<Map<string, ReadMarker>> {
+  return hydrateReadMarkersWithCap(MAX_HYDRATED_READ_MARKERS, forceRefresh);
+}
+
+export async function ensureAllReadMarkersHydrated(
+  forceRefresh = false,
+): Promise<Map<string, ReadMarker>> {
+  return hydrateReadMarkersWithCap(MAX_FULL_READ_MARKERS, forceRefresh);
 }
 
 export function hydrateReadMarkersSilently(): void {
@@ -148,6 +198,12 @@ export function getCachedReadMarkers(): Map<string, ReadMarker> {
   return composeReadMarkers();
 }
 
+export function getCachedReadMarkerBySlug(
+  slug: RepositorySlug,
+): ReadMarker | null {
+  return composeReadMarkers().get(repositoryDocId(slug)) ?? null;
+}
+
 export function listRecentReadMarkers(limit?: number): ReadMarker[] {
   const sorted = sortReadMarkersNewestFirst(
     Array.from(composeReadMarkers().values()),
@@ -158,12 +214,95 @@ export function listRecentReadMarkers(limit?: number): ReadMarker[] {
   return sorted;
 }
 
-export async function markRepositoryAsRead(
+export function getBackfilledReadMarkerMeta(
   slug: RepositorySlug,
+): BackfilledReadMarkerMeta | undefined {
+  return backfilledMetaByDocId.get(repositoryDocId(slug));
+}
+
+export function getBackfilledReadMarkerMetaMap(): ReadonlyMap<
+  string,
+  BackfilledReadMarkerMeta
+> {
+  return backfilledMetaByDocId;
+}
+
+export function invalidateReadMarkerMetadataBackfill(): void {
+  backfillGeneration += 1;
+  attemptedBackfillDocIds.clear();
+}
+
+export async function ensureReadMarkerMetadataBackfilled(
+  markers: readonly ReadMarker[],
+): Promise<boolean> {
+  const missingSlugs: RepositorySlug[] = [];
+  const requestedDocIds: string[] = [];
+
+  for (const marker of markers) {
+    const hasLanguage = Boolean(marker.primaryLanguage?.trim());
+    const hasSummary = Boolean(marker.summary?.trim());
+    if (hasLanguage && hasSummary) {
+      continue;
+    }
+    const docId = repositoryDocId(marker.slug);
+    if (attemptedBackfillDocIds.has(docId)) {
+      continue;
+    }
+    attemptedBackfillDocIds.add(docId);
+    requestedDocIds.push(docId);
+    missingSlugs.push(marker.slug);
+  }
+
+  if (missingSlugs.length === 0) {
+    return false;
+  }
+
+  const requestGeneration = backfillGeneration;
+  try {
+    const repositoriesByDocId = await fetchRepositoriesBySlugs(missingSlugs);
+    if (requestGeneration !== backfillGeneration) {
+      return false;
+    }
+    let updated = false;
+    for (const [docId, repository] of repositoriesByDocId.entries()) {
+      const primaryLanguage = repository.primaryLanguage?.trim() || undefined;
+      // Fall back to repository.description when Chinese Brief is not yet generated
+      const summary =
+        repository.brief?.oneLinePositioning?.trim() ||
+        repository.description?.trim() ||
+        undefined;
+      if (primaryLanguage || summary) {
+        const previous = backfilledMetaByDocId.get(docId);
+        if (
+          previous?.primaryLanguage !== primaryLanguage ||
+          previous?.summary !== summary
+        ) {
+          backfilledMetaByDocId.set(docId, {
+            primaryLanguage,
+            summary,
+          });
+          updated = true;
+        }
+      }
+    }
+    return updated;
+  } catch (error) {
+    console.warn("Failed to backfill read marker metadata:", error);
+    if (requestGeneration === backfillGeneration) {
+      for (const docId of requestedDocIds) {
+        attemptedBackfillDocIds.delete(docId);
+      }
+    }
+    return false;
+  }
+}
+
+function writeReadMarker(
+  slug: RepositorySlug,
+  lastReadAt: string,
   metadata?: ReadMarkerMetadata,
 ): Promise<ReadMarker> {
   const slugKey = repositoryDocId(slug);
-  const lastReadAt = new Date().toISOString();
   const existing = composeReadMarkers().get(slugKey);
   const marker = createReadMarker(slug, lastReadAt, {
     primaryLanguage: metadata?.primaryLanguage ?? existing?.primaryLanguage,
@@ -226,6 +365,22 @@ export async function markRepositoryAsRead(
     });
 
   return writePromise;
+}
+
+export async function markRepositoryAsRead(
+  slug: RepositorySlug,
+  metadata?: ReadMarkerMetadata,
+): Promise<ReadMarker> {
+  return writeReadMarker(slug, new Date().toISOString(), metadata);
+}
+
+export async function restoreReadMarker(
+  marker: ReadMarker,
+): Promise<ReadMarker> {
+  return writeReadMarker(marker.slug, marker.lastReadAt, {
+    primaryLanguage: marker.primaryLanguage,
+    summary: marker.summary,
+  });
 }
 
 export async function unmarkRepositoryAsRead(
@@ -296,6 +451,7 @@ export async function clearAllReadMarkers(): Promise<void> {
   const myClearGeneration = ++clearGeneration;
   hydrationSequence++;
   inFlightHydration = null;
+  inFlightHydrationCap = 0;
 
   let removedAny = false;
   const clearPromise = (async () => {
@@ -353,20 +509,30 @@ export async function clearAllReadMarkers(): Promise<void> {
     hydratedMarkersByDocId = new Map();
     confirmedLocalMarkers.clear();
     confirmedLocalDeletions.clear();
+    backfillGeneration += 1;
+    attemptedBackfillDocIds.clear();
+    backfilledMetaByDocId.clear();
     for (const [slugKey, overlay] of pendingOverlays.entries()) {
       if (overlay.generation < myClearGeneration) {
         pendingOverlays.delete(slugKey);
       }
     }
     hasHydrated = true;
+    hasHydratedFull = true;
+    hasMoreRemote = false;
     hydrationSequence++;
   })()
     .catch((error) => {
       if (removedAny) {
         hasHydrated = false;
+        hasHydratedFull = false;
+        hasMoreRemote = false;
         hydratedMarkersByDocId = new Map();
         confirmedLocalMarkers.clear();
         confirmedLocalDeletions.clear();
+        backfillGeneration += 1;
+        attemptedBackfillDocIds.clear();
+        backfilledMetaByDocId.clear();
         for (const [slugKey, overlay] of pendingOverlays.entries()) {
           if (overlay.generation < myClearGeneration) {
             pendingOverlays.delete(slugKey);

@@ -18,7 +18,7 @@
 - [`shared/`](./shared)：纯 TypeScript 共享领域模块（UTC+8 日历边界、基线快照对比、30 天轨迹投影、收藏筛选、已读标记与 7 天重新唤醒规则、搜索分词与置顶语言排序）。
 - [`pipeline/`](./pipeline)：Node.js 22 定时采集流水线（`runSyncCycle`、GitHub Trending HTML 解析、GitHub REST 元数据与 README 摘录拉取、OpenAI 兼容「项目速览」生成与熔断、CloudBase Admin SDK 写入适配器）。
 - [`workers/sync-scheduler/`](./workers/sync-scheduler)：零依赖 Cloudflare Workers Cron 调度器，按北京时间 `07:50` / `19:50` 秒级触发 GitHub Actions `workflow_dispatch`（含指数退避重试与只读 `/health` 探针）。
-- [`miniprogram/`](./miniprogram)：原生 TypeScript + TDesign 微信小程序客户端，包含 **榜单**、**收藏**、**我的**、**仓库详情**、**搜索** 5 个页面，以及胶囊度量（`nav-metrics.ts`）、语言色谱（`language-colors.ts`）与 Canvas 2D 轨道图（`trajectory-canvas.ts`）工具模块。
+- [`miniprogram/`](./miniprogram)：原生 TypeScript + TDesign 微信小程序客户端，包含 **榜单**、**收藏**、**我的**、**全部已读记录**、**仓库详情**、**搜索** 6 个页面，以及胶囊度量（`nav-metrics.ts`）、语言色谱（`language-colors.ts`）与 Canvas 2D 轨道图（`trajectory-canvas.ts`）工具模块。
 - [`docs/`](./docs)：架构决策记录（[`docs/adr/`](./docs/adr)）、CloudBase 权限规则与索引配置清单（[`docs/cloudbase/`](./docs/cloudbase)）以及单人维护者[上线部署与验收指南](./docs/launch-and-provisioning.md)。
 - [`tests/`](./tests)：上线就绪与合规审计（`launch-readiness.test.ts`）。
 - [`GLOSSARY.md`](./GLOSSARY.md)：核心领域术语表。

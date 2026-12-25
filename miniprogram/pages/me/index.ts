@@ -1,9 +1,9 @@
 import {
   DEFAULT_PINNED_LANGUAGE_SCOPES,
+  ME_RECENT_READ_PREVIEW_LIMIT,
   partitionLanguageScopes,
   pinLanguageScopeToTop,
   reorderPinnedLanguageScope,
-  repositoryDocId,
   togglePinnedLanguageScope,
   type LanguageScope,
   type LanguageScopeDefinition,
@@ -17,20 +17,27 @@ import {
   savePinnedLanguageScopes,
 } from "../../services/preferences-service";
 import {
-  MAX_HYDRATED_READ_MARKERS,
-  clearAllReadMarkers,
+  ensureReadMarkerMetadataBackfilled,
   ensureReadMarkersHydrated,
+  getBackfilledReadMarkerMetaMap,
+  getCachedReadMarkerBySlug,
+  hasMoreRemoteReadMarkers,
+  invalidateReadMarkerMetadataBackfill,
   isReadMarkersHydrated,
   listRecentReadMarkers,
+  restoreReadMarker,
   unmarkRepositoryAsRead,
 } from "../../services/read-marker-service";
-import { fetchRepositoriesBySlugs } from "../../services/repository-service";
-import { formatUtc8DateTime } from "../../utils/format";
 import { getLanguageColor } from "../../utils/language-colors";
 import {
   DEFAULT_NAV_METRICS_DATA,
   syncPageNavMetrics,
 } from "../../utils/nav-metrics";
+import {
+  formatReadCountSummary,
+  toDisplayReadMarker,
+  type DisplayReadMarker,
+} from "../../utils/read-history-view";
 import { consumeMePinnedLanguageScopesFocus } from "../../utils/tab-focus";
 import {
   getThemePreference,
@@ -42,11 +49,10 @@ import {
   type ThemePreference,
 } from "../../utils/theme";
 
-const READ_MARKER_PAGE_STEP = 20;
-const READ_SEARCH_THRESHOLD = 10;
 const PINNED_SAVE_DEBOUNCE_MS = 400;
 const PINNED_LIST_GAP_RPX = 12;
 const FALLBACK_ROW_PITCH_RPX = 102;
+const UNDO_UNMARK_DURATION_MS = 4000;
 
 interface ThemeOptionDefinition {
   readonly mode: ThemePreference;
@@ -60,24 +66,9 @@ const THEME_OPTIONS: readonly ThemeOptionDefinition[] = [
   { mode: "system", label: "跟随微信", iconName: "monitor" },
 ];
 
-interface BackfilledRepositoryMeta {
-  readonly primaryLanguage?: string;
-  readonly summary?: string;
-}
-
 type DisplayLanguageSlot = LanguageScopeDefinition & {
   readonly dotColor: string;
 };
-
-interface DisplayReadMarker {
-  readonly slug: RepositorySlug;
-  readonly owner: string;
-  readonly name: string;
-  readonly primaryLanguage: string;
-  readonly languageColor: string;
-  readonly summary: string;
-  readonly lastReadAtLabel: string;
-}
 
 interface MePageData {
   themeClass: string;
@@ -97,38 +88,38 @@ interface MePageData {
   isDefaultPinned: boolean;
   isLoadingReadMarkers: boolean;
   readMarkerLoadError: string;
-  isClearingReadMarkers: boolean;
   totalReadCount: number;
-  filteredReadCount: number;
-  showReadSearch: boolean;
-  readKeyword: string;
+  previewLimit: number;
+  statusReadMetricLabel: string;
   readCountLabel: string;
+  viewAllReadLabel: string;
+  hasMoreThanPreview: boolean;
   visibleReadMarkers: readonly DisplayReadMarker[];
-  hasMoreReadMarkers: boolean;
+  undoBarVisible: boolean;
+  undoBarMessage: string;
 }
 
 interface MePageCustom {
-  visibleReadLimit: number;
   preferenceSaveSequence: number;
-  backfillSequence: number;
-  clearGeneration: number;
   draftPinnedScopes: LanguageScope[] | null;
   pendingSaveTimer: ReturnType<typeof setTimeout> | null;
   pendingSaveErrorToast: boolean;
+  undoTimer: ReturnType<typeof setTimeout> | null;
+  pendingUndoMarker: ReadMarker | null;
+  isRestoringUndo: boolean;
   isPageActive: boolean;
   isUnloaded: boolean;
   inFlightUnmarkSlugs: Set<string>;
-  attemptedBackfillDocIds: Set<string>;
-  backfilledRepositoryMetaByDocId: Map<string, BackfilledRepositoryMeta>;
   unsubscribeTheme: (() => void) | null;
   getEffectivePinnedScopes(): LanguageScope[];
   clearPendingSaveTimer(): void;
+  clearUndoBar(): void;
+  showUndoBar(marker: ReadMarker): void;
   applyPinnedScopesDraft(nextScopes: readonly LanguageScope[]): void;
   flushPendingPinnedSave(): Promise<void>;
   measurePinnedRowPitch(): void;
   refreshLanguageView(): void;
   refreshReadMarkerView(triggerBackfill?: boolean): void;
-  backfillMissingReadMarkerMetadata(markers: readonly ReadMarker[]): void;
   hydratePreferences(forceRefresh?: boolean): Promise<void>;
   hydrateReadMarkers(forceRefresh?: boolean): Promise<void>;
   persistPinnedScopes(nextScopes: readonly LanguageScope[]): Promise<void>;
@@ -146,18 +137,15 @@ interface MePageCustom {
   onWxsDragHaptic(): void;
   onWxsDragCommit(detail: { fromIndex?: number; toIndex?: number }): void;
   onResetDefaultLanguages(): void;
-  onReadKeywordInput(event: WechatMiniprogram.Input): void;
-  onClearReadKeyword(): void;
+  onOpenReadHistory(): void;
   onTapReadMarker(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
   onUnmarkRead(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): Promise<void>;
-  onShowMoreReadMarkers(): void;
+  onUndoUnmarkRead(): Promise<void>;
   onRetryReadMarkers(): void;
-  onClearAllReadMarkers(): void;
-  executeClearAllReadMarkers(): Promise<void>;
 }
 
 function getWindowWidthPx(): number {
@@ -212,73 +200,22 @@ function isMatchingDefaultPinned(
   );
 }
 
-function formatReadCountLabel(totalReadCount: number): string {
-  if (totalReadCount >= MAX_HYDRATED_READ_MARKERS) {
-    return `最近 ${totalReadCount}+ 条已读记录`;
-  }
-  return `共 ${totalReadCount} 条已读记录`;
-}
-
-function toDisplayReadMarker(
-  marker: ReadMarker,
-  backfilledRepositoryMetaByDocId: ReadonlyMap<string, BackfilledRepositoryMeta>,
-): DisplayReadMarker {
-  const docId = repositoryDocId(marker.slug);
-  const backfilled = backfilledRepositoryMetaByDocId.get(docId);
-  const slashIndex = marker.slug.indexOf("/");
-  const owner = slashIndex > 0 ? marker.slug.slice(0, slashIndex) : "";
-  const name =
-    slashIndex > 0 ? marker.slug.slice(slashIndex + 1) : marker.slug;
-  const primaryLanguage =
-    marker.primaryLanguage?.trim() || backfilled?.primaryLanguage || "";
-  const summary = marker.summary?.trim() || backfilled?.summary || "";
-
-  return {
-    slug: marker.slug,
-    owner,
-    name,
-    primaryLanguage,
-    languageColor: primaryLanguage ? getLanguageColor(primaryLanguage) : "",
-    summary,
-    lastReadAtLabel: formatUtc8DateTime(marker.lastReadAt),
-  };
-}
-
-function filterDisplayReadMarkers(
-  markers: readonly DisplayReadMarker[],
-  rawKeyword: string,
-): DisplayReadMarker[] {
-  const tokens = rawKeyword
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((token) => token.length > 0);
-  if (tokens.length === 0) {
-    return [...markers];
-  }
-  return markers.filter((item) => {
-    const haystack = `${item.slug} ${item.primaryLanguage} ${item.summary}`.toLowerCase();
-    return tokens.every((token) => haystack.includes(token));
-  });
-}
-
 const initialPartition = partitionLanguageScopes(
   getCachedPinnedLanguageScopes(),
 );
+const initialReadSummary = formatReadCountSummary(0, false);
 
 Page<MePageData, MePageCustom>({
-  visibleReadLimit: READ_MARKER_PAGE_STEP,
   preferenceSaveSequence: 0,
-  backfillSequence: 0,
-  clearGeneration: 0,
   draftPinnedScopes: null,
   pendingSaveTimer: null,
   pendingSaveErrorToast: false,
+  undoTimer: null,
+  pendingUndoMarker: null,
+  isRestoringUndo: false,
   isPageActive: false,
   isUnloaded: false,
   inFlightUnmarkSlugs: new Set<string>(),
-  attemptedBackfillDocIds: new Set<string>(),
-  backfilledRepositoryMetaByDocId: new Map<string, BackfilledRepositoryMeta>(),
   unsubscribeTheme: null,
 
   data: {
@@ -296,32 +233,27 @@ Page<MePageData, MePageCustom>({
     isDefaultPinned: isMatchingDefaultPinned(initialPartition.pinned),
     isLoadingReadMarkers: false,
     readMarkerLoadError: "",
-    isClearingReadMarkers: false,
     totalReadCount: 0,
-    filteredReadCount: 0,
-    showReadSearch: false,
-    readKeyword: "",
-    readCountLabel: formatReadCountLabel(0),
+    previewLimit: ME_RECENT_READ_PREVIEW_LIMIT,
+    statusReadMetricLabel: initialReadSummary.shortMetric,
+    readCountLabel: initialReadSummary.cardSubtitle,
+    viewAllReadLabel: initialReadSummary.viewAllLabel,
+    hasMoreThanPreview: false,
     visibleReadMarkers: [],
-    hasMoreReadMarkers: false,
+    undoBarVisible: false,
+    undoBarMessage: "",
   },
 
   onLoad() {
     this.isPageActive = true;
     this.isUnloaded = false;
-    this.visibleReadLimit = READ_MARKER_PAGE_STEP;
     this.preferenceSaveSequence = 0;
-    this.backfillSequence = 0;
-    this.clearGeneration = 0;
     this.draftPinnedScopes = null;
     this.pendingSaveErrorToast = false;
     this.clearPendingSaveTimer();
+    this.clearUndoBar();
+    this.isRestoringUndo = false;
     this.inFlightUnmarkSlugs = new Set<string>();
-    this.attemptedBackfillDocIds = new Set<string>();
-    this.backfilledRepositoryMetaByDocId = new Map<
-      string,
-      BackfilledRepositoryMeta
-    >();
     this.unsubscribeTheme = subscribeThemeChange((nextTheme) => {
       this.setData({
         themeClass: getThemeRootClass(nextTheme),
@@ -394,25 +326,20 @@ Page<MePageData, MePageCustom>({
 
   onHide() {
     this.isPageActive = false;
+    this.clearUndoBar();
     void this.flushPendingPinnedSave();
   },
 
   onUnload() {
     this.isPageActive = false;
     this.isUnloaded = true;
-    this.backfillSequence += 1;
+    this.clearUndoBar();
     void this.flushPendingPinnedSave();
     this.inFlightUnmarkSlugs.clear();
-    this.attemptedBackfillDocIds.clear();
-    this.backfilledRepositoryMetaByDocId.clear();
     if (this.unsubscribeTheme) {
       this.unsubscribeTheme();
       this.unsubscribeTheme = null;
     }
-  },
-
-  onReachBottom() {
-    this.onShowMoreReadMarkers();
   },
 
   async onPullDownRefresh() {
@@ -422,8 +349,7 @@ Page<MePageData, MePageCustom>({
       this.hydrateReadMarkers(true),
     ]);
     if (readMarkersResult.status === "fulfilled") {
-      this.backfillSequence += 1;
-      this.attemptedBackfillDocIds.clear();
+      invalidateReadMarkerMetadataBackfill();
     }
     if (!this.isUnloaded) {
       this.refreshLanguageView();
@@ -473,6 +399,45 @@ Page<MePageData, MePageCustom>({
     }
   },
 
+  clearUndoBar() {
+    if (this.undoTimer !== null) {
+      clearTimeout(this.undoTimer);
+      this.undoTimer = null;
+    }
+    this.pendingUndoMarker = null;
+    if (!this.isUnloaded && (this.data.undoBarVisible || this.data.undoBarMessage)) {
+      this.setData({
+        undoBarVisible: false,
+        undoBarMessage: "",
+      });
+    }
+  },
+
+  showUndoBar(marker) {
+    if (this.undoTimer !== null) {
+      clearTimeout(this.undoTimer);
+      this.undoTimer = null;
+    }
+    this.pendingUndoMarker = marker;
+    const slashIndex = marker.slug.indexOf("/");
+    const repoName =
+      slashIndex > 0 ? marker.slug.slice(slashIndex + 1) : marker.slug;
+    this.setData({
+      undoBarVisible: true,
+      undoBarMessage: `已将 ${repoName} 恢复为未读`,
+    });
+    this.undoTimer = setTimeout(() => {
+      this.undoTimer = null;
+      this.pendingUndoMarker = null;
+      if (!this.isUnloaded) {
+        this.setData({
+          undoBarVisible: false,
+          undoBarMessage: "",
+        });
+      }
+    }, UNDO_UNMARK_DURATION_MS);
+  },
+
   applyPinnedScopesDraft(nextScopes) {
     this.draftPinnedScopes = [...nextScopes];
     this.refreshLanguageView();
@@ -512,7 +477,8 @@ Page<MePageData, MePageCustom>({
         ) {
           return;
         }
-        const rects = result as WechatMiniprogram.BoundingClientRectCallbackResult[];
+        const rects =
+          result as WechatMiniprogram.BoundingClientRectCallbackResult[];
         const firstRect = rects[0];
         const secondRect = rects[1];
         let pitch = 0;
@@ -544,93 +510,31 @@ Page<MePageData, MePageCustom>({
 
   refreshReadMarkerView(triggerBackfill = true) {
     const allMarkers = listRecentReadMarkers();
-    const allDisplay = allMarkers.map((marker) =>
-      toDisplayReadMarker(marker, this.backfilledRepositoryMetaByDocId),
+    const previewMarkers = allMarkers.slice(0, ME_RECENT_READ_PREVIEW_LIMIT);
+    const backfilledMap = getBackfilledReadMarkerMetaMap();
+    const visibleDisplay = previewMarkers.map((marker) =>
+      toDisplayReadMarker(marker, backfilledMap),
     );
-    const filteredDisplay = filterDisplayReadMarkers(
-      allDisplay,
-      this.data.readKeyword,
-    );
-    const visibleDisplay = filteredDisplay.slice(0, this.visibleReadLimit);
-    const showReadSearch =
-      allMarkers.length >= READ_SEARCH_THRESHOLD ||
-      this.data.readKeyword.trim().length > 0;
+    const hasMoreRemote = hasMoreRemoteReadMarkers();
+    const summary = formatReadCountSummary(allMarkers.length, hasMoreRemote);
 
     this.setData({
       totalReadCount: allMarkers.length,
-      filteredReadCount: filteredDisplay.length,
-      showReadSearch,
-      readCountLabel: formatReadCountLabel(allMarkers.length),
+      statusReadMetricLabel: summary.shortMetric,
+      readCountLabel: summary.cardSubtitle,
+      viewAllReadLabel: summary.viewAllLabel,
+      hasMoreThanPreview:
+        allMarkers.length > ME_RECENT_READ_PREVIEW_LIMIT || hasMoreRemote,
       visibleReadMarkers: visibleDisplay,
-      hasMoreReadMarkers: filteredDisplay.length > visibleDisplay.length,
     });
-    if (triggerBackfill && visibleDisplay.length > 0) {
-      const visibleSlugSet = new Set(visibleDisplay.map((item) => item.slug));
-      const markersToBackfill = allMarkers.filter((marker) =>
-        visibleSlugSet.has(marker.slug),
-      );
-      this.backfillMissingReadMarkerMetadata(markersToBackfill);
-    }
-  },
 
-  backfillMissingReadMarkerMetadata(markers) {
-    const missingSlugs: RepositorySlug[] = [];
-    const requestedDocIds: string[] = [];
-
-    for (const marker of markers) {
-      const hasLanguage = Boolean(marker.primaryLanguage?.trim());
-      const hasSummary = Boolean(marker.summary?.trim());
-      if (hasLanguage && hasSummary) {
-        continue;
-      }
-      const docId = repositoryDocId(marker.slug);
-      if (this.attemptedBackfillDocIds.has(docId)) {
-        continue;
-      }
-      this.attemptedBackfillDocIds.add(docId);
-      requestedDocIds.push(docId);
-      missingSlugs.push(marker.slug);
-    }
-
-    if (missingSlugs.length === 0) {
-      return;
-    }
-
-    const requestSeq = this.backfillSequence;
-    void fetchRepositoriesBySlugs(missingSlugs)
-      .then((repositoriesByDocId) => {
-        if (this.isUnloaded || requestSeq !== this.backfillSequence) {
-          return;
-        }
-        let updated = false;
-        for (const [docId, repository] of repositoriesByDocId.entries()) {
-          const primaryLanguage =
-            repository.primaryLanguage?.trim() || undefined;
-          // Fall back to repository.description when Chinese Brief is not yet generated
-          const summary =
-            repository.brief?.oneLinePositioning?.trim() ||
-            repository.description?.trim() ||
-            undefined;
-          if (primaryLanguage || summary) {
-            this.backfilledRepositoryMetaByDocId.set(docId, {
-              primaryLanguage,
-              summary,
-            });
-            updated = true;
-          }
-        }
-        if (updated) {
+    if (triggerBackfill && previewMarkers.length > 0) {
+      void ensureReadMarkerMetadataBackfilled(previewMarkers).then((updated) => {
+        if (updated && !this.isUnloaded) {
           this.refreshReadMarkerView(false);
         }
-      })
-      .catch((error) => {
-        console.warn("Failed to backfill read marker metadata:", error);
-        if (requestSeq === this.backfillSequence) {
-          for (const docId of requestedDocIds) {
-            this.attemptedBackfillDocIds.delete(docId);
-          }
-        }
       });
+    }
   },
 
   async hydratePreferences(forceRefresh = false) {
@@ -837,18 +741,10 @@ Page<MePageData, MePageCustom>({
     void this.persistPinnedScopes(DEFAULT_PINNED_LANGUAGE_SCOPES);
   },
 
-  onReadKeywordInput(event) {
-    const readKeyword = event.detail.value ?? "";
-    this.setData({ readKeyword });
-    this.refreshReadMarkerView(false);
-  },
-
-  onClearReadKeyword() {
-    if (!this.data.readKeyword) {
-      return;
-    }
-    this.setData({ readKeyword: "" });
-    this.refreshReadMarkerView(false);
+  onOpenReadHistory() {
+    wx.navigateTo({
+      url: "/pages/read-history/index",
+    });
   },
 
   onTapReadMarker(event) {
@@ -863,31 +759,27 @@ Page<MePageData, MePageCustom>({
 
   async onUnmarkRead(event) {
     const slug = event.currentTarget.dataset.slug;
-    if (
-      !slug ||
-      this.inFlightUnmarkSlugs.has(slug) ||
-      this.data.isClearingReadMarkers
-    ) {
+    if (!slug || this.inFlightUnmarkSlugs.has(slug)) {
       return;
     }
 
-    const myClearGeneration = this.clearGeneration;
+    const savedMarker = getCachedReadMarkerBySlug(slug);
     this.inFlightUnmarkSlugs.add(slug);
     const removePromise = unmarkRepositoryAsRead(slug);
     this.refreshReadMarkerView(true);
 
+    if (savedMarker && this.isPageActive) {
+      this.showUndoBar(savedMarker);
+    }
+
     try {
       await removePromise;
-      if (this.isPageActive && myClearGeneration === this.clearGeneration) {
-        wx.showToast({
-          title: "已恢复未读",
-          icon: "none",
-          duration: 1400,
-        });
-      }
     } catch (error) {
       console.error("Failed to unmark read marker:", slug, error);
-      if (this.isPageActive && myClearGeneration === this.clearGeneration) {
+      if (this.pendingUndoMarker?.slug === slug) {
+        this.clearUndoBar();
+      }
+      if (this.isPageActive) {
         wx.showToast({
           title: "恢复未读失败，请重试",
           icon: "none",
@@ -895,22 +787,46 @@ Page<MePageData, MePageCustom>({
       }
     } finally {
       this.inFlightUnmarkSlugs.delete(slug);
-      if (!this.isUnloaded && myClearGeneration === this.clearGeneration) {
+      if (!this.isUnloaded) {
         this.refreshReadMarkerView(true);
       }
     }
   },
 
-  onShowMoreReadMarkers() {
-    if (
-      !this.data.hasMoreReadMarkers ||
-      this.data.isLoadingReadMarkers ||
-      this.data.isClearingReadMarkers
-    ) {
+  async onUndoUnmarkRead() {
+    const marker = this.pendingUndoMarker;
+    if (!marker || this.isRestoringUndo) {
       return;
     }
-    this.visibleReadLimit += READ_MARKER_PAGE_STEP;
+    this.isRestoringUndo = true;
+    this.clearUndoBar();
+
+    const restorePromise = restoreReadMarker(marker);
     this.refreshReadMarkerView(true);
+
+    try {
+      await restorePromise;
+      if (this.isPageActive) {
+        wx.showToast({
+          title: "已撤销恢复未读",
+          icon: "none",
+          duration: 1400,
+        });
+      }
+    } catch (error) {
+      console.error("Failed to restore read marker:", marker.slug, error);
+      if (this.isPageActive) {
+        wx.showToast({
+          title: "撤销失败，请稍后重试",
+          icon: "none",
+        });
+      }
+    } finally {
+      this.isRestoringUndo = false;
+      if (!this.isUnloaded) {
+        this.refreshReadMarkerView(true);
+      }
+    }
   },
 
   onRetryReadMarkers() {
@@ -922,65 +838,5 @@ Page<MePageData, MePageCustom>({
       title: "星标雷达 · 发现热门开源仓库",
       path: "/pages/board/index",
     };
-  },
-
-  onClearAllReadMarkers() {
-    if (this.data.totalReadCount === 0 || this.data.isClearingReadMarkers) {
-      return;
-    }
-
-    wx.showModal({
-      title: "清空全部已读记录",
-      content:
-        "清空后，榜单页中所有已读仓库将立即恢复为未读状态，且该操作不可恢复。",
-      confirmText: "确认清空",
-      confirmColor: "#D9483B",
-      cancelText: "取消",
-      success: (res) => {
-        if (res.confirm) {
-          void this.executeClearAllReadMarkers();
-        }
-      },
-    });
-  },
-
-  async executeClearAllReadMarkers() {
-    this.setData({ isClearingReadMarkers: true });
-
-    try {
-      await clearAllReadMarkers();
-      this.visibleReadLimit = READ_MARKER_PAGE_STEP;
-      this.clearGeneration += 1;
-      this.backfillSequence += 1;
-      this.attemptedBackfillDocIds.clear();
-      this.backfilledRepositoryMetaByDocId.clear();
-      this.inFlightUnmarkSlugs.clear();
-      if (!this.isUnloaded) {
-        this.setData({
-          isClearingReadMarkers: false,
-          readMarkerLoadError: "",
-          readKeyword: "",
-        });
-        this.refreshReadMarkerView(false);
-      }
-      if (this.isPageActive) {
-        wx.showToast({
-          title: "已清空全部已读记录",
-          icon: "success",
-        });
-      }
-    } catch (error) {
-      console.error("Failed to clear all read markers:", error);
-      if (!this.isUnloaded) {
-        this.setData({ isClearingReadMarkers: false });
-      }
-      await this.hydrateReadMarkers(true);
-      if (this.isPageActive) {
-        wx.showToast({
-          title: "清空失败，请稍后重试",
-          icon: "none",
-        });
-      }
-    }
   },
 });

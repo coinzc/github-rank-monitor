@@ -3,6 +3,7 @@
     "pages/board/index",
     "pages/bookmarks/index",
     "pages/me/index",
+    "pages/read-history/index",
     "pages/repository-detail/index",
     "pages/search/index"
   ],

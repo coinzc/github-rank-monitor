@@ -1,0 +1,331 @@
+<view class="read-history-page {{themeClass}}">
+  <!-- Sticky Polar Masthead + Search & Language Filter Console -->
+  <view class="history-sticky-shell">
+    <view
+      class="polar-masthead history-masthead"
+      style="padding-top: {{navTopPx}}px;"
+    >
+      <view
+        class="masthead-bar history-nav-bar"
+        style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
+      >
+        <view
+          class="back-pill"
+          hover-class="press-chip"
+          aria-role="button"
+          aria-label="{{canNavigateBack ? '返回上一页' : '返回首页榜单'}}"
+          bind:tap="onNavigateBack"
+        >
+          <view
+            wx:if="{{canNavigateBack}}"
+            class="ui-icon ui-icon--sm ui-icon--chevron-left back-pill__icon"
+          />
+          <view
+            wx:else
+            class="ui-icon ui-icon--sm ui-icon--radar back-pill__radar"
+          />
+          <text class="back-pill__label">{{canNavigateBack ? '返回' : '首页榜单'}}</text>
+        </view>
+        <text class="masthead-title history-nav-title">全部已读记录</text>
+      </view>
+
+      <view class="search-input-box history-search-box">
+        <view class="ui-icon ui-icon--sm ui-icon--search history-search-icon" />
+        <input
+          class="search-input"
+          type="text"
+          value="{{keyword}}"
+          placeholder="搜索已读仓库名、语言或简介"
+          placeholder-class="search-placeholder"
+          confirm-type="search"
+          bindinput="onKeywordInput"
+        />
+        <view
+          class="history-clear-input"
+          wx:if="{{keyword}}"
+          hover-class="press-chip"
+          aria-role="button"
+          aria-label="清空搜索词"
+          bind:tap="onClearKeyword"
+        >
+          <view class="ui-icon ui-icon--sm ui-icon--close history-clear-input__icon" />
+          <text>清空</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- Sticky Toolbar & Dynamic Language Filter Strip -->
+    <view class="history-toolbar" wx:if="{{totalReadCount > 0}}">
+      <view class="toolbar-row">
+        <view class="toolbar-meta">
+          <text class="num toolbar-count">{{toolbarCountLabel}}</text>
+          <text class="toolbar-syncing" wx:if="{{isExpandingAll}}">· 正在加载更早记录...</text>
+        </view>
+
+        <view
+          class="clear-all-action {{isClearingAll ? 'clear-all-action--disabled' : ''}}"
+          hover-class="press-danger"
+          aria-role="button"
+          aria-label="清空全部已读记录"
+          bind:tap="onClearAllReadMarkers"
+        >
+          <view class="ui-icon ui-icon--xs ui-icon--trash clear-all-action__icon" />
+          <text>{{isClearingAll ? '清空中...' : '清空全部'}}</text>
+        </view>
+      </view>
+
+      <view class="language-filter-wrap" wx:if="{{languageFilters.length >= 3}}">
+        <scroll-view
+          class="language-filter-scroll"
+          scroll-x
+          enable-flex
+          show-scrollbar="{{false}}"
+        >
+          <view class="language-filter-track">
+            <view
+              class="lang-filter-pill {{activeLanguage === item.key ? 'lang-filter-pill--active' : ''}}"
+              hover-class="press-chip"
+              aria-role="tab"
+              aria-selected="{{activeLanguage === item.key}}"
+              wx:for="{{languageFilters}}"
+              wx:key="key"
+              data-language="{{item.key}}"
+              bind:tap="onSelectLanguage"
+            >
+              <view
+                wx:if="{{item.color}}"
+                class="lang-dot"
+                style="background-color: {{item.color}};"
+              />
+              <text>{{item.label}}</text>
+              <text class="num lang-filter-pill__count">{{item.count}}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="language-filter-fade" />
+      </view>
+    </view>
+  </view>
+
+  <!-- Main Content -->
+  <view class="history-body">
+    <view class="state-container" wx:if="{{isLoading}}">
+      <t-loading
+        theme="circular"
+        size="48rpx"
+        text="正在同步全部已读记录..."
+        layout="vertical"
+      />
+    </view>
+
+    <view class="state-container" wx:elif="{{loadError}}">
+      <view class="astral-card state-card">
+        <view class="state-card__icon-wrap state-card__icon-wrap--error">
+          <view class="ui-icon ui-icon--xl ui-icon--alert" />
+        </view>
+        <text class="state-card__title">加载已读记录失败</text>
+        <text class="state-card__desc">{{loadError}}</text>
+        <view class="state-card__actions">
+          <view
+            class="state-card__btn"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onRetry"
+          >重新加载</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="state-container" wx:elif="{{totalReadCount === 0}}">
+      <view class="astral-card state-card">
+        <view class="state-card__icon-wrap">
+          <view class="ui-icon ui-icon--xl ui-icon--eye" />
+        </view>
+        <text class="state-card__title">暂无已读记录</text>
+        <text class="state-card__desc">浏览仓库详情或在榜单页点亮眼睛图标后，已读仓库会自动记录于此并在 7 天后新上榜时自动唤醒。</text>
+        <view class="state-card__actions">
+          <view
+            class="state-card__btn"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onExploreBoards"
+          >前往榜单探索</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="state-container" wx:elif="{{filteredCount === 0}}">
+      <view class="astral-card state-card">
+        <view class="state-card__icon-wrap">
+          <view class="ui-icon ui-icon--lg ui-icon--search" />
+        </view>
+        <text class="state-card__title">没有匹配的已读仓库</text>
+        <text class="state-card__desc">{{keyword && activeLanguage !== 'all' ? '当前已限定主语言为「' + activeLanguage + '」并包含关键词「' + keyword + '」，可尝试清除筛选条件。' : keyword ? '没有找到包含「' + keyword + '」的已读仓库。' : '当前语言分组下暂无已读记录。'}}</text>
+        <view class="state-card__actions">
+          <view
+            class="state-card__btn state-card__btn--ghost"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onClearAllFilters"
+          >清除筛选条件</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- Keyword Search Active: Flat Highlighted List -->
+    <block wx:elif="{{isKeywordActive}}">
+      <view class="astral-card group-card">
+        <view class="history-list">
+          <view
+            class="history-row"
+            hover-class="press-row"
+            wx:for="{{flatResults}}"
+            wx:key="slug"
+            data-slug="{{item.slug}}"
+            bind:tap="onTapReadMarker"
+          >
+            <view class="history-main">
+              <view class="history-top-line">
+                <view
+                  class="lang-dot {{item.languageColor ? '' : 'history-lang-dot--fallback'}}"
+                  style="{{item.languageColor ? 'background-color: ' + item.languageColor + ';' : ''}}"
+                />
+                <view class="history-slug">
+                  <block wx:if="{{item.owner}}">
+                    <text
+                      wx:for="{{item.ownerSegments}}"
+                      wx:for-item="seg"
+                      wx:key="key"
+                      class="history-owner {{seg.matched ? 'hl-match' : ''}}"
+                    >{{seg.text}}</text><text class="history-owner">/</text>
+                  </block>
+                  <text
+                    wx:for="{{item.nameSegments}}"
+                    wx:for-item="seg"
+                    wx:key="key"
+                    class="history-name {{seg.matched ? 'hl-match' : ''}}"
+                  >{{seg.text}}</text>
+                </view>
+              </view>
+              <view class="history-summary" wx:if="{{item.summarySegments.length > 0}}">
+                <text
+                  wx:for="{{item.summarySegments}}"
+                  wx:for-item="seg"
+                  wx:key="key"
+                  class="{{seg.matched ? 'hl-match' : ''}}"
+                >{{seg.text}}</text>
+              </view>
+              <view class="history-meta-row">
+                <text class="num history-time">{{item.lastReadAtLabel}}</text>
+                <text class="history-lang-tag" wx:if="{{item.primaryLanguage}}">· {{item.primaryLanguage}}</text>
+              </view>
+            </view>
+
+            <view
+              class="unread-action-btn"
+              hover-class="press-chip"
+              hover-stop-propagation
+              aria-role="button"
+              aria-label="恢复 {{item.slug}} 为未读"
+              data-slug="{{item.slug}}"
+              catch:tap="onUnmarkRead"
+            >
+              <view class="ui-icon ui-icon--sm ui-icon--eye unread-action-btn__icon" />
+              <text>恢复未读</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- Default Browse Mode: UTC+8 Time-Bucketed Sections -->
+    <block wx:else>
+      <view class="group-stack">
+        <view
+          class="group-section"
+          wx:for="{{groupedSections}}"
+          wx:for-item="group"
+          wx:key="bucket"
+        >
+          <view class="group-header">
+            <view class="group-header__left">
+              <text class="group-header__title">{{group.label}}</text>
+              <text class="num group-header__count">{{group.count}}</text>
+            </view>
+            <text class="group-header__hint" wx:if="{{group.hint}}">{{group.hint}}</text>
+          </view>
+
+          <view class="astral-card group-card">
+            <view class="history-list">
+              <view
+                class="history-row"
+                hover-class="press-row"
+                wx:for="{{group.items}}"
+                wx:key="slug"
+                data-slug="{{item.slug}}"
+                bind:tap="onTapReadMarker"
+              >
+                <view class="history-main">
+                  <view class="history-top-line">
+                    <view
+                      class="lang-dot {{item.languageColor ? '' : 'history-lang-dot--fallback'}}"
+                      style="{{item.languageColor ? 'background-color: ' + item.languageColor + ';' : ''}}"
+                    />
+                    <text class="history-slug"><text class="history-owner" wx:if="{{item.owner}}">{{item.owner}}/</text><text class="history-name">{{item.name}}</text></text>
+                  </view>
+                  <text class="history-summary" wx:if="{{item.summary}}">{{item.summary}}</text>
+                  <view class="history-meta-row">
+                    <text class="num history-time">{{item.lastReadAtLabel}}</text>
+                    <text class="history-lang-tag" wx:if="{{item.primaryLanguage}}">· {{item.primaryLanguage}}</text>
+                  </view>
+                </view>
+
+                <view
+                  class="unread-action-btn"
+                  hover-class="press-chip"
+                  hover-stop-propagation
+                  aria-role="button"
+                  aria-label="恢复 {{item.slug}} 为未读"
+                  data-slug="{{item.slug}}"
+                  catch:tap="onUnmarkRead"
+                >
+                  <view class="ui-icon ui-icon--sm ui-icon--eye unread-action-btn__icon" />
+                  <text>恢复未读</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- Pagination Footer -->
+    <view class="list-footer" wx:if="{{!isLoading && !loadError && filteredCount > 0}}">
+      <view
+        class="load-more-btn"
+        wx:if="{{hasMore}}"
+        hover-class="press"
+        aria-role="button"
+        bind:tap="onLoadMore"
+      >
+        加载更多（剩余 {{filteredCount - visibleCount}} 条）
+      </view>
+      <view class="footer-end-wrap" wx:else>
+        <view class="footer-rule" />
+        <text class="footer-end">{{isKeywordActive || activeLanguage !== 'all' ? '已显示全部匹配记录' : '已显示全部已读记录'}}</text>
+        <view class="footer-rule" />
+      </view>
+    </view>
+  </view>
+
+  <!-- 4-Second Undo Snackbar for Single-Item Unmark -->
+  <view class="undo-bar" wx:if="{{undoBarVisible}}">
+    <text class="undo-bar__message">{{undoBarMessage}}</text>
+    <view
+      class="undo-bar__action"
+      hover-class="press-chip"
+      aria-role="button"
+      bind:tap="onUndoUnmarkRead"
+    >撤销</view>
+  </view>
+</view>

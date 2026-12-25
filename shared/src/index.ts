@@ -62,13 +62,24 @@ export {
 } from "./bookmarks";
 
 export {
+  ME_RECENT_READ_PREVIEW_LIMIT,
+  READ_HISTORY_PAGE_STEP,
+  READ_HISTORY_TIME_BUCKET_DEFINITIONS,
   READ_MARKER_RESURFACE_DAYS,
   buildReadMarkerMap,
+  classifyReadMarkerTimeBucket,
+  collectReadMarkerLanguages,
   createReadMarker,
+  filterReadMarkerItems,
   isRankEntryRead,
   mergeReadMarkerPair,
   sortReadMarkersNewestFirst,
+  type ReadHistoryTimeBucket,
+  type ReadHistoryTimeBucketDefinition,
   type ReadMarker,
+  type ReadMarkerFilterOptions,
+  type ReadMarkerFilterableItem,
+  type ReadMarkerLanguageFacet,
   type ReadMarkerMetadata,
 } from "./read-markers";
 

@@ -179,9 +179,9 @@ page,
   --beacon-dot-bg: #1d5bd6;
   --beacon-dot-glow: rgba(29, 91, 214, 0.36);
   --beacon-silver: #475569;
-  --beacon-bronze: #9a4818;
-  --beacon-bronze-soft: rgba(161, 82, 33, 0.12);
-  --rim-bronze: rgba(161, 82, 33, 0.36);
+  --beacon-bronze: #9a3e2a;
+  --beacon-bronze-soft: rgba(154, 62, 42, 0.12);
+  --rim-bronze: rgba(154, 62, 42, 0.42);
   --signal-cobalt: #1d5bd6;
   --signal-cobalt-deep: #1546ad;
   --signal-cyan: #1852c4;
@@ -233,17 +233,17 @@ page,
   --ink-dim: #66758c;
 
   /* Frameless burnished metallic podium numeral gradients & gain meter tokens */
-  --numeral-grad-gold: linear-gradient(180deg, #e08206 0%, #b45309 58%, #78350f 100%);
+  --numeral-grad-gold: linear-gradient(180deg, #f5b800 0%, #d49200 58%, #9a6500 100%);
   --numeral-grad-silver: linear-gradient(180deg, #64748b 0%, #475569 58%, #1e293b 100%);
-  --numeral-grad-bronze: linear-gradient(180deg, #c2652d 0%, #9a4818 58%, #6c2e0b 100%);
+  --numeral-grad-bronze: linear-gradient(180deg, #c96d55 0%, #9a3e2a 58%, #5e2217 100%);
   --numeral-grad-lens: linear-gradient(180deg, #2563eb 0%, #1546ad 100%);
-  --numeral-glow-gold: rgba(217, 119, 6, 0.15);
+  --numeral-glow-gold: rgba(234, 179, 8, 0.28);
   --numeral-glow-silver: rgba(71, 85, 105, 0.11);
-  --numeral-glow-bronze: rgba(161, 82, 33, 0.12);
+  --numeral-glow-bronze: rgba(154, 62, 42, 0.18);
   --numeral-glow-lens: rgba(29, 91, 214, 0.12);
-  --podium-top-gold: rgba(217, 119, 6, 0.48);
+  --podium-top-gold: rgba(234, 179, 8, 0.85);
   --podium-top-silver: rgba(100, 116, 139, 0.36);
-  --podium-top-bronze: rgba(161, 82, 33, 0.4);
+  --podium-top-bronze: rgba(154, 62, 42, 0.62);
   --meter-track: rgba(20, 27, 38, 0.09);
   --meter-fill: linear-gradient(90deg, #1d5bd6 0%, #d97706 100%);
 

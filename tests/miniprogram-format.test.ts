@@ -6,6 +6,11 @@ import {
   formatGainCount,
 } from "../miniprogram/utils/format";
 import {
+  formatReadCountSummary,
+  groupDisplayReadMarkersByTimeBucket,
+  toDisplayReadMarker,
+} from "../miniprogram/utils/read-history-view";
+import {
   buildSparklineSvgDataUri,
   computeGainMeterPct,
 } from "../miniprogram/utils/sparkline-svg";
@@ -103,5 +108,90 @@ describe("board sparkline SVG and momentum meter", () => {
     expect(computeGainMeterPct(1000, 1000)).toBe(100);
     expect(computeGainMeterPct(250, 1000)).toBe(50);
     expect(computeGainMeterPct(1, 10000)).toBe(12);
+  });
+});
+
+describe("read history view helpers", () => {
+  test("formatReadCountSummary keeps masthead metric, card subtitle, and view-all CTA consistent for exact vs truncated counts", () => {
+    expect(formatReadCountSummary(0, false)).toEqual({
+      countText: "0",
+      shortMetric: "0 条已读",
+      cardSubtitle: "共 0 条已读记录",
+      viewAllLabel: "查看全部已读记录（共 0 条）",
+    });
+
+    expect(formatReadCountSummary(42, false)).toEqual({
+      countText: "42",
+      shortMetric: "42 条已读",
+      cardSubtitle: "共 42 条已读记录",
+      viewAllLabel: "查看全部已读记录（共 42 条）",
+    });
+
+    expect(formatReadCountSummary(400, true)).toEqual({
+      countText: "400+",
+      shortMetric: "400+ 条已读",
+      cardSubtitle: "最近 400+ 条已读记录",
+      viewAllLabel: "查看全部已读记录（400+ 条）",
+    });
+  });
+
+  test("toDisplayReadMarker merges backfilled metadata and builds highlighted segments for active keywords", () => {
+    const backfilled = new Map([
+      [
+        "astral-sh__uv",
+        {
+          primaryLanguage: "Rust",
+          summary: "极速 Python 包管理工具",
+        },
+      ],
+    ]);
+
+    const item = toDisplayReadMarker(
+      {
+        slug: "astral-sh/uv",
+        lastReadAt: "2026-12-25T10:00:00.000Z",
+      },
+      backfilled,
+      "uv python",
+    );
+
+    expect(item.owner).toBe("astral-sh");
+    expect(item.name).toBe("uv");
+    expect(item.primaryLanguage).toBe("Rust");
+    expect(item.languageColor).toBeTruthy();
+    expect(item.summary).toBe("极速 Python 包管理工具");
+    expect(item.lastReadAtLabel).toBe("12-25 18:00");
+    expect(item.nameSegments.some((seg) => seg.matched && seg.text === "uv")).toBe(
+      true,
+    );
+    expect(
+      item.summarySegments.some((seg) => seg.matched && seg.text === "Python"),
+    ).toBe(true);
+  });
+
+  test("groupDisplayReadMarkersByTimeBucket groups items into UTC+8 buckets omitting empty groups", () => {
+    const ref = new Date("2026-12-25T10:00:00.000Z"); // 2026-12-25 18:00 UTC+8
+    const items = [
+      toDisplayReadMarker({
+        slug: "org/today-repo",
+        lastReadAt: "2026-12-25T09:00:00.000Z",
+      }),
+      toDisplayReadMarker({
+        slug: "org/within-week-repo",
+        lastReadAt: "2026-12-20T09:00:00.000Z",
+      }),
+      toDisplayReadMarker({
+        slug: "org/older-repo",
+        lastReadAt: "2026-12-10T09:00:00.000Z",
+      }),
+    ];
+
+    const groups = groupDisplayReadMarkersByTimeBucket(items, ref);
+    expect(groups.map((group) => ({ bucket: group.bucket, count: group.count }))).toEqual([
+      { bucket: "today", count: 1 },
+      { bucket: "within7Days", count: 1 },
+      { bucket: "olderThan7Days", count: 1 },
+    ]);
+    expect(groups[2]?.hint).toContain("恢复未读");
   });
 });

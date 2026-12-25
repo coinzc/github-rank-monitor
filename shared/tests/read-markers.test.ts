@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  ME_RECENT_READ_PREVIEW_LIMIT,
+  READ_HISTORY_PAGE_STEP,
   buildReadMarkerMap,
+  classifyReadMarkerTimeBucket,
+  collectReadMarkerLanguages,
   createReadMarker,
+  filterReadMarkerItems,
   isRankEntryRead,
   mergeReadMarkerPair,
   projectBoardRankEntries,
@@ -275,5 +280,112 @@ describe("ReadMarker optional metadata creation and merging", () => {
       primaryLanguage: "Rust",
       summary: "极速 Python 包管理器",
     });
+  });
+});
+
+describe("Read history preview constants, time buckets, filtering, and language facets", () => {
+  test("exports expected preview and pagination constants", () => {
+    expect(ME_RECENT_READ_PREVIEW_LIMIT).toBe(5);
+    expect(READ_HISTORY_PAGE_STEP).toBe(30);
+  });
+
+  test("classifyReadMarkerTimeBucket aligns UTC+8 calendar days with the 7-day resurface boundary", () => {
+    // 2026-12-25 18:00:00 UTC+8 === 2026-12-25T10:00:00.000Z
+    const ref = new Date("2026-12-25T10:00:00.000Z");
+
+    // Today in UTC+8 (2026-12-25 00:05 UTC+8 === 2026-12-24T16:05:00.000Z)
+    expect(classifyReadMarkerTimeBucket("2026-12-24T16:05:00.000Z", ref)).toBe(
+      "today",
+    );
+    // Slight future clock skew stays in today
+    expect(classifyReadMarkerTimeBucket("2026-12-25T10:05:00.000Z", ref)).toBe(
+      "today",
+    );
+
+    // Yesterday in UTC+8 (2026-12-24 23:55 UTC+8 === 2026-12-24T15:55:00.000Z)
+    expect(classifyReadMarkerTimeBucket("2026-12-24T15:55:00.000Z", ref)).toBe(
+      "yesterday",
+    );
+
+    // Exactly 7 * 24h ago (<= 7 days): still within7Days
+    expect(classifyReadMarkerTimeBucket("2026-12-18T10:00:00.000Z", ref)).toBe(
+      "within7Days",
+    );
+
+    // 7 * 24h + 1ms ago (> 7 days): olderThan7Days (matches isRankEntryRead wake-up)
+    expect(classifyReadMarkerTimeBucket("2026-12-18T09:59:59.999Z", ref)).toBe(
+      "olderThan7Days",
+    );
+
+    // Invalid timestamp falls back safely
+    expect(classifyReadMarkerTimeBucket("invalid-date", ref)).toBe(
+      "olderThan7Days",
+    );
+  });
+
+  test("filterReadMarkerItems supports multi-token keyword and case-insensitive language filters", () => {
+    const items = [
+      {
+        slug: "astral-sh/uv" as const,
+        primaryLanguage: "Rust",
+        summary: "极速 Python 包管理器",
+      },
+      {
+        slug: "vercel/next.js" as const,
+        primaryLanguage: "TypeScript",
+        summary: "全栈 React Web 框架",
+      },
+      {
+        slug: "openai/codex" as const,
+        primaryLanguage: "Rust",
+        summary: "轻量级命令行终端工具",
+      },
+      {
+        slug: "docs/awesome-list" as const,
+        primaryLanguage: "",
+        summary: "精选开源清单",
+      },
+    ];
+
+    expect(filterReadMarkerItems(items, {})).toHaveLength(4);
+    expect(
+      filterReadMarkerItems(items, { primaryLanguage: "all" }),
+    ).toHaveLength(4);
+    expect(
+      filterReadMarkerItems(items, { primaryLanguage: "rust" }).map(
+        (i) => i.slug,
+      ),
+    ).toEqual(["astral-sh/uv", "openai/codex"]);
+    expect(
+      filterReadMarkerItems(items, {
+        primaryLanguage: "Rust",
+        keyword: "python 极速",
+      }).map((i) => i.slug),
+    ).toEqual(["astral-sh/uv"]);
+    expect(
+      filterReadMarkerItems(items, { keyword: "vercel react" }).map(
+        (i) => i.slug,
+      ),
+    ).toEqual(["vercel/next.js"]);
+  });
+
+  test("collectReadMarkerLanguages aggregates primary languages sorted by count desc then name asc", () => {
+    const facets = collectReadMarkerLanguages([
+      { primaryLanguage: "Rust" },
+      { primaryLanguage: "TypeScript" },
+      { primaryLanguage: "rust" },
+      { primaryLanguage: "Go" },
+      { primaryLanguage: "  " },
+      { primaryLanguage: null },
+      { primaryLanguage: "TypeScript" },
+      { primaryLanguage: "Python" },
+    ]);
+
+    expect(facets).toEqual([
+      { language: "Rust", count: 2 },
+      { language: "TypeScript", count: 2 },
+      { language: "Go", count: 1 },
+      { language: "Python", count: 1 },
+    ]);
   });
 });

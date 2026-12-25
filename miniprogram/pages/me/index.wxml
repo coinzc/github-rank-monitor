@@ -16,7 +16,7 @@
 
     <view class="me-status-row">
       <text class="me-status-desc">自动绑定当前微信云端同步 · 清理缓存不丢失</text>
-      <text class="mono num me-status-metrics">{{pinnedScopes.length}} 个置顶 · {{totalReadCount}} 条已读</text>
+      <text class="mono num me-status-metrics">{{pinnedScopes.length}} 个置顶 · {{statusReadMetricLabel}}</text>
     </view>
   </view>
 
@@ -188,35 +188,24 @@
       </block>
     </view>
 
-    <!-- Section 2: Enriched Read Marker History with Local Instant Filter & Single-Item Unread -->
+    <!-- Section 2: Recent Read Marker Preview (Capped at 5) + Dedicated All Read History Entry -->
     <view class="astral-card section-panel">
-      <view class="section-header {{showReadSearch ? 'section-header--compact' : ''}}">
+      <view class="section-header section-header--compact">
         <view class="section-header__copy">
-          <text class="section-title">已读记录</text>
+          <text class="section-title">最近已读</text>
           <text class="section-subtitle">{{readCountLabel}} · 7 天后新上榜将自动恢复未读</text>
         </view>
-      </view>
-
-      <!-- Local Instant Search for Read History (shown when totalReadCount >= 10) -->
-      <view class="read-search-box" wx:if="{{showReadSearch}}">
-        <view class="search-input-box read-search-input-wrap">
-          <view class="ui-icon ui-icon--sm ui-icon--search read-search-icon" />
-          <input
-            class="search-input"
-            type="text"
-            value="{{readKeyword}}"
-            placeholder="在已读记录中查找仓库名、语言或简介"
-            placeholder-class="search-placeholder"
-            confirm-type="search"
-            bindinput="onReadKeywordInput"
-          />
+        <view class="section-header__actions" wx:if="{{totalReadCount > 0}}">
           <view
-            class="search-clear"
-            wx:if="{{readKeyword}}"
+            class="history-all-pill"
             hover-class="press-chip"
             aria-role="button"
-            bind:tap="onClearReadKeyword"
-          >清空</view>
+            aria-label="查看全部已读记录"
+            bind:tap="onOpenReadHistory"
+          >
+            <text>全部记录</text>
+            <view class="ui-icon ui-icon--xs ui-icon--chevron-right history-all-pill__icon" />
+          </view>
         </view>
       </view>
 
@@ -238,18 +227,6 @@
 
       <view class="empty-inline" wx:elif="{{totalReadCount === 0}}">
         <text class="empty-inline-text">暂无已读记录，浏览仓库详情或在榜单页点亮眼睛图标后会记录于此</text>
-      </view>
-
-      <view class="empty-inline" wx:elif="{{visibleReadMarkers.length === 0 && readKeyword}}">
-        <text class="empty-inline-text">没有匹配「{{readKeyword}}」的已读仓库</text>
-        <view class="inline-retry">
-          <view
-            class="state-card__btn state-card__btn--ghost"
-            hover-class="press-chip"
-            aria-role="button"
-            bind:tap="onClearReadKeyword"
-          >清空筛选词</view>
-        </view>
       </view>
 
       <block wx:else>
@@ -291,29 +268,19 @@
 
         <view class="history-footer">
           <view
-            class="load-more-btn"
-            wx:if="{{hasMoreReadMarkers}}"
+            class="view-all-btn"
+            wx:if="{{hasMoreThanPreview}}"
             hover-class="press"
             aria-role="button"
-            bind:tap="onShowMoreReadMarkers"
+            bind:tap="onOpenReadHistory"
           >
-            加载更多（剩余 {{filteredReadCount - visibleReadMarkers.length}} 条）
+            <text>{{viewAllReadLabel}}</text>
+            <view class="ui-icon ui-icon--sm ui-icon--chevron-right view-all-btn__icon" />
           </view>
           <view class="footer-end-wrap" wx:else>
             <view class="footer-rule" />
-            <text class="footer-end">{{readKeyword ? '已显示全部匹配记录' : '已显示全部已读记录'}}</text>
+            <text class="footer-end">仅展示最近 {{previewLimit}} 条 · 点右上角可搜索或清空</text>
             <view class="footer-rule" />
-          </view>
-        </view>
-
-        <view class="danger-footer">
-          <view
-            class="clear-danger-btn {{isClearingReadMarkers ? 'clear-danger-btn--disabled' : ''}}"
-            hover-class="press-danger"
-            aria-role="button"
-            bind:tap="onClearAllReadMarkers"
-          >
-            {{isClearingReadMarkers ? '正在清空已读记录...' : '清空全部已读记录'}}
           </view>
         </view>
       </block>
@@ -379,5 +346,16 @@
         </view>
       </view>
     </view>
+  </view>
+
+  <!-- 4-Second Undo Snackbar for Single-Item Unmark -->
+  <view class="undo-bar" wx:if="{{undoBarVisible}}">
+    <text class="undo-bar__message">{{undoBarMessage}}</text>
+    <view
+      class="undo-bar__action"
+      hover-class="press-chip"
+      aria-role="button"
+      bind:tap="onUndoUnmarkRead"
+    >撤销</view>
   </view>
 </view>

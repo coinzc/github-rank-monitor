@@ -364,18 +364,25 @@
   justify-content: center;
 }
 
-/* Local Search Input inside Read History */
-.read-search-box {
-  margin-bottom: 18rpx;
+/* Top-right Quick Entry to Dedicated All Read History Page */
+.history-all-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4rpx;
+  min-height: 64rpx;
+  padding: 0 18rpx 0 22rpx;
+  border-radius: 999rpx;
+  background-color: var(--signal-cobalt-soft);
+  border: 1rpx solid var(--rim-cobalt);
+  color: var(--signal-cyan);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  flex-shrink: 0;
 }
 
-.read-search-input-wrap {
-  min-height: var(--touch-min);
-  padding: 4rpx 10rpx 4rpx 18rpx;
-}
-
-.read-search-icon {
-  color: var(--ink-muted);
+.history-all-pill__icon {
+  color: currentColor;
 }
 
 /* Rich Read Marker history */
@@ -484,31 +491,39 @@
 
 .history-footer {
   margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1rpx solid var(--rim-subtle);
   display: flex;
   justify-content: center;
   align-items: center;
 }
 
-.load-more-btn {
+.view-all-btn {
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8rpx;
   min-height: var(--touch-comfort);
-  padding: 0 40rpx;
+  padding: 0 32rpx;
   border-radius: var(--r-control);
-  border: 1rpx solid var(--rim-strong);
-  background-color: var(--astral-elevated);
-  color: var(--ink-primary);
+  border: 1rpx solid var(--rim-cobalt);
+  background-color: var(--signal-cobalt-soft);
+  color: var(--signal-cyan);
   font-size: var(--fs-meta);
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.view-all-btn__icon {
+  color: currentColor;
 }
 
 .footer-end-wrap {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  padding: 8rpx 0;
+  gap: var(--sp-2);
+  padding: 4rpx 0;
 }
 
 .footer-rule {
@@ -521,32 +536,6 @@
   font-size: var(--fs-micro);
   color: var(--ink-dim);
   flex-shrink: 0;
-}
-
-.danger-footer {
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1rpx solid var(--rim-subtle);
-  display: flex;
-  justify-content: center;
-}
-
-.clear-danger-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-comfort);
-  padding: 0 36rpx;
-  border-radius: var(--r-control);
-  border: 1rpx solid var(--redshift-coral);
-  background-color: var(--redshift-soft);
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  color: var(--redshift-coral);
-}
-
-.clear-danger-btn--disabled {
-  opacity: 0.45;
 }
 
 /* About, Update Schedule & Native Feedback */
