@@ -8,6 +8,8 @@ import {
 } from "./board-projection";
 import {
   repositoryDocId,
+  type LanguageScope,
+  type Period,
   type RankEntry,
   type Repository,
   type RepositorySlug,
@@ -127,7 +129,10 @@ export interface Bookmark {
 
 export interface EnrichedBookmark extends Bookmark {
   readonly isCurrentlyRanked: boolean;
+  readonly isArchived: boolean;
   readonly topPlacementLabel: string;
+  readonly topPlacementPeriod: Period | null;
+  readonly topPlacementLanguageScope: LanguageScope | null;
   readonly initialStars: number;
   readonly shelf: BookmarkShelf;
   readonly starsDeltaSinceBookmark: number;
@@ -188,7 +193,7 @@ export function createBookmarkFromRankEntry(
     shelf: normalizeBookmarkShelf(shelf),
     description: entry.description,
     briefOneLine: entry.briefOneLine,
-    technologyTags: [],
+    technologyTags: entry.technologyTags ? [...entry.technologyTags] : [],
     bookmarkedAt,
   };
 }
@@ -293,7 +298,10 @@ export function mergeBookmarksWithRepositories(
       initialStars: baselineStars,
       shelf,
       isCurrentlyRanked,
+      isArchived: repository?.isArchived === true,
       topPlacementLabel,
+      topPlacementPeriod: topPlacement?.period ?? null,
+      topPlacementLanguageScope: topPlacement?.languageScope ?? null,
       starsDeltaSinceBookmark,
       starsGrowthPct,
       latestRankedAt,

@@ -1,4 +1,5 @@
-<view class="me-page">
+<wxs src="./drag.wxs" module="drag" />
+<view class="me-page {{themeClass}}">
   <!-- Seamless Polar Masthead -->
   <view
     class="polar-masthead me-masthead"
@@ -9,7 +10,7 @@
       style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
     >
       <view class="masthead-brand">
-        <text class="masthead-title">偏好与记录</text>
+        <text class="masthead-title">我的 · 偏好与记录</text>
       </view>
     </view>
 
@@ -20,20 +21,58 @@
   </view>
 
   <view class="me-body">
-    <!-- Section 1: Pinned Language Scopes (Drag-to-Reorder) -->
+    <!-- Section 0: In-App 3-Way Appearance Switcher (Defaults to Deep Astral Dark) -->
+    <view class="astral-card section-panel">
+      <view class="section-header section-header--compact">
+        <view class="section-header__copy">
+          <text class="section-title">外观主题</text>
+          <text class="section-subtitle">默认采用招牌深空暗色，也可切换晴空浅色或跟随微信系统</text>
+        </view>
+      </view>
+
+      <view class="astral-well theme-seg" aria-role="tablist">
+        <view
+          wx:for="{{themeOptions}}"
+          wx:key="mode"
+          class="theme-seg__item {{themePreference === item.mode ? 'theme-seg__item--active' : ''}}"
+          hover-class="{{themePreference === item.mode ? '' : 'press-chip'}}"
+          aria-role="tab"
+          aria-selected="{{themePreference === item.mode}}"
+          data-mode="{{item.mode}}"
+          bind:tap="onSelectThemePreference"
+        >
+          <view class="ui-icon ui-icon--sm ui-icon--{{item.iconName}} theme-seg__icon" />
+          <text class="theme-seg__label">{{item.label}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- Section 1: Collapsible Pinned Language Scopes (Compact Summary by Default + WXS Drag Editor) -->
     <view id="pinned-languages-section" class="astral-card section-panel">
-      <view class="section-header">
+      <view class="section-header {{isEditingLanguages ? '' : 'section-header--compact'}}">
         <view class="section-header__copy">
           <text class="section-title">置顶语言</text>
-          <text class="section-subtitle">「全部」固定首位，按住左侧 ≡ 可拖拽调整展示顺序</text>
+          <text class="section-subtitle">{{isEditingLanguages ? '「全部」固定首位，按住左侧 ≡ 可顺滑拖拽排序' : '「全部」固定首位，以下语言将在榜单顶部优先展示'}}</text>
         </view>
-        <view
-          class="text-action"
-          wx:if="{{preferencesReady && !isDefaultPinned}}"
-          hover-class="press-chip"
-          bind:tap="onResetDefaultLanguages"
-        >
-          恢复默认
+        <view class="section-header__actions">
+          <view
+            class="text-action text-action--muted"
+            wx:if="{{isEditingLanguages && preferencesReady && !isDefaultPinned}}"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onResetDefaultLanguages"
+          >
+            恢复默认
+          </view>
+          <view
+            class="edit-toggle-btn {{isEditingLanguages ? 'edit-toggle-btn--done' : ''}}"
+            wx:if="{{preferencesReady}}"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onToggleEditLanguages"
+          >
+            {{isEditingLanguages ? '完成' : '编辑排序'}}
+          </view>
         </view>
       </view>
 
@@ -44,29 +83,56 @@
       <view class="empty-inline" wx:elif="{{preferencesLoadError}}">
         <text class="empty-inline-text">{{preferencesLoadError}}</text>
         <view class="inline-retry">
-          <t-button theme="light" size="small" bind:tap="onRetryPreferences">重新加载</t-button>
+          <view
+            class="state-card__btn state-card__btn--ghost"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onRetryPreferences"
+          >重新加载</view>
         </view>
       </view>
 
+      <!-- Default Collapsed Compact Read-Only Summary (~220rpx height) -->
+      <block wx:elif="{{!isEditingLanguages}}">
+        <view class="pinned-summary-flow" wx:if="{{pinnedScopes.length > 0}}">
+          <view
+            class="pinned-summary-chip"
+            wx:for="{{pinnedScopes}}"
+            wx:key="scope"
+          >
+            <text class="num pinned-summary-index">{{index + 1}}</text>
+            <view class="lang-dot" style="background-color: {{item.dotColor}};" />
+            <text class="pinned-summary-label">{{item.label}}</text>
+          </view>
+        </view>
+        <view class="empty-inline" wx:else>
+          <text class="empty-inline-text">当前未置顶特定语言，点右上角「编辑排序」自定义常用语言</text>
+        </view>
+      </block>
+
+      <!-- Expanded WXS Drag-to-Reorder Editor -->
       <block wx:else>
         <view
-          class="pinned-list {{isDraggingPinned ? 'pinned-list--dragging' : ''}}"
+          class="pinned-list"
           wx:if="{{pinnedScopes.length > 0}}"
         >
           <view
-            class="astral-well pinned-row {{item.isDragging ? 'pinned-row--dragging' : ''}}"
-            style="{{item.rowStyle}}"
+            class="astral-well pinned-row"
             wx:for="{{pinnedScopes}}"
             wx:key="scope"
           >
             <view class="pinned-info">
               <view
                 class="drag-handle {{pinnedScopes.length <= 1 ? 'drag-handle--disabled' : ''}}"
+                aria-role="button"
+                aria-label="拖动调整 {{item.label}} 顺序"
                 data-index="{{index}}"
-                catch:touchstart="onPinnedDragStart"
-                catch:touchmove="onPinnedDragMove"
-                catch:touchend="onPinnedDragEnd"
-                catch:touchcancel="onPinnedDragCancel"
+                data-total="{{pinnedScopes.length}}"
+                data-pitch="{{pinnedRowPitchPx}}"
+                catch:touchstart="{{drag.onTouchStart}}"
+                catch:touchmove="{{drag.onTouchMove}}"
+                catch:touchend="{{drag.onTouchEnd}}"
+                catch:touchcancel="{{drag.onTouchCancel}}"
               >
                 <view class="ui-icon ui-icon--sm ui-icon--grip drag-handle__icon" />
               </view>
@@ -79,6 +145,7 @@
                 wx:if="{{index > 0}}"
                 class="pin-top-btn"
                 hover-class="press-chip"
+                aria-role="button"
                 data-scope="{{item.scope}}"
                 bind:tap="onPinScopeToTop"
               >
@@ -87,6 +154,7 @@
               <view
                 class="remove-lang-btn"
                 hover-class="press-danger"
+                aria-role="button"
                 data-scope="{{item.scope}}"
                 bind:tap="onToggleLanguageScope"
               >
@@ -106,6 +174,7 @@
             <view
               class="scope-chip"
               hover-class="press-chip"
+              aria-role="button"
               wx:for="{{unpinnedScopes}}"
               wx:key="scope"
               data-scope="{{item.scope}}"
@@ -119,12 +188,35 @@
       </block>
     </view>
 
-    <!-- Section 2: Enriched Read Marker History & Single-Item Unread -->
+    <!-- Section 2: Enriched Read Marker History with Local Instant Filter & Single-Item Unread -->
     <view class="astral-card section-panel">
-      <view class="section-header">
+      <view class="section-header {{showReadSearch ? 'section-header--compact' : ''}}">
         <view class="section-header__copy">
           <text class="section-title">已读记录</text>
           <text class="section-subtitle">{{readCountLabel}} · 7 天后新上榜将自动恢复未读</text>
+        </view>
+      </view>
+
+      <!-- Local Instant Search for Read History (shown when totalReadCount >= 10) -->
+      <view class="read-search-box" wx:if="{{showReadSearch}}">
+        <view class="search-input-box read-search-input-wrap">
+          <view class="ui-icon ui-icon--sm ui-icon--search read-search-icon" />
+          <input
+            class="search-input"
+            type="text"
+            value="{{readKeyword}}"
+            placeholder="在已读记录中查找仓库名、语言或简介"
+            placeholder-class="search-placeholder"
+            confirm-type="search"
+            bindinput="onReadKeywordInput"
+          />
+          <view
+            class="search-clear"
+            wx:if="{{readKeyword}}"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onClearReadKeyword"
+          >清空</view>
         </view>
       </view>
 
@@ -135,12 +227,29 @@
       <view class="empty-inline" wx:elif="{{readMarkerLoadError}}">
         <text class="empty-inline-text">{{readMarkerLoadError}}</text>
         <view class="inline-retry">
-          <t-button theme="light" size="small" bind:tap="onRetryReadMarkers">重新加载</t-button>
+          <view
+            class="state-card__btn state-card__btn--ghost"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onRetryReadMarkers"
+          >重新加载</view>
         </view>
       </view>
 
       <view class="empty-inline" wx:elif="{{totalReadCount === 0}}">
-        <text class="empty-inline-text">暂无已读记录，浏览仓库详情或在榜单页点击「标为已读」后会记录于此</text>
+        <text class="empty-inline-text">暂无已读记录，浏览仓库详情或在榜单页点亮眼睛图标后会记录于此</text>
+      </view>
+
+      <view class="empty-inline" wx:elif="{{visibleReadMarkers.length === 0 && readKeyword}}">
+        <text class="empty-inline-text">没有匹配「{{readKeyword}}」的已读仓库</text>
+        <view class="inline-retry">
+          <view
+            class="state-card__btn state-card__btn--ghost"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onClearReadKeyword"
+          >清空筛选词</view>
+        </view>
       </view>
 
       <block wx:else>
@@ -169,6 +278,8 @@
               class="unread-action-btn"
               hover-class="press-chip"
               hover-stop-propagation
+              aria-role="button"
+              aria-label="恢复 {{item.slug}} 为未读"
               data-slug="{{item.slug}}"
               catch:tap="onUnmarkRead"
             >
@@ -183,13 +294,14 @@
             class="load-more-btn"
             wx:if="{{hasMoreReadMarkers}}"
             hover-class="press"
+            aria-role="button"
             bind:tap="onShowMoreReadMarkers"
           >
-            加载更多（剩余 {{totalReadCount - visibleReadMarkers.length}} 条）
+            加载更多（剩余 {{filteredReadCount - visibleReadMarkers.length}} 条）
           </view>
           <view class="footer-end-wrap" wx:else>
             <view class="footer-rule" />
-            <text class="footer-end">已显示全部已读记录</text>
+            <text class="footer-end">{{readKeyword ? '已显示全部匹配记录' : '已显示全部已读记录'}}</text>
             <view class="footer-rule" />
           </view>
         </view>
@@ -198,6 +310,7 @@
           <view
             class="clear-danger-btn {{isClearingReadMarkers ? 'clear-danger-btn--disabled' : ''}}"
             hover-class="press-danger"
+            aria-role="button"
             bind:tap="onClearAllReadMarkers"
           >
             {{isClearingReadMarkers ? '正在清空已读记录...' : '清空全部已读记录'}}

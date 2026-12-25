@@ -4,7 +4,7 @@
 }
 
 .me-masthead {
-  padding-bottom: 22rpx;
+  padding-bottom: 20rpx;
 }
 
 .me-nav-bar {
@@ -41,7 +41,7 @@
 }
 
 .section-panel {
-  padding: 26rpx;
+  padding: 24rpx;
 }
 
 .section-header {
@@ -55,6 +55,13 @@
 .section-header__copy {
   flex: 1;
   min-width: 0;
+}
+
+.section-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
 }
 
 .section-header--compact {
@@ -77,21 +84,115 @@
   line-height: 1.45;
 }
 
+/* 3-Way In-App Theme Switcher */
+.theme-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 5rpx;
+  gap: 6rpx;
+}
+
+.theme-seg__item {
+  min-height: var(--touch-min);
+  padding: 0 10rpx;
+  border-radius: 10rpx;
+  border: 1rpx solid transparent;
+  color: var(--ink-secondary);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  transition:
+    background-color var(--dur-press) var(--ease-out),
+    color var(--dur-press) var(--ease-out);
+}
+
+.theme-seg__item--active {
+  background-color: var(--astral-elevated);
+  border-color: var(--rim-cobalt);
+  color: var(--signal-cyan);
+  font-weight: 700;
+}
+
+.theme-seg__icon {
+  color: currentColor;
+}
+
+.theme-seg__label {
+  white-space: nowrap;
+}
+
 .text-action {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 20rpx;
-  margin: -12rpx -12rpx -12rpx 0;
+  min-height: 64rpx;
+  padding: 0 16rpx;
   border-radius: var(--r-control);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-micro);
   color: var(--signal-cyan);
   font-weight: 600;
 }
 
-/* Pinned Language Scopes with Drag-to-Reorder */
+.text-action--muted {
+  color: var(--ink-muted);
+}
+
+.edit-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64rpx;
+  padding: 0 22rpx;
+  border-radius: 999rpx;
+  background-color: var(--signal-cobalt-soft);
+  border: 1rpx solid var(--rim-cobalt);
+  color: var(--signal-cyan);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.edit-toggle-btn--done {
+  background-color: var(--signal-cobalt-deep);
+  border-color: var(--signal-cobalt-deep);
+  color: #ffffff;
+}
+
+/* Default Collapsed Compact Pinned Languages Flow */
+.pinned-summary-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.pinned-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  min-height: 54rpx;
+  padding: 0 18rpx 0 14rpx;
+  border-radius: 999rpx;
+  background-color: var(--astral-well);
+  border: 1rpx solid var(--rim-subtle);
+}
+
+.pinned-summary-index {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.pinned-summary-label {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+/* Expanded WXS Drag-to-Reorder List */
 .pinned-list {
   position: relative;
   display: flex;
@@ -111,7 +212,7 @@
 }
 
 .pinned-list--dragging .pinned-row {
-  transition: transform 160ms var(--ease-out);
+  transition: transform 150ms var(--ease-out);
   will-change: transform;
 }
 
@@ -161,7 +262,7 @@
 .pinned-actions {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 12rpx;
   flex-shrink: 0;
 }
 
@@ -170,8 +271,8 @@
   align-items: center;
   justify-content: center;
   min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  padding: 0 18rpx;
+  min-height: 64rpx;
+  padding: 0 16rpx;
   border-radius: var(--r-control);
   background-color: var(--signal-cobalt-soft);
   border: 1rpx solid var(--rim-cobalt);
@@ -185,8 +286,8 @@
   align-items: center;
   justify-content: center;
   min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  padding: 0 18rpx;
+  min-height: 64rpx;
+  padding: 0 16rpx;
   border-radius: var(--r-control);
   background-color: var(--surface-control);
   border: 1rpx solid var(--rim-subtle);
@@ -225,8 +326,8 @@
   display: inline-flex;
   align-items: center;
   gap: 10rpx;
-  min-height: var(--touch-min);
-  padding: 0 24rpx;
+  min-height: 64rpx;
+  padding: 0 22rpx;
   border-radius: 999rpx;
   border: 1rpx solid var(--rim-subtle);
   background-color: var(--astral-elevated);
@@ -259,6 +360,22 @@
 
 .inline-retry {
   margin-top: var(--sp-3);
+  display: flex;
+  justify-content: center;
+}
+
+/* Local Search Input inside Read History */
+.read-search-box {
+  margin-bottom: 18rpx;
+}
+
+.read-search-input-wrap {
+  min-height: var(--touch-min);
+  padding: 4rpx 10rpx 4rpx 18rpx;
+}
+
+.read-search-icon {
+  color: var(--ink-muted);
 }
 
 /* Rich Read Marker history */
@@ -349,7 +466,7 @@
   justify-content: center;
   gap: 6rpx;
   min-width: var(--touch-min);
-  min-height: var(--touch-min);
+  min-height: 64rpx;
   padding: 0 18rpx;
   border-radius: 999rpx;
   background-color: var(--surface-chip);
@@ -505,7 +622,7 @@
 
 .timeline-star-icon {
   margin-top: 4rpx;
-  color: var(--beacon-gold);
+  color: var(--beacon-gold-graphic);
 }
 
 .timeline-line {
@@ -515,7 +632,7 @@
   background-image: linear-gradient(
     180deg,
     var(--signal-cobalt) 0%,
-    var(--beacon-gold) 100%
+    var(--beacon-gold-graphic) 100%
   );
   opacity: 0.45;
 }

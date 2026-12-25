@@ -101,11 +101,19 @@ export function buildRepositorySearchIndex(
 
   const searchTokens = [...tokenSet];
   const briefLine = normalizeFragment(input.brief?.oneLinePositioning);
+  const highlightLines = (input.brief?.coreHighlights ?? [])
+    .map((item) => normalizeFragment(item))
+    .filter((item) => item.length > 0);
+  const useCaseLines = (input.brief?.typicalUseCases ?? [])
+    .map((item) => normalizeFragment(item))
+    .filter((item) => item.length > 0);
   const descriptionLine = normalizeFragment(input.description);
 
   const textParts = [
     ...searchTokens.filter((token) => token !== owner && token !== name),
     briefLine,
+    ...highlightLines,
+    ...useCaseLines,
     descriptionLine,
   ].filter((part) => part.length > 0);
 
@@ -113,6 +121,49 @@ export function buildRepositorySearchIndex(
     searchText: textParts.join(" ").replace(/\s+/g, " ").trim(),
     searchTokens,
   };
+}
+
+const CJK_CHAR_RE = /[\u4e00-\u9fff]/;
+const ASCII_ALNUM_RE = /[a-z0-9]/;
+const CJK_CONNECTOR_RE = /[的与和及]/;
+
+function splitRawSearchToken(rawToken: string): string[] {
+  if (rawToken.length === 0) {
+    return [];
+  }
+
+  // Pure ASCII identifiers ("c++", "c#", "next.js", "vercel/next.js") stay intact.
+  const hasCjk = CJK_CHAR_RE.test(rawToken);
+  if (!hasCjk) {
+    return [rawToken];
+  }
+
+  // First split on common CJK connectors ("高并发的rust代理" -> ["高并发", "rust代理"]),
+  // falling back to the raw token if it only consists of connector characters.
+  const connectorParts = CJK_CONNECTOR_RE.test(rawToken)
+    ? rawToken
+        .split(CJK_CONNECTOR_RE)
+        .map((sub) => sub.trim())
+        .filter((sub) => sub.length > 0)
+    : [rawToken];
+  const baseParts = connectorParts.length > 0 ? connectorParts : [rawToken];
+
+  // Then split across CJK <-> ASCII boundaries (e.g. "终端ai" -> ["终端", "ai"], "c++工具" -> ["c++", "工具"]).
+  const expanded: string[] = [];
+  for (const part of baseParts) {
+    if (CJK_CHAR_RE.test(part) && ASCII_ALNUM_RE.test(part)) {
+      const boundaryParts = part
+        .replace(/([\u4e00-\u9fff])([a-z0-9])/g, "$1 $2")
+        .replace(/([a-z0-9+#])([\u4e00-\u9fff])/g, "$1 $2")
+        .split(/\s+/)
+        .filter((sub) => sub.length > 0);
+      expanded.push(...boundaryParts);
+      continue;
+    }
+    expanded.push(part);
+  }
+
+  return expanded;
 }
 
 export function normalizeSearchQuery(rawQuery: string): NormalizedSearchQuery {
@@ -132,12 +183,17 @@ export function normalizeSearchQuery(rawQuery: string): NormalizedSearchQuery {
 
   const uniqueTokens: string[] = [];
   const seen = new Set<string>();
-  for (const token of truncated.split(/\s+/)) {
-    if (token.length === 0 || seen.has(token)) {
-      continue;
+  for (const rawToken of truncated.split(/\s+/)) {
+    for (const token of splitRawSearchToken(rawToken)) {
+      if (token.length === 0 || seen.has(token)) {
+        continue;
+      }
+      seen.add(token);
+      uniqueTokens.push(token);
+      if (uniqueTokens.length >= MAX_SEARCH_TOKENS) {
+        break;
+      }
     }
-    seen.add(token);
-    uniqueTokens.push(token);
     if (uniqueTokens.length >= MAX_SEARCH_TOKENS) {
       break;
     }

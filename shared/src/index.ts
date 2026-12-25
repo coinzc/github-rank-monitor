@@ -17,7 +17,9 @@ export {
 } from "./rank-metrics";
 
 export {
+  MAX_RANK_ENTRY_RECENT_STARS,
   TRAJECTORY_WINDOW_DAYS,
+  extractRecentTrajectoryStars,
   findNearestTrajectoryPointIndex,
   projectTrajectorySeries,
   upsertTrajectoryPoint,
@@ -155,6 +157,7 @@ export {
 export {
   areActivePlacementsFresh,
   formatActivePlacementLabel,
+  formatBoardKeyLabel,
   getFreshActivePlacements,
   sortActiveBoardPlacements,
   type ActiveBoardPlacement,
@@ -300,6 +303,8 @@ export interface RankEntry {
   readonly consecutiveDays: number | null;
   readonly cumulativeAppearances: number | null;
   readonly createdAt?: string | null;
+  readonly technologyTags?: readonly string[];
+  readonly recentStars?: readonly number[];
 }
 
 export interface BoardCapture {

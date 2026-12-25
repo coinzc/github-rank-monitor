@@ -1,3 +1,4 @@
+import type { BoardKey } from "./index";
 import {
   diffUtc8DateKeys,
   shiftUtc8DateKey,
@@ -5,12 +6,14 @@ import {
 } from "./utc8-calendar";
 
 export const TRAJECTORY_WINDOW_DAYS = 30;
+export const MAX_RANK_ENTRY_RECENT_STARS = 7;
 
 export interface TrajectoryPoint {
   readonly dateKey: DateKey;
   readonly bestRank: number;
   readonly totalStars: number;
   readonly isDailyRank?: boolean;
+  readonly boardKey?: BoardKey;
 }
 
 export interface ProjectedTrajectoryPoint {
@@ -18,6 +21,7 @@ export interface ProjectedTrajectoryPoint {
   readonly dateLabel: string;
   readonly bestRank: number;
   readonly totalStars: number;
+  readonly boardKey?: BoardKey;
   readonly xRatio: number;
   readonly rankYRatio: number;
   readonly starsYRatio: number;
@@ -45,15 +49,31 @@ function mergeSameDayPoint(
 
   let bestRank: number;
   let isDailyRank: boolean;
+  let boardKey: BoardKey | undefined;
   if (prevIsDaily && !nextIsDaily) {
     bestRank = previous.bestRank;
     isDailyRank = true;
+    boardKey = previous.boardKey;
   } else if (!prevIsDaily && nextIsDaily) {
     bestRank = incoming.bestRank;
     isDailyRank = true;
-  } else {
-    bestRank = Math.min(previous.bestRank, incoming.bestRank);
+    boardKey = incoming.boardKey;
+  } else if (incoming.bestRank < previous.bestRank) {
+    bestRank = incoming.bestRank;
     isDailyRank = prevIsDaily;
+    boardKey = incoming.boardKey ?? previous.boardKey;
+  } else if (previous.bestRank < incoming.bestRank) {
+    bestRank = previous.bestRank;
+    isDailyRank = prevIsDaily;
+    boardKey = previous.boardKey ?? incoming.boardKey;
+  } else {
+    bestRank = previous.bestRank;
+    isDailyRank = prevIsDaily;
+    if (incoming.boardKey?.endsWith(":all")) {
+      boardKey = incoming.boardKey;
+    } else {
+      boardKey = previous.boardKey ?? incoming.boardKey;
+    }
   }
 
   return {
@@ -61,6 +81,7 @@ function mergeSameDayPoint(
     bestRank,
     totalStars: incoming.totalStars,
     ...(isDailyRank ? {} : { isDailyRank: false }),
+    ...(boardKey ? { boardKey } : {}),
   };
 }
 
@@ -111,6 +132,30 @@ export function upsertTrajectoryPoint(
     referenceDateKey,
     false,
   );
+}
+
+export function extractRecentTrajectoryStars(
+  existing: readonly TrajectoryPoint[] | undefined,
+  dateKey: DateKey,
+  totalStars: number,
+  maxPoints: number = MAX_RANK_ENTRY_RECENT_STARS,
+): number[] {
+  if (!Number.isFinite(totalStars) || totalStars < 0 || maxPoints <= 0) {
+    return [];
+  }
+  const merged = upsertTrajectoryPoint(
+    existing,
+    {
+      dateKey,
+      bestRank: 1,
+      totalStars,
+    },
+    dateKey,
+  );
+  const sliced = merged.slice(-maxPoints);
+  return sliced
+    .map((point) => point.totalStars)
+    .filter((value) => Number.isFinite(value) && value >= 0);
 }
 
 export function projectTrajectorySeries(
@@ -170,6 +215,7 @@ export function projectTrajectorySeries(
       dateLabel: point.dateKey.slice(5),
       bestRank: point.bestRank,
       totalStars: point.totalStars,
+      ...(point.boardKey ? { boardKey: point.boardKey } : {}),
       xRatio,
       rankYRatio: rankSpan === 0 ? 0.5 : (point.bestRank - bestRank) / rankSpan,
       starsYRatio:

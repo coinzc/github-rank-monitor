@@ -32,11 +32,33 @@ import {
   syncPageNavMetrics,
 } from "../../utils/nav-metrics";
 import { consumeMePinnedLanguageScopesFocus } from "../../utils/tab-focus";
+import {
+  getThemePreference,
+  getThemeRootClass,
+  isThemePreference,
+  setThemePreference,
+  subscribeThemeChange,
+  syncThemeFromSystem,
+  type ThemePreference,
+} from "../../utils/theme";
 
 const READ_MARKER_PAGE_STEP = 20;
+const READ_SEARCH_THRESHOLD = 10;
 const PINNED_SAVE_DEBOUNCE_MS = 400;
 const PINNED_LIST_GAP_RPX = 12;
 const FALLBACK_ROW_PITCH_RPX = 102;
+
+interface ThemeOptionDefinition {
+  readonly mode: ThemePreference;
+  readonly label: string;
+  readonly iconName: "moon" | "sun" | "monitor";
+}
+
+const THEME_OPTIONS: readonly ThemeOptionDefinition[] = [
+  { mode: "dark", label: "深空暗色", iconName: "moon" },
+  { mode: "light", label: "晴空浅色", iconName: "sun" },
+  { mode: "system", label: "跟随微信", iconName: "monitor" },
+];
 
 interface BackfilledRepositoryMeta {
   readonly primaryLanguage?: string;
@@ -45,30 +67,22 @@ interface BackfilledRepositoryMeta {
 
 type DisplayLanguageSlot = LanguageScopeDefinition & {
   readonly dotColor: string;
-  readonly isDragging: boolean;
-  readonly rowStyle: string;
 };
 
 interface DisplayReadMarker {
   readonly slug: RepositorySlug;
   readonly owner: string;
   readonly name: string;
+  readonly primaryLanguage: string;
   readonly languageColor: string;
   readonly summary: string;
   readonly lastReadAtLabel: string;
 }
 
-interface ActiveDragSession {
-  readonly touchId: number;
-  readonly startY: number;
-  readonly fromIndex: number;
-  toIndex: number;
-  offsetY: number;
-  lastRenderedY: number;
-  readonly rowPitchPx: number;
-}
-
 interface MePageData {
+  themeClass: string;
+  themePreference: ThemePreference;
+  themeOptions: readonly ThemeOptionDefinition[];
   navTopPx: number;
   navHeightPx: number;
   capsuleRightPx: number;
@@ -76,14 +90,18 @@ interface MePageData {
   preferencesReady: boolean;
   isLoadingPreferences: boolean;
   preferencesLoadError: string;
+  isEditingLanguages: boolean;
+  pinnedRowPitchPx: number;
   pinnedScopes: readonly DisplayLanguageSlot[];
   unpinnedScopes: readonly DisplayLanguageSlot[];
   isDefaultPinned: boolean;
-  isDraggingPinned: boolean;
   isLoadingReadMarkers: boolean;
   readMarkerLoadError: string;
   isClearingReadMarkers: boolean;
   totalReadCount: number;
+  filteredReadCount: number;
+  showReadSearch: boolean;
+  readKeyword: string;
   readCountLabel: string;
   visibleReadMarkers: readonly DisplayReadMarker[];
   hasMoreReadMarkers: boolean;
@@ -99,23 +117,25 @@ interface MePageCustom {
   pendingSaveErrorToast: boolean;
   isPageActive: boolean;
   isUnloaded: boolean;
-  pinnedRowPitchPx: number;
-  activeDrag: ActiveDragSession | null;
   inFlightUnmarkSlugs: Set<string>;
   attemptedBackfillDocIds: Set<string>;
   backfilledRepositoryMetaByDocId: Map<string, BackfilledRepositoryMeta>;
+  unsubscribeTheme: (() => void) | null;
   getEffectivePinnedScopes(): LanguageScope[];
   clearPendingSaveTimer(): void;
   applyPinnedScopesDraft(nextScopes: readonly LanguageScope[]): void;
   flushPendingPinnedSave(): Promise<void>;
   measurePinnedRowPitch(): void;
-  resetDragState(refresh?: boolean): void;
-  refreshLanguageView(dragState?: ActiveDragSession | null): void;
+  refreshLanguageView(): void;
   refreshReadMarkerView(triggerBackfill?: boolean): void;
   backfillMissingReadMarkerMetadata(markers: readonly ReadMarker[]): void;
   hydratePreferences(forceRefresh?: boolean): Promise<void>;
   hydrateReadMarkers(forceRefresh?: boolean): Promise<void>;
   persistPinnedScopes(nextScopes: readonly LanguageScope[]): Promise<void>;
+  onSelectThemePreference(
+    event: WechatMiniprogram.TouchEvent<{ mode?: ThemePreference }>,
+  ): void;
+  onToggleEditLanguages(): void;
   onRetryPreferences(): void;
   onToggleLanguageScope(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
@@ -123,13 +143,11 @@ interface MePageCustom {
   onPinScopeToTop(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
   ): void;
-  onPinnedDragStart(
-    event: WechatMiniprogram.TouchEvent<{ index?: number }>,
-  ): void;
-  onPinnedDragMove(event: WechatMiniprogram.TouchEvent): void;
-  onPinnedDragEnd(event: WechatMiniprogram.TouchEvent): void;
-  onPinnedDragCancel(): void;
+  onWxsDragHaptic(): void;
+  onWxsDragCommit(detail: { fromIndex?: number; toIndex?: number }): void;
   onResetDefaultLanguages(): void;
+  onReadKeywordInput(event: WechatMiniprogram.Input): void;
+  onClearReadKeyword(): void;
   onTapReadMarker(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
@@ -173,53 +191,12 @@ function rpxToPx(rpx: number): number {
   return (rpx * getWindowWidthPx()) / 750;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function findTouchById(
-  touches: readonly WechatMiniprogram.TouchDetail[],
-  touchId: number,
-): WechatMiniprogram.TouchDetail | undefined {
-  return touches.find((touch) => touch.identifier === touchId);
-}
-
-function computePinnedRowStyle(
-  index: number,
-  dragState: ActiveDragSession | null,
-): string {
-  if (!dragState) {
-    return "";
-  }
-  if (index === dragState.fromIndex) {
-    return `transform: translate3d(0, ${dragState.offsetY}px, 0); z-index: 10;`;
-  }
-  if (
-    dragState.toIndex > dragState.fromIndex &&
-    index > dragState.fromIndex &&
-    index <= dragState.toIndex
-  ) {
-    return `transform: translate3d(0, ${-dragState.rowPitchPx}px, 0);`;
-  }
-  if (
-    dragState.toIndex < dragState.fromIndex &&
-    index >= dragState.toIndex &&
-    index < dragState.fromIndex
-  ) {
-    return `transform: translate3d(0, ${dragState.rowPitchPx}px, 0);`;
-  }
-  return "";
-}
-
 function toLanguageSlots(
   items: readonly LanguageScopeDefinition[],
-  dragState: ActiveDragSession | null = null,
 ): DisplayLanguageSlot[] {
-  return items.map((item, index) => ({
+  return items.map((item) => ({
     ...item,
     dotColor: getLanguageColor(item.scope),
-    isDragging: dragState !== null && index === dragState.fromIndex,
-    rowStyle: computePinnedRowStyle(index, dragState),
   }));
 }
 
@@ -260,10 +237,29 @@ function toDisplayReadMarker(
     slug: marker.slug,
     owner,
     name,
+    primaryLanguage,
     languageColor: primaryLanguage ? getLanguageColor(primaryLanguage) : "",
     summary,
     lastReadAtLabel: formatUtc8DateTime(marker.lastReadAt),
   };
+}
+
+function filterDisplayReadMarkers(
+  markers: readonly DisplayReadMarker[],
+  rawKeyword: string,
+): DisplayReadMarker[] {
+  const tokens = rawKeyword
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+  if (tokens.length === 0) {
+    return [...markers];
+  }
+  return markers.filter((item) => {
+    const haystack = `${item.slug} ${item.primaryLanguage} ${item.summary}`.toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  });
 }
 
 const initialPartition = partitionLanguageScopes(
@@ -280,25 +276,31 @@ Page<MePageData, MePageCustom>({
   pendingSaveErrorToast: false,
   isPageActive: false,
   isUnloaded: false,
-  pinnedRowPitchPx: rpxToPx(FALLBACK_ROW_PITCH_RPX),
-  activeDrag: null,
   inFlightUnmarkSlugs: new Set<string>(),
   attemptedBackfillDocIds: new Set<string>(),
   backfilledRepositoryMetaByDocId: new Map<string, BackfilledRepositoryMeta>(),
+  unsubscribeTheme: null,
 
   data: {
+    themeClass: getThemeRootClass(),
+    themePreference: getThemePreference(),
+    themeOptions: THEME_OPTIONS,
     ...DEFAULT_NAV_METRICS_DATA,
     preferencesReady: isPreferencesHydrated(),
     isLoadingPreferences: false,
     preferencesLoadError: "",
+    isEditingLanguages: false,
+    pinnedRowPitchPx: Math.round(rpxToPx(FALLBACK_ROW_PITCH_RPX)),
     pinnedScopes: toLanguageSlots(initialPartition.pinned),
     unpinnedScopes: toLanguageSlots(initialPartition.unpinned),
     isDefaultPinned: isMatchingDefaultPinned(initialPartition.pinned),
-    isDraggingPinned: false,
     isLoadingReadMarkers: false,
     readMarkerLoadError: "",
     isClearingReadMarkers: false,
     totalReadCount: 0,
+    filteredReadCount: 0,
+    showReadSearch: false,
+    readKeyword: "",
     readCountLabel: formatReadCountLabel(0),
     visibleReadMarkers: [],
     hasMoreReadMarkers: false,
@@ -314,16 +316,25 @@ Page<MePageData, MePageCustom>({
     this.draftPinnedScopes = null;
     this.pendingSaveErrorToast = false;
     this.clearPendingSaveTimer();
-    this.pinnedRowPitchPx = rpxToPx(FALLBACK_ROW_PITCH_RPX);
     this.inFlightUnmarkSlugs = new Set<string>();
     this.attemptedBackfillDocIds = new Set<string>();
     this.backfilledRepositoryMetaByDocId = new Map<
       string,
       BackfilledRepositoryMeta
     >();
-    this.resetDragState(false);
+    this.unsubscribeTheme = subscribeThemeChange((nextTheme) => {
+      this.setData({
+        themeClass: getThemeRootClass(nextTheme),
+        themePreference: getThemePreference(),
+      });
+    });
 
     syncPageNavMetrics(this);
+    this.setData({
+      themeClass: getThemeRootClass(),
+      themePreference: getThemePreference(),
+      pinnedRowPitchPx: Math.round(rpxToPx(FALLBACK_ROW_PITCH_RPX)),
+    });
     this.refreshLanguageView();
     this.refreshReadMarkerView(true);
     void this.hydratePreferences(false);
@@ -333,7 +344,20 @@ Page<MePageData, MePageCustom>({
   onShow() {
     this.isPageActive = true;
     syncPageNavMetrics(this);
-    this.refreshLanguageView(this.activeDrag);
+    const activeTheme = syncThemeFromSystem();
+    const nextThemeClass = getThemeRootClass(activeTheme);
+    const nextPref = getThemePreference();
+    if (
+      this.data.themeClass !== nextThemeClass ||
+      this.data.themePreference !== nextPref
+    ) {
+      this.setData({
+        themeClass: nextThemeClass,
+        themePreference: nextPref,
+      });
+    }
+
+    this.refreshLanguageView();
     this.refreshReadMarkerView(true);
     if (this.pendingSaveErrorToast) {
       this.pendingSaveErrorToast = false;
@@ -348,16 +372,21 @@ Page<MePageData, MePageCustom>({
     if (!isReadMarkersHydrated()) {
       void this.hydrateReadMarkers(false);
     }
-    this.measurePinnedRowPitch();
+    if (this.data.isEditingLanguages) {
+      this.measurePinnedRowPitch();
+    }
     if (consumeMePinnedLanguageScopesFocus()) {
-      wx.nextTick(() => {
-        if (this.isUnloaded) {
-          return;
-        }
-        wx.pageScrollTo({
-          selector: "#pinned-languages-section",
-          offsetTop: -(this.data.navBarBottomPx + 8),
-          duration: 220,
+      this.setData({ isEditingLanguages: true }, () => {
+        this.measurePinnedRowPitch();
+        wx.nextTick(() => {
+          if (this.isUnloaded) {
+            return;
+          }
+          wx.pageScrollTo({
+            selector: "#pinned-languages-section",
+            offsetTop: -(this.data.navBarBottomPx + 8),
+            duration: 220,
+          });
         });
       });
     }
@@ -365,9 +394,6 @@ Page<MePageData, MePageCustom>({
 
   onHide() {
     this.isPageActive = false;
-    if (this.activeDrag !== null) {
-      this.resetDragState(true);
-    }
     void this.flushPendingPinnedSave();
   },
 
@@ -375,11 +401,14 @@ Page<MePageData, MePageCustom>({
     this.isPageActive = false;
     this.isUnloaded = true;
     this.backfillSequence += 1;
-    this.resetDragState(false);
     void this.flushPendingPinnedSave();
     this.inFlightUnmarkSlugs.clear();
     this.attemptedBackfillDocIds.clear();
     this.backfilledRepositoryMetaByDocId.clear();
+    if (this.unsubscribeTheme) {
+      this.unsubscribeTheme();
+      this.unsubscribeTheme = null;
+    }
   },
 
   onReachBottom() {
@@ -387,7 +416,6 @@ Page<MePageData, MePageCustom>({
   },
 
   async onPullDownRefresh() {
-    this.resetDragState(false);
     await this.flushPendingPinnedSave();
     const [, readMarkersResult] = await Promise.allSettled([
       this.hydratePreferences(true),
@@ -400,9 +428,35 @@ Page<MePageData, MePageCustom>({
     if (!this.isUnloaded) {
       this.refreshLanguageView();
       this.refreshReadMarkerView(readMarkersResult.status === "fulfilled");
-      this.measurePinnedRowPitch();
+      if (this.data.isEditingLanguages) {
+        this.measurePinnedRowPitch();
+      }
     }
     wx.stopPullDownRefresh();
+  },
+
+  onSelectThemePreference(event) {
+    const mode = event.currentTarget.dataset.mode;
+    if (!isThemePreference(mode) || mode === this.data.themePreference) {
+      return;
+    }
+    const resolvedTheme = setThemePreference(mode);
+    this.setData({
+      themePreference: mode,
+      themeClass: getThemeRootClass(resolvedTheme),
+    });
+  },
+
+  onToggleEditLanguages() {
+    const nextEditing = !this.data.isEditingLanguages;
+    if (!nextEditing) {
+      void this.flushPendingPinnedSave();
+    }
+    this.setData({ isEditingLanguages: nextEditing }, () => {
+      if (nextEditing) {
+        this.measurePinnedRowPitch();
+      }
+    });
   },
 
   getEffectivePinnedScopes() {
@@ -443,7 +497,7 @@ Page<MePageData, MePageCustom>({
     if (
       typeof wx.createSelectorQuery !== "function" ||
       this.isUnloaded ||
-      this.activeDrag !== null
+      !this.data.isEditingLanguages
     ) {
       return;
     }
@@ -453,7 +507,6 @@ Page<MePageData, MePageCustom>({
       .boundingClientRect((result) => {
         if (
           this.isUnloaded ||
-          this.activeDrag !== null ||
           !Array.isArray(result) ||
           result.length === 0
         ) {
@@ -462,56 +515,61 @@ Page<MePageData, MePageCustom>({
         const rects = result as WechatMiniprogram.BoundingClientRectCallbackResult[];
         const firstRect = rects[0];
         const secondRect = rects[1];
+        let pitch = 0;
         if (firstRect && secondRect) {
-          const pitch = secondRect.top - firstRect.top;
-          if (Number.isFinite(pitch) && pitch > 16) {
-            this.pinnedRowPitchPx = pitch;
-            return;
-          }
+          pitch = secondRect.top - firstRect.top;
+        } else if (firstRect) {
+          pitch = firstRect.height + rpxToPx(PINNED_LIST_GAP_RPX);
         }
-        if (firstRect) {
-          const singleHeight = firstRect.height;
-          if (Number.isFinite(singleHeight) && singleHeight > 16) {
-            this.pinnedRowPitchPx = singleHeight + rpxToPx(PINNED_LIST_GAP_RPX);
+        if (Number.isFinite(pitch) && pitch > 16) {
+          const roundedPitch = Math.round(pitch);
+          if (roundedPitch !== this.data.pinnedRowPitchPx) {
+            this.setData({ pinnedRowPitchPx: roundedPitch });
           }
         }
       })
       .exec();
   },
 
-  resetDragState(refresh = false) {
-    this.activeDrag = null;
-    if (refresh && !this.isUnloaded) {
-      this.refreshLanguageView(null);
-    }
-  },
-
-  refreshLanguageView(dragState = null) {
+  refreshLanguageView() {
     const { pinned, unpinned } = partitionLanguageScopes(
       this.getEffectivePinnedScopes(),
     );
     this.setData({
-      pinnedScopes: toLanguageSlots(pinned, dragState),
+      pinnedScopes: toLanguageSlots(pinned),
       unpinnedScopes: toLanguageSlots(unpinned),
       isDefaultPinned: isMatchingDefaultPinned(pinned),
-      isDraggingPinned: dragState !== null,
     });
   },
 
   refreshReadMarkerView(triggerBackfill = true) {
     const allMarkers = listRecentReadMarkers();
-    const visibleMarkers = allMarkers.slice(0, this.visibleReadLimit);
-    const displayMarkers = visibleMarkers.map((marker) =>
+    const allDisplay = allMarkers.map((marker) =>
       toDisplayReadMarker(marker, this.backfilledRepositoryMetaByDocId),
     );
+    const filteredDisplay = filterDisplayReadMarkers(
+      allDisplay,
+      this.data.readKeyword,
+    );
+    const visibleDisplay = filteredDisplay.slice(0, this.visibleReadLimit);
+    const showReadSearch =
+      allMarkers.length >= READ_SEARCH_THRESHOLD ||
+      this.data.readKeyword.trim().length > 0;
+
     this.setData({
       totalReadCount: allMarkers.length,
+      filteredReadCount: filteredDisplay.length,
+      showReadSearch,
       readCountLabel: formatReadCountLabel(allMarkers.length),
-      visibleReadMarkers: displayMarkers,
-      hasMoreReadMarkers: allMarkers.length > displayMarkers.length,
+      visibleReadMarkers: visibleDisplay,
+      hasMoreReadMarkers: filteredDisplay.length > visibleDisplay.length,
     });
-    if (triggerBackfill && visibleMarkers.length > 0) {
-      this.backfillMissingReadMarkerMetadata(visibleMarkers);
+    if (triggerBackfill && visibleDisplay.length > 0) {
+      const visibleSlugSet = new Set(visibleDisplay.map((item) => item.slug));
+      const markersToBackfill = allMarkers.filter((marker) =>
+        visibleSlugSet.has(marker.slug),
+      );
+      this.backfillMissingReadMarkerMetadata(markersToBackfill);
     }
   },
 
@@ -548,8 +606,11 @@ Page<MePageData, MePageCustom>({
         for (const [docId, repository] of repositoriesByDocId.entries()) {
           const primaryLanguage =
             repository.primaryLanguage?.trim() || undefined;
+          // Fall back to repository.description when Chinese Brief is not yet generated
           const summary =
-            repository.brief?.oneLinePositioning?.trim() || undefined;
+            repository.brief?.oneLinePositioning?.trim() ||
+            repository.description?.trim() ||
+            undefined;
           if (primaryLanguage || summary) {
             this.backfilledRepositoryMetaByDocId.set(docId, {
               primaryLanguage,
@@ -590,8 +651,8 @@ Page<MePageData, MePageCustom>({
         isLoadingPreferences: false,
         preferencesLoadError: "",
       });
-      if (this.activeDrag === null) {
-        this.refreshLanguageView();
+      this.refreshLanguageView();
+      if (this.data.isEditingLanguages) {
         wx.nextTick(() => {
           this.measurePinnedRowPitch();
         });
@@ -658,34 +719,24 @@ Page<MePageData, MePageCustom>({
   async persistPinnedScopes(nextScopes) {
     const mySaveSequence = ++this.preferenceSaveSequence;
     const savePromise = savePinnedLanguageScopes(nextScopes);
-    if (
-      !this.isUnloaded &&
-      this.draftPinnedScopes === null &&
-      this.activeDrag === null
-    ) {
+    if (!this.isUnloaded && this.draftPinnedScopes === null) {
       this.refreshLanguageView();
     }
 
     try {
       await savePromise;
       this.pendingSaveErrorToast = false;
-      if (
-        !this.isUnloaded &&
-        this.draftPinnedScopes === null &&
-        this.activeDrag === null
-      ) {
+      if (!this.isUnloaded && this.draftPinnedScopes === null) {
         this.refreshLanguageView();
-        wx.nextTick(() => {
-          this.measurePinnedRowPitch();
-        });
+        if (this.data.isEditingLanguages) {
+          wx.nextTick(() => {
+            this.measurePinnedRowPitch();
+          });
+        }
       }
     } catch (error) {
       console.error("Failed to save pinned language scopes:", error);
-      if (
-        !this.isUnloaded &&
-        this.draftPinnedScopes === null &&
-        this.activeDrag === null
-      ) {
+      if (!this.isUnloaded && this.draftPinnedScopes === null) {
         this.refreshLanguageView();
       }
       if (
@@ -716,7 +767,6 @@ Page<MePageData, MePageCustom>({
     if (!scope) {
       return;
     }
-    this.resetDragState(false);
     const nextScopes = togglePinnedLanguageScope(
       this.getEffectivePinnedScopes(),
       scope,
@@ -735,7 +785,6 @@ Page<MePageData, MePageCustom>({
     if (!scope) {
       return;
     }
-    this.resetDragState(false);
     const current = this.getEffectivePinnedScopes();
     const nextScopes = pinLanguageScopeToTop(current, scope);
     const unchanged =
@@ -747,113 +796,59 @@ Page<MePageData, MePageCustom>({
     this.applyPinnedScopesDraft(nextScopes);
   },
 
-  onPinnedDragStart(event) {
-    if (!this.data.preferencesReady || this.data.pinnedScopes.length <= 1) {
+  onWxsDragHaptic() {
+    if (typeof wx !== "undefined" && typeof wx.vibrateShort === "function") {
+      wx.vibrateShort({
+        type: "light",
+        fail: () => {
+          // Ignore on unsupported clients.
+        },
+      });
+    }
+  },
+
+  onWxsDragCommit(detail) {
+    if (!this.data.preferencesReady) {
       return;
     }
-    const touch = event.touches?.[0];
-    const index = Number(event.currentTarget.dataset.index);
+    const fromIndex = Number(detail?.fromIndex);
+    const toIndex = Number(detail?.toIndex);
     if (
-      !touch ||
-      !Number.isInteger(index) ||
-      index < 0 ||
-      index >= this.data.pinnedScopes.length
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex === toIndex
     ) {
       return;
     }
-
-    const session: ActiveDragSession = {
-      touchId: touch.identifier,
-      startY: touch.clientY,
-      fromIndex: index,
-      toIndex: index,
-      offsetY: 0,
-      lastRenderedY: 0,
-      rowPitchPx: Math.max(24, this.pinnedRowPitchPx),
-    };
-    this.activeDrag = session;
-    this.refreshLanguageView(session);
-  },
-
-  onPinnedDragMove(event) {
-    const session = this.activeDrag;
-    if (session === null) {
-      return;
-    }
-    const touch = findTouchById(event.touches ?? [], session.touchId);
-    if (!touch) {
-      return;
-    }
-
-    const total = this.data.pinnedScopes.length;
-    const pitch = session.rowPitchPx;
-    const rawDeltaY = touch.clientY - session.startY;
-    const minOffset = -session.fromIndex * pitch;
-    const maxOffset = (total - 1 - session.fromIndex) * pitch;
-    const offsetY = Math.round(clamp(rawDeltaY, minOffset, maxOffset));
-    const toIndex = clamp(
-      session.fromIndex + Math.round(offsetY / pitch),
-      0,
-      total - 1,
+    const nextScopes = reorderPinnedLanguageScope(
+      this.getEffectivePinnedScopes(),
+      fromIndex,
+      toIndex,
     );
-
-    if (
-      toIndex === session.toIndex &&
-      Math.abs(offsetY - session.lastRenderedY) < 1
-    ) {
-      return;
-    }
-
-    session.toIndex = toIndex;
-    session.offsetY = offsetY;
-    session.lastRenderedY = offsetY;
-    this.refreshLanguageView(session);
-  },
-
-  onPinnedDragEnd(event) {
-    const session = this.activeDrag;
-    if (session === null) {
-      return;
-    }
-    const changedTouches = event?.changedTouches ?? [];
-    if (
-      changedTouches.length > 0 &&
-      !changedTouches.some((touch) => touch.identifier === session.touchId)
-    ) {
-      return;
-    }
-
-    const { fromIndex, toIndex } = session;
-    this.resetDragState(false);
-
-    if (fromIndex !== toIndex) {
-      const nextScopes = reorderPinnedLanguageScope(
-        this.getEffectivePinnedScopes(),
-        fromIndex,
-        toIndex,
-      );
-      this.applyPinnedScopesDraft(nextScopes);
-      return;
-    }
-
-    this.refreshLanguageView(null);
-  },
-
-  onPinnedDragCancel() {
-    if (this.activeDrag === null) {
-      return;
-    }
-    this.resetDragState(true);
+    this.applyPinnedScopesDraft(nextScopes);
   },
 
   onResetDefaultLanguages() {
     if (!this.data.preferencesReady || this.data.isDefaultPinned) {
       return;
     }
-    this.resetDragState(false);
     this.clearPendingSaveTimer();
     this.draftPinnedScopes = null;
     void this.persistPinnedScopes(DEFAULT_PINNED_LANGUAGE_SCOPES);
+  },
+
+  onReadKeywordInput(event) {
+    const readKeyword = event.detail.value ?? "";
+    this.setData({ readKeyword });
+    this.refreshReadMarkerView(false);
+  },
+
+  onClearReadKeyword() {
+    if (!this.data.readKeyword) {
+      return;
+    }
+    this.setData({ readKeyword: "" });
+    this.refreshReadMarkerView(false);
   },
 
   onTapReadMarker(event) {
@@ -964,6 +959,7 @@ Page<MePageData, MePageCustom>({
         this.setData({
           isClearingReadMarkers: false,
           readMarkerLoadError: "",
+          readKeyword: "",
         });
         this.refreshReadMarkerView(false);
       }

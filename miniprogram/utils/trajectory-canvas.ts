@@ -3,7 +3,7 @@ import {
   type ProjectedTrajectoryPoint,
   type TrajectoryChartSeries,
 } from "@github-rank-monitor/shared";
-import { formatCompactNumber, formatGainCount } from "./format";
+import { formatCompactNumber, formatExactNumber } from "./format";
 import type { AppTheme } from "./theme";
 
 export type TrajectoryChartMetric = "stars" | "rank";
@@ -14,7 +14,7 @@ export interface DrawTrajectoryChartOptions {
 }
 
 const CANVAS_PADDING = {
-  left: 52,
+  minLeft: 48,
   right: 22,
   top: 24,
   bottom: 28,
@@ -26,6 +26,9 @@ interface ChartPalette {
   readonly gridColor: string;
   readonly labelColor: string;
   readonly haloColor: string;
+  readonly starLineStartColor: string;
+  readonly starLineEndColor: string;
+  readonly starPointColor: string;
   readonly starMarkerColor: string;
   readonly starGlowColor: string;
   readonly cobaltStartColor: string;
@@ -44,6 +47,9 @@ const CHART_PALETTES: Readonly<Record<AppTheme, ChartPalette>> = {
     gridColor: "rgba(155, 190, 245, 0.16)",
     labelColor: "#95AACB",
     haloColor: "#0C1322",
+    starLineStartColor: "#3B8BFF",
+    starLineEndColor: "#FFC145",
+    starPointColor: "#3B8BFF",
     starMarkerColor: "#FFC145",
     starGlowColor: "rgba(255, 193, 69, 0.34)",
     cobaltStartColor: "#3B8BFF",
@@ -57,20 +63,23 @@ const CHART_PALETTES: Readonly<Record<AppTheme, ChartPalette>> = {
     crosshairColor: "rgba(242, 246, 255, 0.42)",
   },
   light: {
-    gridColor: "rgba(15, 23, 42, 0.1)",
-    labelColor: "#4D5E78",
-    haloColor: "#FFFFFF",
-    starMarkerColor: "#824A00",
-    starGlowColor: "rgba(130, 74, 0, 0.18)",
+    gridColor: "rgba(20, 27, 38, 0.09)",
+    labelColor: "#55647A",
+    haloColor: "#FDFDFC",
+    starLineStartColor: "#F59E0B",
+    starLineEndColor: "#D97706",
+    starPointColor: "#F59E0B",
+    starMarkerColor: "#D97706",
+    starGlowColor: "rgba(245, 158, 11, 0.28)",
     cobaltStartColor: "#1D5BD6",
-    cobaltEndColor: "#1856C9",
-    rankGlowColor: "rgba(29, 91, 214, 0.2)",
-    starsFillTop: "rgba(217, 119, 6, 0.2)",
-    starsFillBottom: "rgba(217, 119, 6, 0.0)",
+    cobaltEndColor: "#0EA5E9",
+    rankGlowColor: "rgba(29, 91, 214, 0.22)",
+    starsFillTop: "rgba(245, 158, 11, 0.22)",
+    starsFillBottom: "rgba(245, 158, 11, 0.0)",
     rankFillTop: "rgba(29, 91, 214, 0.18)",
     rankFillBottom: "rgba(29, 91, 214, 0.0)",
-    gapStrokeColor: "rgba(77, 94, 120, 0.48)",
-    crosshairColor: "rgba(15, 23, 42, 0.28)",
+    gapStrokeColor: "rgba(85, 100, 122, 0.48)",
+    crosshairColor: "rgba(20, 27, 38, 0.28)",
   },
 };
 
@@ -99,11 +108,11 @@ function getMetricDescriptor(
 ): MetricDescriptor {
   if (metric === "stars") {
     return {
-      lineStartColor: palette.cobaltStartColor,
-      lineEndColor: palette.starMarkerColor,
+      lineStartColor: palette.starLineStartColor,
+      lineEndColor: palette.starLineEndColor,
       fillTop: palette.starsFillTop,
       fillBottom: palette.starsFillBottom,
-      pointColor: palette.cobaltStartColor,
+      pointColor: palette.starPointColor,
       terminalColor: palette.starMarkerColor,
       glowColor: palette.starGlowColor,
       isFlat: (series) => series.maxStars === series.minStars,
@@ -112,8 +121,8 @@ function getMetricDescriptor(
         const compactBottom = formatCompactNumber(series.minStars);
         if (series.maxStars !== series.minStars && compactTop === compactBottom) {
           return {
-            top: formatGainCount(series.maxStars),
-            bottom: formatGainCount(series.minStars),
+            top: formatExactNumber(series.maxStars),
+            bottom: formatExactNumber(series.minStars),
           };
         }
         return { top: compactTop, bottom: compactBottom };
@@ -161,6 +170,7 @@ interface Canvas2DContext {
     endAngle: number,
   ): void;
   fillText(text: string, x: number, y: number): void;
+  measureText?(text: string): { width: number };
   scale(x: number, y: number): void;
   setTransform?(
     a: number,
@@ -207,10 +217,31 @@ interface PlotCoord {
   readonly gapDaysFromPrevious: number;
 }
 
+function resolveDynamicPaddingLeft(
+  ctx: Canvas2DContext,
+  labels: { top: string; bottom: string },
+  width: number,
+): number {
+  let maxTextWidth = Math.max(labels.top.length, labels.bottom.length) * 7;
+  if (typeof ctx.measureText === "function") {
+    try {
+      const topWidth = ctx.measureText(labels.top)?.width ?? 0;
+      const bottomWidth = ctx.measureText(labels.bottom)?.width ?? 0;
+      maxTextWidth = Math.max(topWidth, bottomWidth, maxTextWidth);
+    } catch {
+      // Fallback to character estimate if measureText throws on older runtime
+    }
+  }
+  const desired = Math.max(CANVAS_PADDING.minLeft, Math.ceil(maxTextWidth) + 14);
+  const maxAllowed = Math.max(CANVAS_PADDING.minLeft, Math.floor(width * 0.32));
+  return Math.min(desired, maxAllowed);
+}
+
 export function resolveTrajectoryTouchPointIndex(
   series: TrajectoryChartSeries,
   touchX: number,
   width: number,
+  paddingLeft: number = CANVAS_PADDING.minLeft,
 ): number {
   if (
     series.points.length === 0 ||
@@ -220,11 +251,9 @@ export function resolveTrajectoryTouchPointIndex(
   ) {
     return -1;
   }
-  const plotWidth = Math.max(
-    width - CANVAS_PADDING.left - CANVAS_PADDING.right,
-    1,
-  );
-  const ratio = (touchX - CANVAS_PADDING.left) / plotWidth;
+  const safeLeft = Math.max(CANVAS_PADDING.minLeft, paddingLeft);
+  const plotWidth = Math.max(width - safeLeft - CANVAS_PADDING.right, 1);
+  const ratio = (touchX - safeLeft) / plotWidth;
   return findNearestTrajectoryPointIndex(series.points, ratio);
 }
 
@@ -276,7 +305,7 @@ export function drawTrajectoryChart(
   series: TrajectoryChartSeries,
   metric: TrajectoryChartMetric,
   options: DrawTrajectoryChartOptions = {},
-): void {
+): number {
   const targetPixelWidth = Math.round(width * dpr);
   const targetPixelHeight = Math.round(height * dpr);
   const ctx = canvas.getContext("2d");
@@ -298,14 +327,17 @@ export function drawTrajectoryChart(
   ctx.clearRect(0, 0, width, height);
 
   if (series.points.length === 0) {
-    return;
+    return CANVAS_PADDING.minLeft;
   }
 
   const theme: AppTheme = options.theme === "light" ? "light" : "dark";
   const palette = CHART_PALETTES[theme];
   const descriptor = getMetricDescriptor(metric, palette);
 
-  const { left: paddingLeft, right: paddingRight, top: paddingTop, bottom: paddingBottom } =
+  ctx.font = AXIS_FONT;
+  const labels = descriptor.axisLabels(series);
+  const paddingLeft = resolveDynamicPaddingLeft(ctx, labels, width);
+  const { right: paddingRight, top: paddingTop, bottom: paddingBottom } =
     CANVAS_PADDING;
   const plotWidth = Math.max(width - paddingLeft - paddingRight, 1);
   const plotHeight = Math.max(height - paddingTop - paddingBottom, 1);
@@ -330,7 +362,6 @@ export function drawTrajectoryChart(
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
 
-  const labels = descriptor.axisLabels(series);
   if (descriptor.isFlat(series)) {
     ctx.fillText(labels.top, paddingLeft - 8, paddingTop + plotHeight * 0.5);
   } else {
@@ -528,4 +559,6 @@ export function drawTrajectoryChart(
       ctx.fillText(coord.dateLabel, coord.x, plotBottom + 9);
     }
   }
+
+  return paddingLeft;
 }

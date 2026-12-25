@@ -7,6 +7,8 @@ import {
   getBookmarkShelfDefinition,
   isBookmarkShelf,
   isBookmarkSortMode,
+  isLanguageScope,
+  isPeriod,
   normalizeBookmarkShelf,
   repositoryDocId,
   sortBookmarksNewestFirst,
@@ -18,11 +20,16 @@ import {
   type BookmarkSortMode,
   type BookmarkSortModeDefinition,
   type EnrichedBookmark,
+  type LanguageScope,
+  type Period,
   type RepositorySlug,
 } from "@github-rank-monitor/shared";
 import {
+  getPendingDeferredBookmarkRemoval,
   loadEnrichedBookmarks,
-  removeBookmark,
+  stageDeferredBookmarkRemoval,
+  subscribeDeferredBookmarkRemoval,
+  undoDeferredBookmarkRemoval,
   updateBookmarkShelf,
 } from "../../services/bookmark-service";
 import { formatCompactNumber, formatUtc8MonthDay } from "../../utils/format";
@@ -31,10 +38,19 @@ import {
   DEFAULT_NAV_METRICS_DATA,
   syncPageNavMetrics,
 } from "../../utils/nav-metrics";
+import {
+  clearBoardTabTarget,
+  requestBoardTabTarget,
+} from "../../utils/tab-focus";
+import {
+  getThemeRootClass,
+  subscribeThemeChange,
+  syncThemeFromSystem,
+} from "../../utils/theme";
 
 type PageStatus = "loading" | "ready" | "error";
 
-const REMOVE_UNDO_DURATION_MS = 5000;
+const MANAGEMENT_TOOLS_THRESHOLD = 4;
 
 interface ShelfFilterTab {
   readonly value: BookmarkShelfFilter;
@@ -55,12 +71,7 @@ interface DisplayBookmark extends EnrichedBookmark {
   readonly lastRankedNotice: string;
   readonly shelfIconName: BookmarkShelfIconName;
   readonly shelfLabel: string;
-}
-
-interface PendingBookmarkRemoval {
-  readonly entry: EnrichedBookmark;
-  readonly docId: string;
-  readonly timer: ReturnType<typeof setTimeout>;
+  readonly canJumpPlacement: boolean;
 }
 
 interface LoadBookmarksOptions {
@@ -70,6 +81,7 @@ interface LoadBookmarksOptions {
 }
 
 interface BookmarksPageData {
+  themeClass: string;
   navTopPx: number;
   navHeightPx: number;
   capsuleRightPx: number;
@@ -80,6 +92,7 @@ interface BookmarksPageData {
   shelfTabs: ShelfFilterTab[];
   sortOptions: readonly BookmarkSortModeDefinition[];
   hasActiveFilter: boolean;
+  showManagementTools: boolean;
   emptyFilterDescription: string;
   emptyFilterActionLabel: string;
   totalCount: number;
@@ -100,16 +113,15 @@ interface BookmarksPageCustom {
   requestSequence: number;
   shelfMutationSequence: number;
   allBookmarks: EnrichedBookmark[];
-  pendingRemoval: PendingBookmarkRemoval | null;
-  removingDocIds: Set<string>;
   updatingShelfDocIds: Set<string>;
   shelfMutationTokenByDocId: Map<string, number>;
+  unsubscribeTheme: (() => void) | null;
+  unsubscribeDeferredRemoval: (() => void) | null;
   loadBookmarks(options: LoadBookmarksOptions): Promise<void>;
   buildCurrentPortfolioViewData(): ReturnType<typeof buildPortfolioViewData>;
   restoreBookmarkIfMissing(entry: EnrichedBookmark, docId: string): boolean;
+  syncUndoBarFromService(): void;
   applyFilter(): void;
-  flushPendingRemoval(options?: { readonly hideUndo?: boolean }): void;
-  commitRemoval(entry: EnrichedBookmark, docId: string): Promise<void>;
   onGoToBoard(): void;
   onKeywordInput(event: WechatMiniprogram.Input): void;
   onClearKeyword(): void;
@@ -127,6 +139,12 @@ interface BookmarksPageCustom {
   onSelectBookmarkShelf(
     event: WechatMiniprogram.CustomEvent<{ shelf?: BookmarkShelf }>,
   ): Promise<void>;
+  onTapRankedPlacement(
+    event: WechatMiniprogram.TouchEvent<{
+      period?: Period | "";
+      scope?: LanguageScope | "";
+    }>,
+  ): void;
   onTapBookmark(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): void;
@@ -173,6 +191,9 @@ function toDisplayBookmarks(
       : "";
     const shelf = normalizeBookmarkShelf(entry.shelf);
     const shelfDef = getBookmarkShelfDefinition(shelf);
+    const canJumpPlacement = Boolean(
+      entry.topPlacementPeriod && entry.topPlacementLanguageScope,
+    );
 
     return {
       ...entry,
@@ -188,6 +209,7 @@ function toDisplayBookmarks(
       lastRankedNotice,
       shelfIconName: shelfDef.iconName,
       shelfLabel: shelfDef.label,
+      canJumpPlacement,
     };
   });
 }
@@ -258,6 +280,7 @@ function buildPortfolioViewData(
   | "selectedShelf"
   | "shelfTabs"
   | "hasActiveFilter"
+  | "showManagementTools"
   | "emptyFilterDescription"
   | "emptyFilterActionLabel"
   | "totalCount"
@@ -281,12 +304,16 @@ function buildPortfolioViewData(
       : "0";
   const hasKeyword = nextKeyword.trim().length > 0;
   const hasShelfFilter = nextShelf !== "all";
+  const hasActiveFilter = hasKeyword || hasShelfFilter;
+  const showManagementTools =
+    summary.totalCount >= MANAGEMENT_TOOLS_THRESHOLD || hasActiveFilter;
 
   return {
     keyword: nextKeyword,
     selectedShelf: nextShelf,
     shelfTabs: buildShelfTabs(summary.totalCount, summary.shelfCounts),
-    hasActiveFilter: hasKeyword || hasShelfFilter,
+    hasActiveFilter,
+    showManagementTools,
     ...resolveEmptyFilterCopy(hasShelfFilter, hasKeyword),
     totalCount: summary.totalCount,
     rankedCount: summary.rankedCount,
@@ -301,12 +328,13 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   requestSequence: 0,
   shelfMutationSequence: 0,
   allBookmarks: [],
-  pendingRemoval: null,
-  removingDocIds: new Set<string>(),
   updatingShelfDocIds: new Set<string>(),
   shelfMutationTokenByDocId: new Map<string, number>(),
+  unsubscribeTheme: null,
+  unsubscribeDeferredRemoval: null,
 
   data: {
+    themeClass: getThemeRootClass(),
     ...DEFAULT_NAV_METRICS_DATA,
     status: "loading",
     sortMode: "recent",
@@ -322,14 +350,47 @@ Page<BookmarksPageData, BookmarksPageCustom>({
 
   onLoad() {
     syncPageNavMetrics(this);
+    this.setData({ themeClass: getThemeRootClass() });
+    this.unsubscribeTheme = subscribeThemeChange((nextTheme) => {
+      this.setData({ themeClass: getThemeRootClass(nextTheme) });
+    });
+    this.unsubscribeDeferredRemoval = subscribeDeferredBookmarkRemoval(
+      (event) => {
+        if (event.kind === "committed") {
+          this.syncUndoBarFromService();
+          return;
+        }
+        if (event.kind === "failed") {
+          const docId = repositoryDocId(event.entry.slug);
+          this.restoreBookmarkIfMissing(event.entry, docId);
+          this.setData({
+            status: "ready",
+            ...this.buildCurrentPortfolioViewData(),
+            undoVisible: false,
+            undoMessage: "",
+          });
+          if (this.pageActive) {
+            wx.showToast({ title: "取消收藏失败，请重试", icon: "none" });
+          }
+        }
+      },
+    );
   },
 
   onShow() {
     this.pageActive = true;
     syncPageNavMetrics(this);
+    const activeTheme = syncThemeFromSystem();
+    const nextThemeClass = getThemeRootClass(activeTheme);
+    if (this.data.themeClass !== nextThemeClass) {
+      this.setData({ themeClass: nextThemeClass });
+    }
+    this.syncUndoBarFromService();
     void this.loadBookmarks({
       forceRefresh: false,
-      showLoading: this.allBookmarks.length === 0 && this.removingDocIds.size === 0,
+      showLoading:
+        this.allBookmarks.length === 0 &&
+        getPendingDeferredBookmarkRemoval() === null,
       stopPullDown: false,
     });
   },
@@ -337,12 +398,19 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   onHide() {
     this.pageActive = false;
     this.onCloseShelfSheet();
-    this.flushPendingRemoval();
+    // Do NOT flush pending deferred removal on brief tab switch; keep 5s Undo window alive!
   },
 
   onUnload() {
     this.pageActive = false;
-    this.flushPendingRemoval();
+    if (this.unsubscribeTheme) {
+      this.unsubscribeTheme();
+      this.unsubscribeTheme = null;
+    }
+    if (this.unsubscribeDeferredRemoval) {
+      this.unsubscribeDeferredRemoval();
+      this.unsubscribeDeferredRemoval = null;
+    }
   },
 
   onPullDownRefresh() {
@@ -370,6 +438,24 @@ Page<BookmarksPageData, BookmarksPageCustom>({
 
   onGoToBoard() {
     wx.switchTab({ url: "/pages/board/index" });
+  },
+
+  syncUndoBarFromService() {
+    const pending = getPendingDeferredBookmarkRemoval();
+    if (pending) {
+      const nextMessage = `已移除 ${pending.entry.slug}`;
+      if (!this.data.undoVisible || this.data.undoMessage !== nextMessage) {
+        this.setData({
+          undoVisible: true,
+          undoMessage: nextMessage,
+        });
+      }
+    } else if (this.data.undoVisible) {
+      this.setData({
+        undoVisible: false,
+        undoMessage: "",
+      });
+    }
   },
 
   onKeywordInput(event) {
@@ -419,7 +505,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       return;
     }
     const docId = repositoryDocId(slug);
-    if (this.updatingShelfDocIds.has(docId) || this.removingDocIds.has(docId)) {
+    if (this.updatingShelfDocIds.has(docId)) {
       return;
     }
     const entry = this.allBookmarks.find(
@@ -452,7 +538,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     }
 
     const docId = repositoryDocId(slug);
-    if (this.updatingShelfDocIds.has(docId) || this.removingDocIds.has(docId)) {
+    if (this.updatingShelfDocIds.has(docId)) {
       return;
     }
 
@@ -500,6 +586,20 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     }
   },
 
+  onTapRankedPlacement(event) {
+    const { period, scope } = event.currentTarget.dataset;
+    if (!isPeriod(period) || !isLanguageScope(scope)) {
+      return;
+    }
+    requestBoardTabTarget({ period, languageScope: scope });
+    wx.switchTab({
+      url: "/pages/board/index",
+      fail: () => {
+        clearBoardTabTarget();
+      },
+    });
+  },
+
   onTapBookmark(event) {
     const slug = event.currentTarget.dataset.slug;
     if (!slug) {
@@ -516,10 +616,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       return;
     }
     const docId = repositoryDocId(slug);
-    if (
-      this.removingDocIds.has(docId) ||
-      this.updatingShelfDocIds.has(docId)
-    ) {
+    if (this.updatingShelfDocIds.has(docId)) {
       return;
     }
 
@@ -530,10 +627,6 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       return;
     }
 
-    // Commit any previously staged pending deletion before staging the next one
-    // without flickering the Undo bar off and back on in separate setData calls.
-    this.flushPendingRemoval({ hideUndo: false });
-
     this.shelfMutationTokenByDocId.set(docId, ++this.shelfMutationSequence);
     const shouldCloseSheet =
       this.data.sheetVisible && this.data.sheetSlug === removedEntry.slug;
@@ -541,16 +634,7 @@ Page<BookmarksPageData, BookmarksPageCustom>({
     this.allBookmarks = this.allBookmarks.filter(
       (entry) => repositoryDocId(entry.slug) !== docId,
     );
-
-    const timer = setTimeout(() => {
-      this.flushPendingRemoval();
-    }, REMOVE_UNDO_DURATION_MS);
-
-    this.pendingRemoval = {
-      entry: removedEntry,
-      docId,
-      timer,
-    };
+    stageDeferredBookmarkRemoval(removedEntry);
 
     this.setData({
       ...this.buildCurrentPortfolioViewData(),
@@ -561,64 +645,21 @@ Page<BookmarksPageData, BookmarksPageCustom>({
   },
 
   onUndoRemoveBookmark() {
-    const pending = this.pendingRemoval;
-    if (!pending) {
+    const restored = undoDeferredBookmarkRemoval();
+    if (!restored) {
       if (this.data.undoVisible) {
         this.setData({ undoVisible: false, undoMessage: "" });
       }
       return;
     }
 
-    clearTimeout(pending.timer);
-    this.pendingRemoval = null;
-    this.restoreBookmarkIfMissing(pending.entry, pending.docId);
-
+    this.restoreBookmarkIfMissing(restored, repositoryDocId(restored.slug));
     this.setData({
       status: "ready",
       ...this.buildCurrentPortfolioViewData(),
       undoVisible: false,
       undoMessage: "",
     });
-  },
-
-  flushPendingRemoval(options) {
-    const pending = this.pendingRemoval;
-    if (!pending) {
-      return;
-    }
-
-    clearTimeout(pending.timer);
-    this.pendingRemoval = null;
-
-    if (options?.hideUndo !== false && this.data.undoVisible) {
-      this.setData({ undoVisible: false, undoMessage: "" });
-    }
-
-    void this.commitRemoval(pending.entry, pending.docId);
-  },
-
-  async commitRemoval(entry, docId) {
-    if (this.removingDocIds.has(docId)) {
-      return;
-    }
-
-    this.removingDocIds.add(docId);
-    try {
-      await removeBookmark(entry.slug);
-    } catch (error) {
-      console.error("Failed to remove bookmark:", entry.slug, error);
-      if (this.pageActive) {
-        if (this.restoreBookmarkIfMissing(entry, docId)) {
-          this.setData({
-            status: "ready",
-            ...this.buildCurrentPortfolioViewData(),
-          });
-        }
-        wx.showToast({ title: "取消收藏失败，请重试", icon: "none" });
-      }
-    } finally {
-      this.removingDocIds.delete(docId);
-    }
   },
 
   buildCurrentPortfolioViewData() {
@@ -657,15 +698,16 @@ Page<BookmarksPageData, BookmarksPageCustom>({
         return;
       }
 
-      const pendingDocId = this.pendingRemoval?.docId ?? null;
+      const pendingDocId = getPendingDeferredBookmarkRemoval()?.docId ?? null;
       this.allBookmarks = enriched.filter((entry) => {
         const docId = repositoryDocId(entry.slug);
-        return !this.removingDocIds.has(docId) && docId !== pendingDocId;
+        return docId !== pendingDocId;
       });
       this.setData({
         status: "ready",
         ...this.buildCurrentPortfolioViewData(),
       });
+      this.syncUndoBarFromService();
     } catch (error) {
       if (requestId !== this.requestSequence) {
         return;
@@ -674,7 +716,8 @@ Page<BookmarksPageData, BookmarksPageCustom>({
       console.error("Failed to load bookmarks:", error);
       if (
         !options.showLoading &&
-        (this.allBookmarks.length > 0 || this.pendingRemoval !== null)
+        (this.allBookmarks.length > 0 ||
+          getPendingDeferredBookmarkRemoval() !== null)
       ) {
         wx.showToast({ title: "刷新收藏失败", icon: "none" });
         return;

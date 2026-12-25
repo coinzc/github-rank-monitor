@@ -1,0 +1,14 @@
+name = "github-rank-monitor-scheduler"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# 每日两次，提前 10 分钟触发（UTC 11:50 & 23:50 = 北京时间 19:50 & 07:50）
+# 同步耗时约 6~10 分钟，确保 08:00 与 20:00 准点可读且晚间归档落在当日 UTC+8
+crons = ["50 11,23 * * *"]
+
+[vars]
+GITHUB_OWNER = "coinzc"
+GITHUB_REPO = "github-rank-monitor"
+GITHUB_WORKFLOW_ID = "sync-boards.yml"
+GITHUB_REF = "main"

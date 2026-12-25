@@ -17,7 +17,7 @@ export interface BoardSortModeDefinition {
 export const BOARD_SORT_MODE_DEFINITIONS: readonly BoardSortModeDefinition[] = [
   { mode: "official", label: "官方热度" },
   { mode: "starsGained", label: "涨星最多" },
-  { mode: "surgeRatio", label: "黑马倍率" },
+  { mode: "surgeRatio", label: "黑马涨幅" },
 ];
 
 const BOARD_SORT_MODE_MAP: Readonly<

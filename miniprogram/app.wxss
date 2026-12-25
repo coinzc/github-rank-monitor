@@ -1,4 +1,5 @@
-page {
+page,
+.theme-dark {
   /* Deep Obsidian Cosmos palette (high-contrast starlight telemetry) */
   --astral-abyss: #04070e;
   --astral-deck: #060a14;
@@ -11,9 +12,14 @@ page {
   /* Vibrant dual-beacon instrument accents */
   --beacon-gold: #ffc145;
   --beacon-gold-strong: #ffd97d;
+  --beacon-gold-graphic: #ffc145;
   --beacon-gold-soft: rgba(255, 193, 69, 0.16);
+  --beacon-dot-bg: #ffc145;
+  --beacon-dot-glow: rgba(255, 193, 69, 0.85);
   --beacon-silver: #d4e0f4;
   --beacon-bronze: #eba072;
+  --beacon-bronze-soft: rgba(235, 160, 114, 0.16);
+  --rim-bronze: rgba(235, 160, 114, 0.45);
   --signal-cobalt: #3b8bff;
   --signal-cobalt-deep: #1e62ec;
   --signal-cyan: #6cc7ff;
@@ -38,6 +44,9 @@ page {
   --surface-masthead-top: #091122;
   --surface-masthead-bottom: #060a14;
   --surface-masthead-glow: rgba(59, 139, 255, 0.16);
+  --surface-masthead-glow-warm: rgba(255, 193, 69, 0.06);
+  --surface-seg-active: var(--astral-elevated);
+  --shadow-seg-active: none;
   --surface-overlay: rgba(2, 5, 12, 0.72);
   --surface-sheet-top: rgba(22, 35, 62, 0.96);
   --surface-sheet-bottom: rgba(9, 15, 28, 0.98);
@@ -57,6 +66,21 @@ page {
   --ink-secondary: #bfd0ec;
   --ink-muted: #95aacb;
   --ink-dim: #859aba;
+
+  /* Frameless metallic podium numeral gradients & gain meter tokens */
+  --numeral-grad-gold: linear-gradient(180deg, #fff4c9 0%, #ffc145 55%, #de890c 100%);
+  --numeral-grad-silver: linear-gradient(180deg, #ffffff 0%, #d4e0f4 55%, #89a2c8 100%);
+  --numeral-grad-bronze: linear-gradient(180deg, #ffdcc4 0%, #eba072 55%, #b56130 100%);
+  --numeral-grad-lens: linear-gradient(180deg, #a8e6ff 0%, #3b8bff 100%);
+  --numeral-glow-gold: rgba(255, 193, 69, 0.42);
+  --numeral-glow-silver: rgba(212, 224, 244, 0.28);
+  --numeral-glow-bronze: rgba(235, 160, 114, 0.34);
+  --numeral-glow-lens: rgba(59, 139, 255, 0.34);
+  --podium-top-gold: rgba(255, 193, 69, 0.56);
+  --podium-top-silver: rgba(212, 224, 244, 0.42);
+  --podium-top-bronze: rgba(235, 160, 114, 0.48);
+  --meter-track: rgba(155, 190, 245, 0.12);
+  --meter-fill: linear-gradient(90deg, #3b8bff 0%, #ffc145 100%);
 
   /* Compatibility aliases */
   --bg-page: var(--astral-abyss);
@@ -101,7 +125,7 @@ page {
   --dur-reveal: 340ms;
   --dur-sweep: 1250ms;
 
-  /* TDesign dark theme alignment */
+  /* TDesign theme alignment */
   --td-brand-color: var(--signal-cobalt);
   --td-brand-color-active: var(--signal-cobalt-deep);
   --td-brand-color-light: var(--signal-cobalt-soft);
@@ -137,71 +161,127 @@ page {
   box-sizing: border-box;
 }
 
-@media (prefers-color-scheme: light) {
-  page {
-    /* Cool-White Daylight Precision Instrument palette (WCAG AA >= 4.5:1) */
-    --astral-abyss: #f4f7fb;
-    --astral-deck: #ffffff;
-    --astral-deck-deep: #f7f9fc;
-    --astral-card: #ffffff;
-    --astral-card-top: #ffffff;
-    --astral-elevated: #edf2f9;
-    --astral-well: #f1f5fb;
+.theme-light {
+  /* Refined Clear-Sky Alabaster Paper palette (ultra-subtle mineral warmth, zero yellow cast) */
+  --astral-abyss: #f2f1ef;
+  --astral-deck: #f9f9f8;
+  --astral-deck-deep: #f5f4f2;
+  --astral-card: #fdfdfc;
+  --astral-card-top: #ffffff;
+  --astral-elevated: #f1f0ee;
+  --astral-well: #efeeec;
 
-    /* Daylight instrument accents (WCAG AA >= 4.5:1 even over soft-tinted surfaces) */
-    --beacon-gold: #824a00;
-    --beacon-gold-strong: #6b3c00;
-    --beacon-gold-soft: rgba(217, 119, 6, 0.12);
-    --beacon-silver: #475569;
-    --beacon-bronze: #9a4e1c;
-    --signal-cobalt: #1d5bd6;
-    --signal-cobalt-deep: #1546ad;
-    --signal-cyan: #1856c9;
-    --signal-cobalt-soft: rgba(29, 91, 214, 0.1);
-    --redshift-coral: #b91c1c;
-    --redshift-soft: rgba(185, 28, 28, 0.1);
-    --shelf-study: #6d28d9;
-    --shelf-study-bright: #5b21b6;
-    --shelf-study-soft: rgba(109, 40, 217, 0.1);
-    --shelf-study-border: rgba(109, 40, 217, 0.32);
+  /* Separated Daylight roles: crisp cobalt primary + burnished warm-amber accents */
+  --beacon-gold: #b45309;
+  --beacon-gold-strong: #92400e;
+  --beacon-gold-graphic: #d97706;
+  --beacon-gold-soft: rgba(217, 119, 6, 0.12);
+  --beacon-dot-bg: #1d5bd6;
+  --beacon-dot-glow: rgba(29, 91, 214, 0.36);
+  --beacon-silver: #475569;
+  --beacon-bronze: #9a4818;
+  --beacon-bronze-soft: rgba(161, 82, 33, 0.12);
+  --rim-bronze: rgba(161, 82, 33, 0.36);
+  --signal-cobalt: #1d5bd6;
+  --signal-cobalt-deep: #1546ad;
+  --signal-cyan: #1852c4;
+  --signal-cobalt-soft: rgba(29, 91, 214, 0.11);
+  --redshift-coral: #c81e1e;
+  --redshift-soft: rgba(200, 30, 30, 0.1);
+  --shelf-study: #6d28d9;
+  --shelf-study-bright: #5b21b6;
+  --shelf-study-soft: rgba(109, 40, 217, 0.1);
+  --shelf-study-border: rgba(109, 40, 217, 0.32);
 
-    /* Daylight hairline borders & radar lines */
-    --rim-subtle: rgba(15, 23, 42, 0.1);
-    --rim-top: rgba(15, 23, 42, 0.12);
-    --rim-strong: rgba(15, 23, 42, 0.2);
-    --rim-gold: rgba(180, 105, 0, 0.36);
-    --rim-cobalt: rgba(29, 91, 214, 0.38);
-    --radar-ring: rgba(29, 91, 214, 0.08);
-    --radar-sweep-beam: rgba(29, 91, 214, 0.18);
+  /* Editorial hairline borders & visible daylight radar rings */
+  --rim-subtle: rgba(20, 27, 38, 0.09);
+  --rim-top: rgba(255, 255, 255, 0.92);
+  --rim-strong: rgba(20, 27, 38, 0.16);
+  --rim-gold: rgba(217, 119, 6, 0.44);
+  --rim-cobalt: rgba(29, 91, 214, 0.38);
+  --radar-ring: rgba(29, 91, 214, 0.11);
+  --radar-sweep-beam: rgba(29, 91, 214, 0.2);
 
-    /* Daylight frosted surfaces & overlays */
-    --surface-masthead-top: #ffffff;
-    --surface-masthead-bottom: #f7faff;
-    --surface-masthead-glow: rgba(29, 91, 214, 0.08);
-    --surface-overlay: rgba(15, 23, 42, 0.42);
-    --surface-sheet-top: rgba(255, 255, 255, 0.98);
-    --surface-sheet-bottom: rgba(247, 250, 255, 0.99);
-    --surface-sheet-bg: rgba(255, 255, 255, 0.98);
-    --surface-sheet-tile: #f4f7fb;
-    --surface-sheet-shadow: 0 -16rpx 40rpx rgba(15, 23, 42, 0.14);
-    --surface-chip: rgba(15, 23, 42, 0.05);
-    --surface-control: rgba(15, 23, 42, 0.06);
-    --surface-handle: rgba(15, 23, 42, 0.18);
-    --surface-undo-bg: rgba(15, 23, 42, 0.94);
-    --surface-undo-ink: #f8fafc;
-    --surface-undo-action: #ffd266;
-    --shadow-card: 0 8rpx 24rpx -10rpx rgba(15, 23, 42, 0.1);
-    --shadow-undo: 0 16rpx 36rpx -12rpx rgba(15, 23, 42, 0.32);
+  /* Clear-sky frosted surfaces & overlays */
+  --surface-masthead-top: #fafaf9;
+  --surface-masthead-bottom: #f5f4f2;
+  --surface-masthead-glow: rgba(29, 91, 214, 0.1);
+  --surface-masthead-glow-warm: transparent;
+  --surface-seg-active: #ffffff;
+  --shadow-seg-active: 0 4rpx 12rpx rgba(20, 27, 38, 0.08);
+  --surface-overlay: rgba(20, 27, 38, 0.44);
+  --surface-sheet-top: rgba(255, 255, 255, 0.98);
+  --surface-sheet-bottom: rgba(249, 249, 248, 0.99);
+  --surface-sheet-bg: rgba(253, 253, 252, 0.98);
+  --surface-sheet-tile: #f2f1ef;
+  --surface-sheet-shadow: 0 -16rpx 40rpx rgba(20, 27, 38, 0.14);
+  --surface-chip: rgba(20, 27, 38, 0.05);
+  --surface-control: rgba(20, 27, 38, 0.045);
+  --surface-handle: rgba(20, 27, 38, 0.18);
+  --surface-undo-bg: rgba(20, 27, 38, 0.94);
+  --surface-undo-ink: #fdfdfc;
+  --surface-undo-action: #ffd266;
+  --shadow-card:
+    0 10rpx 26rpx -12rpx rgba(20, 27, 38, 0.1),
+    0 2rpx 6rpx rgba(20, 27, 38, 0.04);
+  --shadow-undo: 0 16rpx 36rpx -12rpx rgba(20, 27, 38, 0.32);
 
-    /* Daylight ink hierarchy (WCAG AA >= 4.5:1 on light card & elevated surfaces) */
-    --ink-primary: #0f172a;
-    --ink-secondary: #334155;
-    --ink-muted: #4d5e78;
-    --ink-dim: #556680;
+  /* Editorial ink hierarchy (WCAG AA >= 4.5:1 on warm ivory cards & elevated surfaces) */
+  --ink-primary: #141b26;
+  --ink-secondary: #334155;
+  --ink-muted: #55647a;
+  --ink-dim: #66758c;
 
-    /* TDesign light override (remaining --td-* aliases cascade from overridden semantic tokens) */
-    --td-loading-color: var(--signal-cobalt);
-  }
+  /* Frameless burnished metallic podium numeral gradients & gain meter tokens */
+  --numeral-grad-gold: linear-gradient(180deg, #e08206 0%, #b45309 58%, #78350f 100%);
+  --numeral-grad-silver: linear-gradient(180deg, #64748b 0%, #475569 58%, #1e293b 100%);
+  --numeral-grad-bronze: linear-gradient(180deg, #c2652d 0%, #9a4818 58%, #6c2e0b 100%);
+  --numeral-grad-lens: linear-gradient(180deg, #2563eb 0%, #1546ad 100%);
+  --numeral-glow-gold: rgba(217, 119, 6, 0.15);
+  --numeral-glow-silver: rgba(71, 85, 105, 0.11);
+  --numeral-glow-bronze: rgba(161, 82, 33, 0.12);
+  --numeral-glow-lens: rgba(29, 91, 214, 0.12);
+  --podium-top-gold: rgba(217, 119, 6, 0.48);
+  --podium-top-silver: rgba(100, 116, 139, 0.36);
+  --podium-top-bronze: rgba(161, 82, 33, 0.4);
+  --meter-track: rgba(20, 27, 38, 0.09);
+  --meter-fill: linear-gradient(90deg, #1d5bd6 0%, #d97706 100%);
+
+  /* Re-bind compatibility & TDesign aliases within .theme-light scope */
+  --bg-page: var(--astral-abyss);
+  --bg-card: var(--astral-card);
+  --bg-subtle: var(--astral-elevated);
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+  --border-subtle: var(--rim-subtle);
+  --td-brand-color: var(--signal-cobalt);
+  --td-brand-color-active: var(--signal-cobalt-deep);
+  --td-brand-color-light: var(--signal-cobalt-soft);
+  --td-bg-color-page: var(--astral-abyss);
+  --td-bg-color-container: var(--astral-card);
+  --td-bg-color-secondarycontainer: var(--astral-elevated);
+  --td-bg-color-component: var(--astral-elevated);
+  --td-text-color-primary: var(--ink-primary);
+  --td-text-color-secondary: var(--ink-secondary);
+  --td-text-color-placeholder: var(--ink-muted);
+  --td-font-gray-1: var(--ink-primary);
+  --td-font-gray-2: var(--ink-secondary);
+  --td-font-gray-3: var(--ink-muted);
+  --td-border-level-1-color: var(--rim-subtle);
+  --td-success-color: var(--signal-cobalt);
+  --td-warning-color: var(--beacon-gold);
+  --td-error-color: var(--redshift-coral);
+  --td-empty-description-color: var(--ink-secondary);
+  --td-empty-icon-color: var(--ink-muted);
+  --td-loading-color: var(--signal-cobalt);
+  --td-loading-text-color: var(--ink-secondary);
+  --td-button-light-bg-color: var(--astral-elevated);
+  --td-button-light-color: var(--ink-primary);
+  --td-button-light-border-color: var(--rim-strong);
+
+  background-color: var(--astral-abyss);
+  color: var(--ink-primary);
 }
 
 view,
@@ -209,19 +289,24 @@ text {
   box-sizing: border-box;
 }
 
-/* Seamless Deep Obsidian Polar Masthead (capsule-aligned) */
+/* Seamless Polar Masthead (capsule-aligned) */
 .polar-masthead {
   position: relative;
   overflow: hidden;
   padding-left: var(--gutter);
   padding-right: var(--gutter);
-  padding-bottom: 20rpx;
+  padding-bottom: 18rpx;
   background-color: var(--astral-deck);
   background-image:
     radial-gradient(
       ellipse at 86% 6%,
       var(--surface-masthead-glow),
       transparent 56%
+    ),
+    radial-gradient(
+      ellipse at 14% 0%,
+      var(--surface-masthead-glow-warm),
+      transparent 52%
     ),
     repeating-radial-gradient(
       circle at 88% 18%,
@@ -241,7 +326,7 @@ text {
   display: flex;
   align-items: center;
   gap: 14rpx;
-  margin-bottom: 20rpx;
+  margin-bottom: 16rpx;
 }
 
 .masthead-brand {
@@ -264,8 +349,8 @@ text {
   width: 14rpx;
   height: 14rpx;
   border-radius: 50%;
-  background-color: var(--beacon-gold);
-  box-shadow: 0 0 16rpx rgba(255, 193, 69, 0.85);
+  background-color: var(--beacon-dot-bg);
+  box-shadow: 0 0 14rpx var(--beacon-dot-glow);
   flex-shrink: 0;
   animation: beacon-pulse 2.4s ease-in-out infinite;
 }
@@ -289,7 +374,7 @@ text {
 .masthead-badge--gold {
   background-color: var(--beacon-gold-soft);
   border-color: var(--rim-gold);
-  color: var(--beacon-gold);
+  color: var(--beacon-gold-strong);
 }
 
 /* High-Contrast Elevated Obsidian Card & Recessed Well */
@@ -315,6 +400,89 @@ text {
   background-color: var(--astral-well);
   border: 1rpx solid var(--rim-subtle);
   border-radius: var(--r-control);
+}
+
+/* Unified Empty / Error State Card */
+.state-card {
+  width: 100%;
+  padding: 56rpx 36rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14rpx;
+}
+
+.state-card__icon-wrap {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background-color: var(--signal-cobalt-soft);
+  border: 1rpx solid var(--rim-cobalt);
+  color: var(--signal-cyan);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6rpx;
+}
+
+.state-card__icon-wrap--warn {
+  background-color: var(--beacon-gold-soft);
+  border-color: var(--rim-gold);
+  color: var(--beacon-gold-strong);
+}
+
+.state-card__icon-wrap--error {
+  background-color: var(--redshift-soft);
+  border-color: var(--redshift-coral);
+  color: var(--redshift-coral);
+}
+
+.state-card__title {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.35;
+}
+
+.state-card__desc {
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
+  line-height: 1.55;
+  max-width: 520rpx;
+}
+
+.state-card__actions {
+  margin-top: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.state-card__btn {
+  min-height: var(--touch-comfort);
+  padding: 0 36rpx;
+  border-radius: 999rpx;
+  background-image: linear-gradient(
+    90deg,
+    var(--signal-cobalt-deep) 0%,
+    var(--signal-cobalt) 100%
+  );
+  color: #ffffff;
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.state-card__btn--ghost {
+  background-image: none;
+  background-color: var(--astral-elevated);
+  border: 1rpx solid var(--rim-strong);
+  color: var(--ink-primary);
 }
 
 /* Tabular instrument numerals & mono coordinates */
@@ -353,6 +521,11 @@ text {
   mask-size: contain;
 }
 
+.ui-icon--xs {
+  width: 20rpx;
+  height: 20rpx;
+}
+
 .ui-icon--sm {
   width: 24rpx;
   height: 24rpx;
@@ -361,6 +534,11 @@ text {
 .ui-icon--lg {
   width: 34rpx;
   height: 34rpx;
+}
+
+.ui-icon--xl {
+  width: 44rpx;
+  height: 44rpx;
 }
 
 .ui-icon--bolt {
@@ -419,6 +597,10 @@ text {
   --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
 }
 
+.ui-icon--check-circle {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8.5 12.5 2.4 2.4 4.8-5'/%3E%3C/svg%3E");
+}
+
 .ui-icon--calendar {
   --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M8 3v4M16 3v4M3 10h18'/%3E%3C/svg%3E");
 }
@@ -463,6 +645,38 @@ text {
   --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-8 8H5l2.2-3.3A8 8 0 1 1 21 12Z'/%3E%3Cpath d='M9 11h6M9 15h4'/%3E%3C/svg%3E");
 }
 
+.ui-icon--info {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5'/%3E%3Ccircle cx='12' cy='7.5' r='1' fill='black' stroke='none'/%3E%3C/svg%3E");
+}
+
+.ui-icon--help {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9.5 9.5a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2-2.5 3.5'/%3E%3Ccircle cx='12' cy='17' r='1' fill='black' stroke='none'/%3E%3C/svg%3E");
+}
+
+.ui-icon--grid {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1.5'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1.5'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1.5'/%3E%3C/svg%3E");
+}
+
+.ui-icon--sun {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/%3E%3C/svg%3E");
+}
+
+.ui-icon--moon {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z'/%3E%3C/svg%3E");
+}
+
+.ui-icon--monitor {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='12' rx='2'/%3E%3Cpath d='M8 20h8M12 16v4'/%3E%3C/svg%3E");
+}
+
+.ui-icon--trash {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3'/%3E%3C/svg%3E");
+}
+
+.ui-icon--alert {
+  --ui-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2.8 19a1.4 1.4 0 0 0 1.2 2h16a1.4 1.4 0 0 0 1.2-2L12 3Z'/%3E%3Cpath d='M12 9v4.5'/%3E%3Ccircle cx='12' cy='17' r='1' fill='black' stroke='none'/%3E%3C/svg%3E");
+}
+
 /* Ergonomic touch-target primitives */
 .touch-target {
   min-width: var(--touch-min);
@@ -478,38 +692,6 @@ text {
 
 .touch-target--primary {
   min-height: var(--touch-primary);
-}
-
-/* Pure CSS geometric search magnifying glass */
-.icon-search {
-  position: relative;
-  width: 24rpx;
-  height: 24rpx;
-  flex-shrink: 0;
-}
-
-.icon-search::before {
-  content: "";
-  position: absolute;
-  top: 2rpx;
-  left: 2rpx;
-  width: 15rpx;
-  height: 15rpx;
-  border: 2.5rpx solid var(--ink-muted);
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.icon-search::after {
-  content: "";
-  position: absolute;
-  right: 2rpx;
-  bottom: 3rpx;
-  width: 8rpx;
-  height: 2.5rpx;
-  border-radius: 2rpx;
-  background-color: var(--ink-muted);
-  transform: rotate(45deg);
 }
 
 /* Repository owner/name typography */
@@ -562,7 +744,7 @@ text {
 
 .signal-glyph--new {
   background-color: var(--beacon-gold-soft);
-  color: var(--beacon-gold);
+  color: var(--beacon-gold-strong);
 }
 
 .signal-glyph--up {
@@ -602,14 +784,15 @@ text {
 }
 
 .shelf-chip__caret {
-  font-size: var(--fs-micro);
-  opacity: 0.78;
+  width: 20rpx;
+  height: 20rpx;
+  opacity: 0.8;
 }
 
 .shelf-chip--try {
   background-color: var(--beacon-gold-soft);
   border-color: var(--rim-gold);
-  color: var(--beacon-gold);
+  color: var(--beacon-gold-strong);
 }
 
 .shelf-chip--in-use {
@@ -630,7 +813,7 @@ text {
   color: var(--ink-secondary);
 }
 
-/* Reusable bottom Undo snackbar primitive */
+/* Reusable bottom Undo / Action snackbar primitive */
 .undo-bar {
   position: fixed;
   left: var(--gutter);
@@ -669,7 +852,7 @@ text {
   min-height: var(--touch-min);
   padding: 0 22rpx;
   border-radius: var(--r-control);
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.12);
   color: var(--surface-undo-action);
   font-size: var(--fs-meta);
   font-weight: 700;
@@ -701,10 +884,13 @@ text {
 }
 
 .search-clear {
-  padding: 4rpx 12rpx;
+  min-height: 52rpx;
+  padding: 0 12rpx;
   font-size: var(--fs-meta);
   color: var(--signal-cyan);
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
 }
 
@@ -713,7 +899,7 @@ text {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 148rpx var(--gutter);
+  padding: 96rpx var(--gutter);
 }
 
 .action-wrap {
@@ -753,7 +939,7 @@ text {
     transform: translateY(10rpx);
   }
   to {
-    opacity: 1;
+    opacity: var(--card-opacity, 1);
     transform: translateY(0);
   }
 }

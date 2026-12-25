@@ -603,19 +603,27 @@ describe("Maintainer provisioning guide and GitHub Actions workflow", () => {
     "LLM_MODEL",
   ] as const;
 
-  test("wires all required secrets, twice-daily UTC+8 08:00/20:00 schedule, brief budget, and manual dispatch in sync-boards.yml", () => {
+  test("wires all required secrets, brief budget, workflow_dispatch, and Cloudflare Workers Cron scheduler", () => {
     const workflow = readFileSync(
       join(REPO_ROOT, ".github", "workflows", "sync-boards.yml"),
       "utf8",
     );
 
-    expect(workflow).toContain('cron: "0 0,12 * * *"');
+    expect(workflow).not.toMatch(/^\s*schedule:/m);
     expect(workflow).toContain("MAX_BRIEFS_PER_CYCLE");
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain("secrets.GITHUB_TOKEN");
     for (const secretName of requiredSecrets) {
       expect(workflow).toContain(`secrets.${secretName}`);
     }
+
+    const wranglerToml = readFileSync(
+      join(REPO_ROOT, "workers", "sync-scheduler", "wrangler.toml"),
+      "utf8",
+    );
+    expect(wranglerToml).toContain('crons = ["50 11,23 * * *"]');
+    expect(wranglerToml).toContain('GITHUB_WORKFLOW_ID = "sync-boards.yml"');
+    expect(wranglerToml).toContain('GITHUB_REF = "main"');
   });
 
   test("documents provisioning, all collections, all secrets, and the DevTools acceptance checklist", () => {

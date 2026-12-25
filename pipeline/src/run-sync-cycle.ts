@@ -2,6 +2,7 @@ import {
   ALL_TRACKED_BOARDS,
   buildRepositorySearchIndex,
   computeRankMetrics,
+  extractRecentTrajectoryStars,
   getBaselineDateRange,
   isBriefFresh,
   makeBoardKey,
@@ -100,6 +101,13 @@ const FINE_SNAPSHOT_RETENTION_DAYS = 7;
 const README_EXCERPT_MAX_CHARS = 2000;
 const MAX_CONSECUTIVE_BRIEF_FAILURES = 5;
 
+interface RankedBoardPlacementRecord {
+  readonly rank: number;
+  readonly boardKey: BoardKey;
+}
+
+const MAX_RANK_ENTRY_TECH_TAGS = 3;
+
 interface CycleRepositoryContext {
   readonly now: Date;
   readonly capturedAt: string;
@@ -109,8 +117,8 @@ interface CycleRepositoryContext {
   readonly maxBriefGenerationsPerCycle: number | null;
   readonly metadataCache: Map<string, GitHubRepositoryMetadata | null>;
   readonly repositoryCache: Map<string, Repository>;
-  readonly bestDailyRankByDocId: Map<string, number>;
-  readonly bestFallbackRankByDocId: Map<string, number>;
+  readonly bestDailyRankByDocId: Map<string, RankedBoardPlacementRecord>;
+  readonly bestFallbackRankByDocId: Map<string, RankedBoardPlacementRecord>;
   readonly activePlacementsByDocId: Map<
     string,
     Map<BoardKey, ActiveBoardPlacement>
@@ -324,6 +332,34 @@ async function resolveRepositoryRecord(
     }
   }
 
+  const rawTags =
+    cached.brief && cached.brief.technologyTags.length > 0
+      ? cached.brief.technologyTags
+      : cached.topics;
+  const technologyTags: string[] = [];
+  const seenTagKeys = new Set<string>();
+  for (const tag of rawTags) {
+    const trimmed = tag.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const lower = trimmed.toLowerCase();
+    if (seenTagKeys.has(lower)) {
+      continue;
+    }
+    seenTagKeys.add(lower);
+    technologyTags.push(trimmed);
+    if (technologyTags.length >= MAX_RANK_ENTRY_TECH_TAGS) {
+      break;
+    }
+  }
+
+  const recentStars = extractRecentTrajectoryStars(
+    cached.trajectory,
+    context.dateKey,
+    totalStars,
+  );
+
   return {
     rank: parsed.rank,
     slug: parsed.slug,
@@ -335,6 +371,8 @@ async function resolveRepositoryRecord(
     description,
     briefOneLine: cached.brief?.oneLinePositioning ?? null,
     createdAt: cached.createdAt ?? null,
+    ...(technologyTags.length > 0 ? { technologyTags } : {}),
+    ...(recentStars.length >= 2 ? { recentStars } : {}),
   };
 }
 
@@ -353,10 +391,10 @@ async function flushRepositoriesForBoard(
         return;
       }
 
-      const dailyRank = context.bestDailyRankByDocId.get(docId);
-      const fallbackRank = context.bestFallbackRankByDocId.get(docId);
-      const bestRank = dailyRank ?? fallbackRank;
-      const isDailyRank = dailyRank !== undefined;
+      const dailyRecord = context.bestDailyRankByDocId.get(docId);
+      const fallbackRecord = context.bestFallbackRankByDocId.get(docId);
+      const bestRecord = dailyRecord ?? fallbackRecord;
+      const isDailyRank = dailyRecord !== undefined;
 
       const searchIndex = buildRepositorySearchIndex({
         slug: repository.slug,
@@ -369,15 +407,16 @@ async function flushRepositoriesForBoard(
       const finalized: Repository = {
         ...repository,
         ...searchIndex,
-        ...(bestRank !== undefined
+        ...(bestRecord !== undefined
           ? {
               trajectory: upsertTrajectoryPoint(
                 repository.trajectory,
                 {
                   dateKey: context.dateKey,
-                  bestRank,
+                  bestRank: bestRecord.rank,
                   totalStars: repository.totalStars,
                   ...(isDailyRank ? {} : { isDailyRank: false }),
+                  boardKey: bestRecord.boardKey,
                 },
                 context.dateKey,
               ),
@@ -471,9 +510,13 @@ async function syncSingleBoard(
   const touchedDocIds: string[] = [];
   for (const entry of baseEntries) {
     const docId = repositoryDocId(entry.slug);
-    const prevRank = rankMap.get(docId);
-    if (prevRank === undefined || entry.rank < prevRank) {
-      rankMap.set(docId, entry.rank);
+    const prevRecord = rankMap.get(docId);
+    if (
+      prevRecord === undefined ||
+      entry.rank < prevRecord.rank ||
+      (entry.rank === prevRecord.rank && board.languageScope === "all")
+    ) {
+      rankMap.set(docId, { rank: entry.rank, boardKey });
     }
 
     let placementsByBoard = context.activePlacementsByDocId.get(docId);
@@ -583,8 +626,8 @@ export async function runSyncCycle(
         : null,
     metadataCache: new Map<string, GitHubRepositoryMetadata | null>(),
     repositoryCache: new Map<string, Repository>(),
-    bestDailyRankByDocId: new Map<string, number>(),
-    bestFallbackRankByDocId: new Map<string, number>(),
+    bestDailyRankByDocId: new Map<string, RankedBoardPlacementRecord>(),
+    bestFallbackRankByDocId: new Map<string, RankedBoardPlacementRecord>(),
     activePlacementsByDocId: new Map<
       string,
       Map<BoardKey, ActiveBoardPlacement>

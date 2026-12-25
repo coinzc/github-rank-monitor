@@ -1,15 +1,20 @@
 import {
   BOARD_SORT_MODE_DEFINITIONS,
   DAILY_ALL_BOARD,
+  DEFAULT_BOOKMARK_SHELF,
   PERIOD_DEFINITIONS,
   computeObservatoryPulse,
   computeSurgeRatio,
   getBoardSortModeDefinition,
+  getBookmarkShelfDefinition,
   getLanguageScopeDefinition,
   getPeriodDefinition,
   isBoardSortMode,
+  isBookmarkShelf,
   isLanguageScope,
+  isPeriod,
   makeBoardKey,
+  normalizeBookmarkShelf,
   orderLanguageScopes,
   parseBoardRouteParams,
   projectBoardRankEntries,
@@ -19,6 +24,7 @@ import {
   type BoardCapture,
   type BoardSortMode,
   type BoardSortModeDefinition,
+  type BookmarkShelf,
   type DateKey,
   type LanguageScope,
   type LanguageScopeDefinition,
@@ -37,9 +43,11 @@ import {
 import {
   addBookmarkFromRankEntry,
   ensureBookmarksHydrated,
+  getBookmarkInCache,
   isBookmarksHydrated,
   isSlugBookmarkedInCache,
   removeBookmark,
+  updateBookmarkShelf,
 } from "../../services/bookmark-service";
 import {
   ensurePreferencesHydrated,
@@ -54,6 +62,7 @@ import {
   unmarkRepositoryAsRead,
 } from "../../services/read-marker-service";
 import {
+  formatArchiveDateMeta,
   formatCompactNumber,
   formatGainCount,
   formatNewbornBadge,
@@ -70,21 +79,41 @@ import {
   syncPageNavMetrics,
 } from "../../utils/nav-metrics";
 import {
+  buildSparklineSvgDataUri,
+  computeGainMeterPct,
+} from "../../utils/sparkline-svg";
+import {
   clearMePinnedLanguageScopesFocus,
   consumeBoardTabTarget,
   requestMePinnedLanguageScopesFocus,
 } from "../../utils/tab-focus";
+import {
+  getCurrentTheme,
+  getThemeRootClass,
+  subscribeThemeChange,
+  syncThemeFromSystem,
+  type AppTheme,
+} from "../../utils/theme";
 
 type PageStatus = "loading" | "ready" | "empty" | "error";
 type ArchiveDatesStatus = "idle" | "loading" | "ready" | "error";
 type MovementTone = "new" | "up" | "down" | "flat" | "";
 type PodiumTier = "gold" | "silver" | "bronze" | "";
+type SnackbarMode = "" | "readHide" | "bookmarkShelf";
 
 const RADAR_SWEEP_RESET_MS = 1350;
 const READ_HIDE_UNDO_MS = 5000;
+const BOOKMARK_SHELF_BAR_MS = 3200;
 const ARCHIVE_DATES_LIMIT = 60;
-const ARCHIVE_ROW_HEIGHT_RPX = 84;
-const ARCHIVE_SCROLL_MAX_HEIGHT_RPX = 480;
+const ARCHIVE_ROW_HEIGHT_RPX = 90;
+const ARCHIVE_GROUP_HEADER_RPX = 56;
+const ARCHIVE_SCROLL_MAX_HEIGHT_RPX = 520;
+const SUBBAR_COLLAPSE_DELTA_PX = 24;
+const SUBBAR_EXPAND_DELTA_PX = 36;
+const SUBBAR_TOP_SAFE_PX = 48;
+const SUBBAR_BOTTOM_GUARD_PX = 84;
+const SUBBAR_MIN_SCROLLABLE_PX = 160;
+const SUBBAR_TOGGLE_COOLDOWN_MS = 240;
 
 type DisplayLanguageOption = LanguageScopeDefinition & {
   readonly dotColor: string;
@@ -110,10 +139,21 @@ interface DisplayObservatoryBeacon {
 interface DisplayObservatoryPulse {
   readonly totalStarsGainedLabel: string;
   readonly isStarsWeighted: boolean;
-  readonly topGainSlug: RepositorySlug | "";
   readonly hasExpandableDetails: boolean;
   readonly languageShares: readonly DisplayObservatoryLanguageShare[];
   readonly beacons: readonly DisplayObservatoryBeacon[];
+}
+
+interface ArchiveDateGroupItem {
+  readonly dateKey: DateKey;
+  readonly dayLabel: string;
+  readonly subLabel: string;
+}
+
+interface ArchiveDateGroup {
+  readonly monthKey: string;
+  readonly monthLabel: string;
+  readonly items: readonly ArchiveDateGroupItem[];
 }
 
 interface DisplayRankEntry extends RankEntry {
@@ -126,6 +166,7 @@ interface DisplayRankEntry extends RankEntry {
   readonly starsGainedLabel: string;
   readonly briefOneLineText: string;
   readonly displaySummary: string;
+  readonly displayTags: readonly string[];
   readonly hasBrief: boolean;
   readonly languageColor: string;
   readonly movementTone: MovementTone;
@@ -133,15 +174,20 @@ interface DisplayRankEntry extends RankEntry {
   readonly streakLabel: string;
   readonly newbornLabel: string;
   readonly podiumTier: PodiumTier;
+  readonly sparklineSvgUri: string;
+  readonly gainMeterPct: number;
 }
 
 interface DisplayEntriesContext {
   readonly sortMode: BoardSortMode;
   readonly isColdStart: boolean;
   readonly snapshotReferenceTime: Date;
+  readonly theme: AppTheme;
+  readonly maxBoardStarsGained: number;
 }
 
 interface BoardPageData {
+  themeClass: string;
   navTopPx: number;
   navHeightPx: number;
   capsuleRightPx: number;
@@ -154,11 +200,19 @@ interface BoardPageData {
   activePeriodLabel: string;
   activeLanguageLabel: string;
   gainUnitLabel: string;
+  archiveGainUnitLabel: string;
   periodOptions: readonly PeriodDefinition[];
   languageOptions: readonly DisplayLanguageOption[];
+  pinnedLanguageScopes: readonly LanguageScope[];
   sortOptions: readonly BoardSortModeDefinition[];
   explainerJumpOptions: readonly BoardSortModeDefinition[];
   showSortExplainer: boolean;
+  languageSheetVisible: boolean;
+  shelfSheetVisible: boolean;
+  shelfSheetSlug: RepositorySlug | "";
+  shelfSheetCurrent: BookmarkShelf;
+  subbarCollapsed: boolean;
+  subbarHeightPx: number;
   pulseExpanded: boolean;
   languageScrollIntoView: string;
   newOnly: boolean;
@@ -168,6 +222,7 @@ interface BoardPageData {
   archiveSheetVisible: boolean;
   archiveDatesStatus: ArchiveDatesStatus;
   availableArchiveDates: readonly DateKey[];
+  archiveDateGroups: readonly ArchiveDateGroup[];
   archiveScrollHeightRpx: number;
   previousArchiveDate: DateKey | "";
   nextArchiveDate: DateKey | "";
@@ -178,9 +233,11 @@ interface BoardPageData {
   totalEntryCount: number;
   newEntryCount: number;
   entries: DisplayRankEntry[];
-  undoVisible: boolean;
-  undoSlug: RepositorySlug | "";
-  undoMessage: string;
+  snackbarVisible: boolean;
+  snackbarMode: SnackbarMode;
+  snackbarSlug: RepositorySlug | "";
+  snackbarMessage: string;
+  snackbarActionLabel: string;
   updatedLabel: string;
   emptyMessage: string;
   filteredEmptyMessage: string;
@@ -194,16 +251,25 @@ interface BoardPageCustom {
   loadedCapturedAt: string;
   hasPlayedInitialSweep: boolean;
   sweepTimer: ReturnType<typeof setTimeout> | null;
-  undoTimer: ReturnType<typeof setTimeout> | null;
+  snackbarTimer: ReturnType<typeof setTimeout> | null;
   archiveDatesCache: Map<string, readonly DateKey[]>;
   inFlightArchiveDatesByKey: Map<string, Promise<readonly DateKey[]>>;
   inFlightBookmarkSlugs: Set<RepositorySlug>;
   readMarkerActionSeqBySlug: Map<RepositorySlug, number>;
   readMarkerActionSequence: number;
+  lastScrollTop: number;
+  maxScrollTopPx: number;
+  lastSubbarToggleAt: number;
+  scrollBoundsMeasureSeq: number;
+  lastVisitedUnreadSlug: RepositorySlug | "";
+  unsubscribeTheme: (() => void) | null;
   noop(): void;
+  measureScrollBounds(): void;
   clearSweepTimer(): void;
-  clearUndoState(): void;
-  showReadHideUndo(slug: RepositorySlug): void;
+  clearSnackbar(): void;
+  showReadHideUndo(slug: RepositorySlug, fromDetailReturn?: boolean): void;
+  showBookmarkShelfSnackbar(slug: RepositorySlug, shelf: BookmarkShelf): void;
+  scrollToTop(): void;
   resolveReadReferenceTime(): Date;
   triggerRadarSweep(): void;
   resetBoardContextForSwitch(patch: Partial<BoardPageData>): void;
@@ -234,7 +300,16 @@ interface BoardPageCustom {
   onSelectLanguageScope(
     event: WechatMiniprogram.TouchEvent<{ scope?: LanguageScope }>,
   ): void;
+  onOpenLanguageSheet(): void;
+  onCloseLanguageSheet(): void;
+  onPickLanguageFromSheet(
+    event: WechatMiniprogram.CustomEvent<{ scope?: LanguageScope }>,
+  ): void;
   onOpenLanguageSettings(): void;
+  onCloseShelfSheet(): void;
+  onSelectBookmarkShelf(
+    event: WechatMiniprogram.CustomEvent<{ shelf?: BookmarkShelf }>,
+  ): Promise<void>;
   onTapScanTime(): void;
   onTogglePulseExpanded(): void;
   onTapPulseLanguage(
@@ -267,7 +342,8 @@ interface BoardPageCustom {
   onToggleReadMarker(
     event: WechatMiniprogram.TouchEvent<{ slug?: RepositorySlug }>,
   ): Promise<void>;
-  onUndoHideRead(): Promise<void>;
+  onTapSnackbarAction(): Promise<void>;
+  onUndoHideRead(slug: RepositorySlug): Promise<void>;
   onRetry(): void;
 }
 
@@ -283,6 +359,12 @@ function toDisplayLanguageOptions(
 const EXPLAINER_JUMP_SORT_OPTIONS: readonly BoardSortModeDefinition[] =
   BOARD_SORT_MODE_DEFINITIONS.filter((item) => item.mode !== "official");
 
+const ARCHIVE_GAIN_UNIT_LABEL: Readonly<Record<Period, string>> = {
+  daily: "当日",
+  weekly: "当周",
+  monthly: "当月",
+};
+
 function formatScopeHeadingLabel(scope: LanguageScope): string {
   if (scope === "all") {
     return "全部语言";
@@ -290,12 +372,41 @@ function formatScopeHeadingLabel(scope: LanguageScope): string {
   return getLanguageScopeDefinition(scope)?.label ?? scope;
 }
 
-function computeArchiveScrollHeightRpx(dateCount: number): number {
-  if (dateCount <= 0) {
+function groupArchiveDates(
+  dates: readonly DateKey[],
+  todayDateKey: DateKey,
+): ArchiveDateGroup[] {
+  const groups = new Map<string, { monthLabel: string; items: ArchiveDateGroupItem[] }>();
+  for (const dateKey of dates) {
+    const meta = formatArchiveDateMeta(dateKey, todayDateKey);
+    let bucket = groups.get(meta.monthKey);
+    if (!bucket) {
+      bucket = { monthLabel: meta.monthLabel, items: [] };
+      groups.set(meta.monthKey, bucket);
+    }
+    bucket.items.push({
+      dateKey,
+      dayLabel: meta.dayLabel,
+      subLabel: meta.subLabel,
+    });
+  }
+  return Array.from(groups.entries()).map(([monthKey, bucket]) => ({
+    monthKey,
+    monthLabel: bucket.monthLabel,
+    items: bucket.items,
+  }));
+}
+
+function computeArchiveScrollHeightRpx(groups: readonly ArchiveDateGroup[]): number {
+  if (groups.length === 0) {
     return 0;
   }
-  const rows = Math.ceil(dateCount / 2);
-  return Math.min(rows * ARCHIVE_ROW_HEIGHT_RPX, ARCHIVE_SCROLL_MAX_HEIGHT_RPX);
+  let totalHeight = 0;
+  for (const group of groups) {
+    const rows = Math.ceil(group.items.length / 2);
+    totalHeight += ARCHIVE_GROUP_HEADER_RPX + rows * ARCHIVE_ROW_HEIGHT_RPX;
+  }
+  return Math.min(totalHeight, ARCHIVE_SCROLL_MAX_HEIGHT_RPX);
 }
 
 function describeArchivePeriodNote(period: Period): string {
@@ -333,11 +444,18 @@ function describeMovement(
   return { movementTone: "flat", movementLabel: "—" };
 }
 
-function describeStreak(entry: RankEntry): string {
+function describeStreak(entry: RankEntry, isNewBadgeVisible: boolean): string {
   if (typeof entry.consecutiveDays === "number") {
+    // Avoid redundant "新上榜" + "连榜 1 天" on newly debuted repositories
+    if (isNewBadgeVisible && entry.consecutiveDays <= 1) {
+      return "";
+    }
     return `连榜 ${entry.consecutiveDays} 天`;
   }
   if (typeof entry.cumulativeAppearances === "number") {
+    if (isNewBadgeVisible && entry.cumulativeAppearances <= 1) {
+      return "";
+    }
     return `累计上榜 ${entry.cumulativeAppearances} 次`;
   }
   return "";
@@ -414,7 +532,7 @@ function buildDisplayObservatoryPulse(
     beacons.push({
       kind: "supernova",
       iconName: "spark",
-      badge: "黑马倍率",
+      badge: "黑马涨幅",
       slug: pulse.topSupernova.slug,
       name: pulse.topSupernova.name,
       metricLabel: formatSurgeRatio(pulse.topSupernova.surgeRatio),
@@ -424,7 +542,6 @@ function buildDisplayObservatoryPulse(
   return {
     totalStarsGainedLabel: formatGainCount(pulse.totalStarsGained),
     isStarsWeighted: pulse.totalStarsGained > 0,
-    topGainSlug: pulse.topGain?.slug ?? "",
     hasExpandableDetails: languageShares.length > 0 || beacons.length > 0,
     languageShares,
     beacons,
@@ -444,7 +561,7 @@ function toDisplayEntries(
       context.isColdStart,
     );
     const totalStarsLabel = formatCompactNumber(entry.totalStars);
-    const streakLabel = describeStreak(entry);
+    const streakLabel = describeStreak(entry, movementTone === "new");
     const newbornLabel = formatNewbornBadge(
       entry.createdAt,
       context.snapshotReferenceTime,
@@ -456,6 +573,9 @@ function toDisplayEntries(
 
     const displayRank = isOfficialOrder ? entry.rank : index + 1;
     const surgeRatio = isSurgeMode ? computeSurgeRatio(entry) : 0;
+    const displayTags = Array.isArray(entry.technologyTags)
+      ? entry.technologyTags.slice(0, 3)
+      : [];
 
     return {
       ...entry,
@@ -470,19 +590,27 @@ function toDisplayEntries(
       starsGainedLabel: formatGainCount(entry.starsGained),
       briefOneLineText,
       displaySummary: briefOneLineText || fallbackDesc,
+      displayTags,
       hasBrief: Boolean(briefOneLineText),
       languageColor: getLanguageColor(entry.primaryLanguage),
       movementTone,
       movementLabel,
       streakLabel,
       newbornLabel,
-      podiumTier: resolvePodiumTier(displayRank),
+      // Award Gold/Silver/Bronze podium styling strictly on Official GitHub Trending order
+      podiumTier: isOfficialOrder ? resolvePodiumTier(displayRank) : "",
+      sparklineSvgUri: buildSparklineSvgDataUri(entry.recentStars, context.theme),
+      gainMeterPct: computeGainMeterPct(
+        entry.starsGained,
+        context.maxBoardStarsGained,
+      ),
     };
   });
 }
 
 const initialToday = toUtc8DateKey(new Date());
 const initialPeriodDef = getPeriodDefinition(DAILY_ALL_BOARD.period);
+const initialPinned = getCachedPinnedLanguageScopes();
 
 Page<BoardPageData, BoardPageCustom>({
   requestSequence: 0,
@@ -491,14 +619,21 @@ Page<BoardPageData, BoardPageCustom>({
   loadedCapturedAt: "",
   hasPlayedInitialSweep: false,
   sweepTimer: null,
-  undoTimer: null,
+  snackbarTimer: null,
   archiveDatesCache: new Map(),
   inFlightArchiveDatesByKey: new Map(),
   inFlightBookmarkSlugs: new Set(),
   readMarkerActionSeqBySlug: new Map(),
   readMarkerActionSequence: 0,
+  lastScrollTop: 0,
+  maxScrollTopPx: 0,
+  lastSubbarToggleAt: 0,
+  scrollBoundsMeasureSeq: 0,
+  lastVisitedUnreadSlug: "",
+  unsubscribeTheme: null,
 
   data: {
+    themeClass: getThemeRootClass(),
     ...DEFAULT_NAV_METRICS_DATA,
     status: "loading",
     activePeriod: DAILY_ALL_BOARD.period,
@@ -508,13 +643,19 @@ Page<BoardPageData, BoardPageCustom>({
     activePeriodLabel: initialPeriodDef.label,
     activeLanguageLabel: formatScopeHeadingLabel(DAILY_ALL_BOARD.languageScope),
     gainUnitLabel: initialPeriodDef.gainUnitLabel,
+    archiveGainUnitLabel: ARCHIVE_GAIN_UNIT_LABEL[DAILY_ALL_BOARD.period],
     periodOptions: PERIOD_DEFINITIONS,
-    languageOptions: toDisplayLanguageOptions(
-      orderLanguageScopes(getCachedPinnedLanguageScopes()),
-    ),
+    languageOptions: toDisplayLanguageOptions(orderLanguageScopes(initialPinned)),
+    pinnedLanguageScopes: initialPinned,
     sortOptions: BOARD_SORT_MODE_DEFINITIONS,
     explainerJumpOptions: EXPLAINER_JUMP_SORT_OPTIONS,
     showSortExplainer: false,
+    languageSheetVisible: false,
+    shelfSheetVisible: false,
+    shelfSheetSlug: "",
+    shelfSheetCurrent: DEFAULT_BOOKMARK_SHELF,
+    subbarCollapsed: false,
+    subbarHeightPx: 0,
     pulseExpanded: false,
     languageScrollIntoView: "",
     newOnly: false,
@@ -524,6 +665,7 @@ Page<BoardPageData, BoardPageCustom>({
     archiveSheetVisible: false,
     archiveDatesStatus: "idle",
     availableArchiveDates: [],
+    archiveDateGroups: [],
     archiveScrollHeightRpx: 0,
     previousArchiveDate: "",
     nextArchiveDate: "",
@@ -534,9 +676,11 @@ Page<BoardPageData, BoardPageCustom>({
     totalEntryCount: 0,
     newEntryCount: 0,
     entries: [],
-    undoVisible: false,
-    undoSlug: "",
-    undoMessage: "",
+    snackbarVisible: false,
+    snackbarMode: "",
+    snackbarSlug: "",
+    snackbarMessage: "",
+    snackbarActionLabel: "",
     updatedLabel: "",
     emptyMessage: "该榜单暂无数据，等待同步",
     filteredEmptyMessage: "",
@@ -544,7 +688,7 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   noop() {
-    // Blocks touchmove / tap bubbling inside modal bottom sheets.
+    // Blocks touchmove / tap bubbling inside modal sheets.
   },
 
   onLoad(options?: Record<string, string | undefined>) {
@@ -563,7 +707,20 @@ Page<BoardPageData, BoardPageCustom>({
     this.inFlightBookmarkSlugs = new Set();
     this.readMarkerActionSeqBySlug = new Map();
     this.readMarkerActionSequence = 0;
+    this.lastScrollTop = 0;
+    this.maxScrollTopPx = 0;
+    this.lastSubbarToggleAt = 0;
+    this.scrollBoundsMeasureSeq = 0;
+    this.lastVisitedUnreadSlug = "";
+    this.unsubscribeTheme = subscribeThemeChange((nextTheme) => {
+      this.setData({ themeClass: getThemeRootClass(nextTheme) });
+      if (this.allEntries.length > 0 && this.data.status === "ready") {
+        this.applyFilter();
+      }
+    });
+
     this.setData({
+      themeClass: getThemeRootClass(),
       ...navMetrics,
       activePeriod,
       activeLanguageScope,
@@ -572,6 +729,7 @@ Page<BoardPageData, BoardPageCustom>({
       activePeriodLabel: periodDef.label,
       activeLanguageLabel: formatScopeHeadingLabel(activeLanguageScope),
       gainUnitLabel: periodDef.gainUnitLabel,
+      archiveGainUnitLabel: ARCHIVE_GAIN_UNIT_LABEL[activePeriod],
       todayDateKey: today,
       selectedDate,
       archivePeriodNote: describeArchivePeriodNote(activePeriod),
@@ -583,7 +741,7 @@ Page<BoardPageData, BoardPageCustom>({
     });
     this.hasPlayedInitialSweep = false;
     this.sweepTimer = null;
-    this.undoTimer = null;
+    this.snackbarTimer = null;
     this.syncLanguageOptions();
     void this.loadBoard(false);
     if (selectedDate) {
@@ -594,12 +752,23 @@ Page<BoardPageData, BoardPageCustom>({
     this.ensureReadMarkersSynced();
   },
 
+  onReady() {
+    this.measureScrollBounds();
+  },
+
   onShow() {
     syncPageNavMetrics(this);
+    const activeTheme = syncThemeFromSystem();
+    const nextThemeClass = getThemeRootClass(activeTheme);
+    const themeChanged = this.data.themeClass !== nextThemeClass;
+    if (themeChanged) {
+      this.setData({ themeClass: nextThemeClass });
+    }
     this.syncLanguageOptions();
 
     const pendingTarget = consumeBoardTabTarget();
     if (pendingTarget) {
+      this.lastVisitedUnreadSlug = "";
       const scrollIntoView = `lang-${pendingTarget.languageScope}`;
       const needsSwitch =
         pendingTarget.period !== this.data.activePeriod ||
@@ -613,6 +782,7 @@ Page<BoardPageData, BoardPageCustom>({
           activePeriod: pendingTarget.period,
           activePeriodLabel: periodDef.label,
           gainUnitLabel: periodDef.gainUnitLabel,
+          archiveGainUnitLabel: ARCHIVE_GAIN_UNIT_LABEL[pendingTarget.period],
           archivePeriodNote: describeArchivePeriodNote(pendingTarget.period),
           activeLanguageScope: pendingTarget.languageScope,
           activeLanguageLabel: formatScopeHeadingLabel(
@@ -631,25 +801,154 @@ Page<BoardPageData, BoardPageCustom>({
     }
 
     if (this.allEntries.length > 0 && this.data.status === "ready") {
-      this.applyFilter();
+      const visitedSlug = this.lastVisitedUnreadSlug;
+      this.lastVisitedUnreadSlug = "";
+      const filteredView = this.buildFilteredView();
+      this.setData(filteredView, () => {
+        this.measureScrollBounds();
+      });
+
+      if (
+        visitedSlug &&
+        this.data.hideRead &&
+        !filteredView.entries.some((item) => item.slug === visitedSlug) &&
+        this.allEntries.some((item) => item.slug === visitedSlug)
+      ) {
+        this.showReadHideUndo(visitedSlug, true);
+      }
+    } else {
+      this.lastVisitedUnreadSlug = "";
     }
     this.ensureReaderStoresSynced();
   },
 
   onHide() {
     this.clearSweepTimer();
-    this.clearUndoState();
-    if (this.data.isSweeping || this.data.archiveSheetVisible) {
+    this.clearSnackbar();
+    if (
+      this.data.isSweeping ||
+      this.data.archiveSheetVisible ||
+      this.data.languageSheetVisible ||
+      this.data.shelfSheetVisible ||
+      this.data.showSortExplainer
+    ) {
       this.setData({
         isSweeping: false,
         archiveSheetVisible: false,
+        languageSheetVisible: false,
+        shelfSheetVisible: false,
+        showSortExplainer: false,
       });
     }
   },
 
   onUnload() {
     this.clearSweepTimer();
-    this.clearUndoState();
+    this.clearSnackbar();
+    if (this.unsubscribeTheme) {
+      this.unsubscribeTheme();
+      this.unsubscribeTheme = null;
+    }
+  },
+
+  measureScrollBounds() {
+    const seq = ++this.scrollBoundsMeasureSeq;
+    let windowHeight = 0;
+    try {
+      if (typeof wx.getWindowInfo === "function") {
+        windowHeight = wx.getWindowInfo().windowHeight ?? 0;
+      } else if (typeof wx.getSystemInfoSync === "function") {
+        windowHeight = wx.getSystemInfoSync().windowHeight ?? 0;
+      }
+    } catch {
+      windowHeight = 0;
+    }
+
+    const query = wx.createSelectorQuery().in(this);
+    query.select("#board-subbar").boundingClientRect();
+    query.select(".board-page").boundingClientRect();
+    query.exec((results) => {
+      if (seq !== this.scrollBoundsMeasureSeq || !Array.isArray(results)) {
+        return;
+      }
+      const subbarRect = results[0] as { height?: number } | null | undefined;
+      const pageRect = results[1] as { height?: number } | null | undefined;
+      const patch: Partial<BoardPageData> = {};
+
+      const measuredSubbarHeight =
+        typeof subbarRect?.height === "number" && subbarRect.height > 20
+          ? Math.ceil(subbarRect.height)
+          : 0;
+      if (
+        measuredSubbarHeight > 0 &&
+        Math.abs(measuredSubbarHeight - this.data.subbarHeightPx) >= 2
+      ) {
+        patch.subbarHeightPx = measuredSubbarHeight;
+      }
+
+      if (typeof pageRect?.height === "number" && windowHeight > 0) {
+        this.maxScrollTopPx = Math.max(
+          0,
+          Math.round(pageRect.height - windowHeight),
+        );
+        if (
+          this.maxScrollTopPx <= SUBBAR_MIN_SCROLLABLE_PX &&
+          this.data.subbarCollapsed
+        ) {
+          patch.subbarCollapsed = false;
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+        this.setData(patch);
+      }
+    });
+  },
+
+  onPageScroll(event) {
+    const scrollTop = Math.max(0, event.scrollTop);
+    if (
+      scrollTop <= SUBBAR_TOP_SAFE_PX ||
+      (this.maxScrollTopPx > 0 &&
+        this.maxScrollTopPx <= SUBBAR_MIN_SCROLLABLE_PX)
+    ) {
+      this.lastScrollTop = scrollTop;
+      if (this.data.subbarCollapsed) {
+        this.lastSubbarToggleAt = Date.now();
+        this.setData({ subbarCollapsed: false });
+      }
+      return;
+    }
+
+    // Freeze subbar state near bottom edge to block iOS/Android rubber-band bounce oscillation
+    if (
+      this.maxScrollTopPx > SUBBAR_MIN_SCROLLABLE_PX &&
+      scrollTop >= this.maxScrollTopPx - SUBBAR_BOTTOM_GUARD_PX
+    ) {
+      this.lastScrollTop = scrollTop;
+      return;
+    }
+
+    const now = Date.now();
+    if (now - this.lastSubbarToggleAt < SUBBAR_TOGGLE_COOLDOWN_MS) {
+      this.lastScrollTop = scrollTop;
+      return;
+    }
+
+    const delta = scrollTop - this.lastScrollTop;
+    if (delta >= SUBBAR_COLLAPSE_DELTA_PX) {
+      this.lastScrollTop = scrollTop;
+      if (!this.data.subbarCollapsed) {
+        this.lastSubbarToggleAt = now;
+        this.setData({ subbarCollapsed: true });
+      }
+    } else if (delta <= -SUBBAR_EXPAND_DELTA_PX) {
+      this.lastScrollTop = scrollTop;
+      if (this.data.subbarCollapsed) {
+        this.lastSubbarToggleAt = now;
+        this.setData({ subbarCollapsed: false });
+      }
+    }
   },
 
   onPullDownRefresh() {
@@ -667,38 +966,83 @@ Page<BoardPageData, BoardPageCustom>({
     }
   },
 
-  clearUndoState() {
-    if (this.undoTimer !== null) {
-      clearTimeout(this.undoTimer);
-      this.undoTimer = null;
+  clearSnackbar() {
+    if (this.snackbarTimer !== null) {
+      clearTimeout(this.snackbarTimer);
+      this.snackbarTimer = null;
     }
-    if (this.data.undoVisible || this.data.undoSlug) {
+    if (this.data.snackbarVisible || this.data.snackbarSlug) {
       this.setData({
-        undoVisible: false,
-        undoSlug: "",
-        undoMessage: "",
+        snackbarVisible: false,
+        snackbarMode: "",
+        snackbarSlug: "",
+        snackbarMessage: "",
+        snackbarActionLabel: "",
       });
     }
   },
 
-  showReadHideUndo(slug) {
-    if (this.undoTimer !== null) {
-      clearTimeout(this.undoTimer);
-      this.undoTimer = null;
+  showReadHideUndo(slug, fromDetailReturn = false) {
+    if (this.snackbarTimer !== null) {
+      clearTimeout(this.snackbarTimer);
+      this.snackbarTimer = null;
     }
     this.setData({
-      undoVisible: true,
-      undoSlug: slug,
-      undoMessage: "已隐藏该仓库",
+      snackbarVisible: true,
+      snackbarMode: "readHide",
+      snackbarSlug: slug,
+      snackbarMessage: fromDetailReturn ? `已读并隐藏 ${slug}` : `已隐藏 ${slug}`,
+      snackbarActionLabel: "撤销",
     });
-    this.undoTimer = setTimeout(() => {
-      this.undoTimer = null;
+    this.snackbarTimer = setTimeout(() => {
+      this.snackbarTimer = null;
       this.setData({
-        undoVisible: false,
-        undoSlug: "",
-        undoMessage: "",
+        snackbarVisible: false,
+        snackbarMode: "",
+        snackbarSlug: "",
+        snackbarMessage: "",
+        snackbarActionLabel: "",
       });
     }, READ_HIDE_UNDO_MS);
+  },
+
+  showBookmarkShelfSnackbar(slug, shelf) {
+    if (this.snackbarTimer !== null) {
+      clearTimeout(this.snackbarTimer);
+      this.snackbarTimer = null;
+    }
+    const label = getBookmarkShelfDefinition(normalizeBookmarkShelf(shelf)).label;
+    this.setData({
+      snackbarVisible: true,
+      snackbarMode: "bookmarkShelf",
+      snackbarSlug: slug,
+      snackbarMessage: `已加入收藏（${label}）`,
+      snackbarActionLabel: "换分组",
+    });
+    this.snackbarTimer = setTimeout(() => {
+      this.snackbarTimer = null;
+      this.setData({
+        snackbarVisible: false,
+        snackbarMode: "",
+        snackbarSlug: "",
+        snackbarMessage: "",
+        snackbarActionLabel: "",
+      });
+    }, BOOKMARK_SHELF_BAR_MS);
+  },
+
+  scrollToTop() {
+    this.lastScrollTop = 0;
+    if (this.data.subbarCollapsed) {
+      this.setData({ subbarCollapsed: false });
+    }
+    wx.pageScrollTo({
+      scrollTop: 0,
+      duration: 160,
+      fail: () => {
+        // Ignore if page is transitioning
+      },
+    });
   },
 
   resolveReadReferenceTime() {
@@ -734,13 +1078,17 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   resetBoardContextForSwitch(patch) {
-    this.clearUndoState();
+    this.clearSnackbar();
     this.archiveDatesRequestSequence++;
+    this.scrollToTop();
     this.setData({
       ...patch,
+      subbarCollapsed: false,
       archiveSheetVisible: false,
+      languageSheetVisible: false,
       archiveDatesStatus: "idle",
       availableArchiveDates: [],
+      archiveDateGroups: [],
       archiveScrollHeightRpx: 0,
       previousArchiveDate: "",
       nextArchiveDate: "",
@@ -765,11 +1113,13 @@ Page<BoardPageData, BoardPageCustom>({
         cached,
         this.data.selectedDate,
       );
+      const groups = groupArchiveDates(cached, today);
       this.setData({
         todayDateKey: today,
         archiveDatesStatus: "ready",
         availableArchiveDates: cached,
-        archiveScrollHeightRpx: computeArchiveScrollHeightRpx(cached.length),
+        archiveDateGroups: groups,
+        archiveScrollHeightRpx: computeArchiveScrollHeightRpx(groups),
         previousArchiveDate: adjacent.previousDate ?? "",
         nextArchiveDate: adjacent.nextDate ?? "",
       });
@@ -808,11 +1158,13 @@ Page<BoardPageData, BoardPageCustom>({
         dates,
         this.data.selectedDate,
       );
+      const groups = groupArchiveDates(dates, today);
       this.setData({
         todayDateKey: today,
         archiveDatesStatus: "ready",
         availableArchiveDates: dates,
-        archiveScrollHeightRpx: computeArchiveScrollHeightRpx(dates.length),
+        archiveDateGroups: groups,
+        archiveScrollHeightRpx: computeArchiveScrollHeightRpx(groups),
         previousArchiveDate: adjacent.previousDate ?? "",
         nextArchiveDate: adjacent.nextDate ?? "",
       });
@@ -845,7 +1197,7 @@ Page<BoardPageData, BoardPageCustom>({
 
   onSelectPeriod(event) {
     const period = event.currentTarget.dataset.period;
-    if (!period || period === this.data.activePeriod) {
+    if (!isPeriod(period) || period === this.data.activePeriod) {
       return;
     }
 
@@ -854,6 +1206,7 @@ Page<BoardPageData, BoardPageCustom>({
       activePeriod: period,
       activePeriodLabel: definition.label,
       gainUnitLabel: definition.gainUnitLabel,
+      archiveGainUnitLabel: ARCHIVE_GAIN_UNIT_LABEL[period],
       archivePeriodNote: describeArchivePeriodNote(period),
     });
   },
@@ -866,7 +1219,31 @@ Page<BoardPageData, BoardPageCustom>({
     this.switchLanguageScope(scope, false);
   },
 
+  onOpenLanguageSheet() {
+    this.setData({
+      languageSheetVisible: true,
+      pinnedLanguageScopes: getCachedPinnedLanguageScopes(),
+    });
+  },
+
+  onCloseLanguageSheet() {
+    if (!this.data.languageSheetVisible) {
+      return;
+    }
+    this.setData({ languageSheetVisible: false });
+  },
+
+  onPickLanguageFromSheet(event) {
+    const scope = event.detail?.scope;
+    this.setData({ languageSheetVisible: false });
+    if (!isLanguageScope(scope)) {
+      return;
+    }
+    this.switchLanguageScope(scope, true);
+  },
+
   onOpenLanguageSettings() {
+    this.setData({ languageSheetVisible: false });
     requestMePinnedLanguageScopesFocus();
     wx.switchTab({
       url: "/pages/me/index",
@@ -874,6 +1251,43 @@ Page<BoardPageData, BoardPageCustom>({
         clearMePinnedLanguageScopesFocus();
       },
     });
+  },
+
+  onCloseShelfSheet() {
+    if (!this.data.shelfSheetVisible) {
+      return;
+    }
+    this.setData({
+      shelfSheetVisible: false,
+      shelfSheetSlug: "",
+    });
+  },
+
+  async onSelectBookmarkShelf(event) {
+    const nextShelf = event.detail?.shelf;
+    const slug = this.data.shelfSheetSlug;
+    this.setData({
+      shelfSheetVisible: false,
+      shelfSheetSlug: "",
+    });
+    if (!slug || !isBookmarkShelf(nextShelf)) {
+      return;
+    }
+
+    try {
+      await updateBookmarkShelf(slug, nextShelf);
+      const label = getBookmarkShelfDefinition(nextShelf).label;
+      wx.showToast({
+        title: `已归类到「${label}」`,
+        icon: "none",
+      });
+    } catch (error) {
+      console.error("Failed to update bookmark shelf from board:", slug, error);
+      wx.showToast({
+        title: "分组更新失败，请重试",
+        icon: "none",
+      });
+    }
   },
 
   onTapScanTime() {
@@ -888,7 +1302,9 @@ Page<BoardPageData, BoardPageCustom>({
     if (!this.data.observatoryPulse?.hasExpandableDetails) {
       return;
     }
-    this.setData({ pulseExpanded: !this.data.pulseExpanded });
+    this.setData({ pulseExpanded: !this.data.pulseExpanded }, () => {
+      this.measureScrollBounds();
+    });
   },
 
   onTapPulseLanguage(event) {
@@ -912,6 +1328,7 @@ Page<BoardPageData, BoardPageCustom>({
       return;
     }
 
+    this.scrollToTop();
     this.setData({
       activeSortMode: mode,
       activeSortLabel: getBoardSortModeDefinition(mode).label,
@@ -937,7 +1354,7 @@ Page<BoardPageData, BoardPageCustom>({
     if (!this.data.newOnly && !this.data.hideRead) {
       return;
     }
-    this.clearUndoState();
+    this.clearSnackbar();
     this.setData({ newOnly: false, hideRead: false });
     this.applyFilter();
   },
@@ -949,8 +1366,8 @@ Page<BoardPageData, BoardPageCustom>({
 
   onToggleHideRead() {
     const nextHideRead = !this.data.hideRead;
-    if (!nextHideRead) {
-      this.clearUndoState();
+    if (!nextHideRead && this.data.snackbarMode === "readHide") {
+      this.clearSnackbar();
     }
     this.setData({ hideRead: nextHideRead });
     this.applyFilter();
@@ -960,7 +1377,8 @@ Page<BoardPageData, BoardPageCustom>({
     const today = toUtc8DateKey(new Date());
     const normalized: DateKey | "" =
       nextSelectedDate && nextSelectedDate < today ? nextSelectedDate : "";
-    this.clearUndoState();
+    this.clearSnackbar();
+    this.scrollToTop();
     const adjacent = resolveAdjacentArchiveDates(
       this.data.availableArchiveDates,
       normalized,
@@ -1039,6 +1457,9 @@ Page<BoardPageData, BoardPageCustom>({
     if (!slug) {
       return;
     }
+    const displayEntry = this.data.entries.find((item) => item.slug === slug);
+    this.lastVisitedUnreadSlug =
+      displayEntry && !displayEntry.isRead ? slug : "";
     wx.navigateTo({
       url: `/pages/repository-detail/index?slug=${encodeURIComponent(slug)}&period=${this.data.activePeriod}`,
     });
@@ -1083,6 +1504,18 @@ Page<BoardPageData, BoardPageCustom>({
 
       await syncPromise;
       this.applyFilter();
+      if (!wasBookmarked) {
+        const bookmark = getBookmarkInCache(slug);
+        this.showBookmarkShelfSnackbar(
+          slug,
+          normalizeBookmarkShelf(bookmark?.shelf),
+        );
+      } else if (
+        this.data.snackbarMode === "bookmarkShelf" &&
+        this.data.snackbarSlug === slug
+      ) {
+        this.clearSnackbar();
+      }
     } catch (error) {
       console.error("Failed to toggle bookmark on board:", slug, error);
       this.applyFilter();
@@ -1111,19 +1544,25 @@ Page<BoardPageData, BoardPageCustom>({
     const actionSeq = ++this.readMarkerActionSequence;
     this.readMarkerActionSeqBySlug.set(slug, actionSeq);
 
+    const fallbackSummary =
+      rawEntry.briefOneLine?.trim() || rawEntry.description?.trim() || null;
+
     const syncPromise = wasRead
       ? unmarkRepositoryAsRead(slug)
       : markRepositoryAsRead(slug, {
           primaryLanguage: rawEntry.primaryLanguage,
-          summary: rawEntry.briefOneLine ?? null,
+          summary: fallbackSummary,
         });
 
     this.applyFilter();
 
     if (!wasRead && this.data.hideRead) {
-      this.showReadHideUndo(slug);
-    } else if (this.data.undoSlug === slug) {
-      this.clearUndoState();
+      this.showReadHideUndo(slug, false);
+    } else if (
+      this.data.snackbarMode === "readHide" &&
+      this.data.snackbarSlug === slug
+    ) {
+      this.clearSnackbar();
     }
 
     try {
@@ -1134,8 +1573,11 @@ Page<BoardPageData, BoardPageCustom>({
     } catch (error) {
       console.error("Failed to toggle read marker:", slug, error);
       if (this.readMarkerActionSeqBySlug.get(slug) === actionSeq) {
-        if (this.data.undoSlug === slug) {
-          this.clearUndoState();
+        if (
+          this.data.snackbarMode === "readHide" &&
+          this.data.snackbarSlug === slug
+        ) {
+          this.clearSnackbar();
         }
         this.applyFilter();
         wx.showToast({
@@ -1146,13 +1588,33 @@ Page<BoardPageData, BoardPageCustom>({
     }
   },
 
-  async onUndoHideRead() {
-    const slug = this.data.undoSlug;
-    this.clearUndoState();
+  async onTapSnackbarAction() {
+    const mode = this.data.snackbarMode;
+    const slug = this.data.snackbarSlug;
+    this.clearSnackbar();
     if (!slug) {
       return;
     }
 
+    if (mode === "readHide") {
+      await this.onUndoHideRead(slug);
+      return;
+    }
+
+    if (mode === "bookmarkShelf") {
+      const bookmark = getBookmarkInCache(slug);
+      if (!bookmark) {
+        return;
+      }
+      this.setData({
+        shelfSheetVisible: true,
+        shelfSheetSlug: slug,
+        shelfSheetCurrent: normalizeBookmarkShelf(bookmark.shelf),
+      });
+    }
+  },
+
+  async onUndoHideRead(slug) {
     const actionSeq = ++this.readMarkerActionSequence;
     this.readMarkerActionSeqBySlug.set(slug, actionSeq);
     const syncPromise = unmarkRepositoryAsRead(slug);
@@ -1219,7 +1681,8 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   syncLanguageOptions() {
-    const ordered = orderLanguageScopes(getCachedPinnedLanguageScopes());
+    const pinned = getCachedPinnedLanguageScopes();
+    const ordered = orderLanguageScopes(pinned);
     const current = this.data.languageOptions;
     const isSameOrder =
       current.length === ordered.length &&
@@ -1227,7 +1690,10 @@ Page<BoardPageData, BoardPageCustom>({
         (definition, index) => definition.scope === ordered[index]?.scope,
       );
     if (!isSameOrder) {
-      this.setData({ languageOptions: toDisplayLanguageOptions(ordered) });
+      this.setData({
+        languageOptions: toDisplayLanguageOptions(ordered),
+        pinnedLanguageScopes: pinned,
+      });
     }
   },
 
@@ -1290,10 +1756,23 @@ Page<BoardPageData, BoardPageCustom>({
       ? new Date(parsedCaptureMs)
       : referenceTime;
 
+    let maxBoardStarsGained = 0;
+    for (const entry of this.allEntries) {
+      if (
+        typeof entry.starsGained === "number" &&
+        Number.isFinite(entry.starsGained) &&
+        entry.starsGained > maxBoardStarsGained
+      ) {
+        maxBoardStarsGained = entry.starsGained;
+      }
+    }
+
     const entries = toDisplayEntries(projected, {
       sortMode,
       isColdStart,
       snapshotReferenceTime,
+      theme: getCurrentTheme(),
+      maxBoardStarsGained,
     });
 
     return {
@@ -1309,7 +1788,9 @@ Page<BoardPageData, BoardPageCustom>({
   },
 
   applyFilter() {
-    this.setData(this.buildFilteredView());
+    this.setData(this.buildFilteredView(), () => {
+      this.measureScrollBounds();
+    });
   },
 
   async loadBoard(isRefresh = false) {
@@ -1376,7 +1857,9 @@ Page<BoardPageData, BoardPageCustom>({
         Boolean(previousCapturedAt) &&
         boardCapture.capturedAt === previousCapturedAt;
       const isColdStart = Boolean(boardCapture.isColdStart);
-      const shouldSweep = isRefresh || !this.hasPlayedInitialSweep;
+      // Never hide & replay 700ms card reveal animation when pull-to-refresh returns identical batch
+      const shouldSweep =
+        !isUnchangedLiveSnapshot && (isRefresh || !this.hasPlayedInitialSweep);
       this.hasPlayedInitialSweep = true;
       this.allEntries = [...boardCapture.entries];
       this.loadedCapturedAt = boardCapture.capturedAt;
@@ -1396,6 +1879,7 @@ Page<BoardPageData, BoardPageCustom>({
           updatedLabel: formatUtc8DateTime(boardCapture.capturedAt),
         },
         () => {
+          this.measureScrollBounds();
           if (shouldSweep) {
             this.triggerRadarSweep();
           }

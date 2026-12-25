@@ -1,4 +1,4 @@
-<view class="detail-page">
+<view class="detail-page {{themeClass}}">
   <!-- Seamless Polar Navigation Header (always visible, even during loading/error) -->
   <view
     class="polar-masthead detail-hero {{status !== 'ready' ? 'detail-hero--compact' : ''}}"
@@ -11,9 +11,14 @@
       <view
         class="back-pill"
         hover-class="press-chip"
+        aria-role="button"
+        aria-label="{{canNavigateBack ? '返回上一页' : '返回首页榜单'}}"
         bind:tap="onNavigateBack"
       >
-        <text wx:if="{{canNavigateBack}}" class="back-pill__icon">‹</text>
+        <view
+          wx:if="{{canNavigateBack}}"
+          class="ui-icon ui-icon--sm ui-icon--chevron-left back-pill__icon"
+        />
         <view wx:else class="ui-icon ui-icon--sm ui-icon--radar back-pill__radar" />
         <text class="back-pill__label">{{canNavigateBack ? '返回' : '首页榜单'}}</text>
       </view>
@@ -26,27 +31,41 @@
           <text class="hero-name">{{name}}</text>
         </view>
         <view class="hero-actions">
+          <!-- 0-CLS combined Bookmark + Tactical Shelf capsule (constant 72rpx height) -->
           <view
-            class="bookmark-btn {{isBookmarked ? 'bookmark-btn--active' : ''}}"
+            wx:if="{{!isBookmarked}}"
+            class="bookmark-btn"
             hover-class="press-chip"
+            aria-role="button"
+            aria-label="收藏该仓库"
             bind:tap="onToggleBookmark"
           >
-            <view class="ui-icon ui-icon--sm {{isBookmarked ? 'ui-icon--bookmark' : 'ui-icon--bookmark-outline'}} bookmark-btn__icon" />
-            <text>{{isBookmarked ? '已收藏' : '收藏'}}</text>
+            <view class="ui-icon ui-icon--sm ui-icon--bookmark-outline bookmark-btn__icon" />
+            <text>收藏</text>
           </view>
-        </view>
-      </view>
-
-      <!-- Ergonomic Tactical Shelf Selector surfaced once Bookmarked -->
-      <view class="hero-shelf-row" wx:if="{{isBookmarked}}">
-        <view
-          class="shelf-chip shelf-chip--detail shelf-chip--{{bookmarkShelf}}"
-          hover-class="press-chip"
-          bind:tap="onOpenShelfSheet"
-        >
-          <view class="ui-icon ui-icon--{{bookmarkShelfIconName}} shelf-chip__icon" />
-          <text class="shelf-chip__text">当前分组：{{bookmarkShelfLabel}}</text>
-          <text class="shelf-chip__caret">▾</text>
+          <view wx:else class="bookmark-combo bookmark-combo--{{bookmarkShelf}}">
+            <view
+              class="bookmark-combo__toggle"
+              hover-class="press-chip"
+              aria-role="button"
+              aria-label="取消收藏"
+              bind:tap="onToggleBookmark"
+            >
+              <view class="ui-icon ui-icon--sm ui-icon--bookmark bookmark-combo__star" />
+            </view>
+            <view class="bookmark-combo__divider" />
+            <view
+              class="bookmark-combo__shelf"
+              hover-class="press-chip"
+              aria-role="button"
+              aria-label="当前分组 {{bookmarkShelfLabel}}，点击切换分组"
+              bind:tap="onOpenShelfSheet"
+            >
+              <view class="ui-icon ui-icon--xs ui-icon--{{bookmarkShelfIconName}} bookmark-combo__icon" />
+              <text class="bookmark-combo__label">{{bookmarkShelfLabel}}</text>
+              <view class="ui-icon ui-icon--xs ui-icon--chevron-down bookmark-combo__caret" />
+            </view>
+          </view>
         </view>
       </view>
 
@@ -56,11 +75,13 @@
             wx:if="{{primaryLanguage && primaryLanguageScope}}"
             class="hero-chip hero-chip--interactive"
             hover-class="press-chip"
+            aria-role="button"
+            aria-label="前往 {{primaryLanguage}} 榜单"
             bind:tap="onTapPrimaryLanguage"
           >
             <view class="lang-dot" style="background-color: {{languageColor}};" />
             <text>{{primaryLanguage}}</text>
-            <text class="hero-chip__arrow">›</text>
+            <view class="ui-icon ui-icon--xs ui-icon--chevron-right hero-chip__arrow" />
           </view>
           <view class="hero-chip" wx:elif="{{primaryLanguage}}">
             <view class="lang-dot" style="background-color: {{languageColor}};" />
@@ -75,7 +96,6 @@
             class="num hero-chip hero-chip--muted"
             wx:if="{{pushedFreshnessLabel}}"
           >{{pushedFreshnessLabel}}</text>
-          <text class="hero-chip hero-chip--muted" wx:if="{{markedAsRead}}">已读</text>
         </view>
         <text class="num hero-ranked-time" wx:if="{{latestRankedLabel}}">最近上榜 {{latestRankedLabel}}</text>
       </view>
@@ -87,14 +107,39 @@
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
-    <t-empty icon="error-circle" description="{{errorMessage}}" />
-    <view class="action-wrap">
-      <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap state-card__icon-wrap--error">
+        <view class="ui-icon ui-icon--xl ui-icon--alert" />
+      </view>
+      <text class="state-card__title">加载失败</text>
+      <text class="state-card__desc">{{errorMessage || '仓库详情加载失败，请稍后重试'}}</text>
+      <view class="state-card__actions">
+        <view
+          class="state-card__btn"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onRetry"
+        >重新加载</view>
+      </view>
     </view>
   </view>
 
   <view class="state-container" wx:elif="{{status === 'empty'}}">
-    <t-empty icon="info-circle" description="未找到该仓库的收录信息" />
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap">
+        <view class="ui-icon ui-icon--xl ui-icon--radar" />
+      </view>
+      <text class="state-card__title">未找到该仓库的收录信息</text>
+      <text class="state-card__desc">可能尚未进入热门榜单或链接地址不完整</text>
+      <view class="state-card__actions">
+        <view
+          class="state-card__btn"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onNavigateBack"
+        >{{canNavigateBack ? '返回上一页' : '回到热门榜单'}}</view>
+      </view>
+    </view>
   </view>
 
   <view class="detail-body" wx:else>
@@ -117,9 +162,9 @@
         <text class="num metric-value">{{forksLabel}}</text>
         <text class="metric-label">Forks</text>
       </view>
-      <view class="astral-well metric-cell {{hasPeriodGain ? 'metric-cell--gain' : ''}}">
-        <text class="num metric-value {{hasPeriodGain ? 'metric-value--gain' : ''}}">{{periodGainValueLabel}}</text>
-        <text class="metric-label {{hasPeriodGain ? 'metric-label--gain' : ''}}">{{periodGainTitleLabel}}</text>
+      <view class="astral-well metric-cell {{isLivePeriodGain ? 'metric-cell--gain' : ''}}">
+        <text class="num metric-value {{isLivePeriodGain ? 'metric-value--gain' : ''}}">{{periodGainValueLabel}}</text>
+        <text class="metric-label {{isLivePeriodGain ? 'metric-label--gain' : ''}}">{{periodGainTitleLabel}}</text>
       </view>
       <view class="astral-well metric-cell" wx:if="{{hasOpenIssues}}">
         <text class="num metric-value">{{openIssuesLabel}}</text>
@@ -134,7 +179,7 @@
           <view class="placements-live-dot" />
           <text class="placements-title">当前在榜</text>
         </view>
-        <text class="placements-hint">点击直达对应榜单</text>
+        <text class="placements-hint">点击切至对应榜单</text>
       </view>
       <view class="placements-list">
         <view
@@ -142,12 +187,14 @@
           wx:key="boardKey"
           class="placement-pill"
           hover-class="press-chip"
+          aria-role="button"
+          aria-label="前往 {{item.label}}"
           data-period="{{item.period}}"
           data-scope="{{item.languageScope}}"
           bind:tap="onTapActivePlacement"
         >
           <text class="num placement-pill__label">{{item.label}}</text>
-          <text class="placement-pill__arrow">›</text>
+          <view class="ui-icon ui-icon--xs ui-icon--chevron-right placement-pill__arrow" />
         </view>
       </view>
     </view>
@@ -157,6 +204,8 @@
       class="astral-card homepage-strip"
       wx:if="{{homepage}}"
       hover-class="press"
+      aria-role="button"
+      aria-label="复制项目官网链接"
       bind:tap="onCopyHomepage"
     >
       <view class="homepage-strip__meta">
@@ -187,7 +236,7 @@
             wx:for="{{brief.coreHighlights}}"
             wx:key="*this"
           >
-            <text class="bullet-diamond">◈</text>
+            <view class="bullet-dot" />
             <text class="bullet-text">{{item}}</text>
           </view>
         </view>
@@ -199,22 +248,8 @@
             wx:for="{{brief.typicalUseCases}}"
             wx:key="*this"
           >
-            <text class="bullet-diamond bullet-diamond--gold">◈</text>
+            <view class="bullet-dot bullet-dot--gold" />
             <text class="bullet-text">{{item}}</text>
-          </view>
-        </view>
-
-        <view class="brief-tags" wx:if="{{brief.technologyTags.length > 0}}">
-          <view
-            wx:for="{{brief.technologyTags}}"
-            wx:key="*this"
-            class="tech-tag"
-            hover-class="press-chip"
-            data-tag="{{item}}"
-            bind:tap="onTapTechTag"
-          >
-            <view class="ui-icon ui-icon--sm ui-icon--search tech-tag__icon" />
-            <text class="mono tech-tag__label">{{item}}</text>
           </view>
         </view>
       </block>
@@ -223,6 +258,23 @@
         <text class="fallback-desc" wx:if="{{description}}" user-select="{{true}}">{{description}}</text>
         <text class="fallback-desc fallback-desc--muted" wx:else>暂无仓库简介</text>
       </block>
+
+      <!-- Technology Tags (Brief tags with automatic fallback to repository topics) -->
+      <view class="brief-tags" wx:if="{{displayTags.length > 0}}">
+        <view
+          wx:for="{{displayTags}}"
+          wx:key="*this"
+          class="tech-tag"
+          hover-class="press-chip"
+          aria-role="button"
+          aria-label="搜索标签 {{item}}"
+          data-tag="{{item}}"
+          bind:tap="onTapTechTag"
+        >
+          <view class="ui-icon ui-icon--sm ui-icon--search tech-tag__icon" />
+          <text class="mono tech-tag__label">{{item}}</text>
+        </view>
+      </view>
     </view>
 
     <!-- Preserved Author Original Description when Chinese Brief also exists -->
@@ -237,10 +289,12 @@
     <view class="astral-card detail-section">
       <view class="section-header">
         <text class="section-title">近 30 天在榜趋势</text>
-        <view class="astral-well chart-tabs" wx:if="{{trajectoryPointCount >= 2}}">
+        <view class="astral-well chart-tabs" wx:if="{{trajectoryPointCount >= 2}}" aria-role="tablist">
           <view
             class="chart-tab {{chartMetric === 'stars' ? 'chart-tab--active-gold' : ''}}"
             hover-class="press-chip"
+            aria-role="tab"
+            aria-selected="{{chartMetric === 'stars'}}"
             data-metric="stars"
             bind:tap="onSelectChartMetric"
           >
@@ -249,6 +303,8 @@
           <view
             class="chart-tab {{chartMetric === 'rank' ? 'chart-tab--active-cobalt' : ''}}"
             hover-class="press-chip"
+            aria-role="tab"
+            aria-selected="{{chartMetric === 'rank'}}"
             data-metric="rank"
             bind:tap="onSelectChartMetric"
           >
@@ -260,7 +316,7 @@
       <block wx:if="{{trajectoryPointCount >= 2}}">
         <view class="chart-meta-line">
           <text class="num chart-summary">{{trajectorySummary}}</text>
-          <text class="chart-scrub-hint">滑动查看每日数据</text>
+          <text class="chart-scrub-hint">轻点或左右滑查点</text>
         </view>
 
         <!-- Live Touch-Scrubbing Readout Bar -->
@@ -268,9 +324,12 @@
           <view class="trajectory-readout__primary">
             <text class="mono num trajectory-readout__date">{{trajectoryReadout.dateKey}}</text>
             <view class="trajectory-readout__metrics">
-              <text class="num trajectory-readout__stars">★ {{trajectoryReadout.totalStarsLabel}}</text>
+              <view class="trajectory-readout__stars-wrap">
+                <view class="ui-icon ui-icon--xs ui-icon--star trajectory-readout__star-icon" />
+                <text class="num trajectory-readout__stars">{{trajectoryReadout.totalStarsLabel}}</text>
+              </view>
               <text class="trajectory-readout__sep">·</text>
-              <text class="num trajectory-readout__rank">最高 {{trajectoryReadout.bestRankLabel}}</text>
+              <text class="num trajectory-readout__rank">{{trajectoryReadout.bestRankDisplay}}</text>
             </view>
           </view>
           <text
@@ -279,14 +338,22 @@
           >{{trajectoryReadout.unrankedGapLabel}}</text>
         </view>
 
-        <canvas
-          type="2d"
-          id="trajectory-canvas"
-          class="trajectory-canvas"
-          disable-scroll="{{true}}"
-          bind:touchstart="onTrajectoryTouchStart"
-          catch:touchmove="onTrajectoryTouchMove"
-        />
+        <view
+          class="trajectory-canvas-wrap"
+          aria-role="img"
+          aria-label="近 30 天在榜趋势折线图，{{trajectorySummary}}"
+        >
+          <canvas
+            type="2d"
+            id="trajectory-canvas"
+            class="trajectory-canvas"
+            bind:touchstart="onTrajectoryTouchStart"
+            bind:touchmove="onTrajectoryTouchMove"
+            bind:touchend="onTrajectoryTouchEnd"
+            bind:touchcancel="onTrajectoryTouchEnd"
+            bind:tap="onTrajectoryTap"
+          />
+        </view>
       </block>
 
       <!-- Compact Single-Day Summary Card -->
@@ -298,7 +365,10 @@
         <view class="single-day-card__metrics">
           <view class="single-day-card__metric">
             <text class="single-day-card__label">当日总 Star</text>
-            <text class="num single-day-card__value">★ {{singleDayPoint.totalStarsLabel}}</text>
+            <view class="single-day-card__star-row">
+              <view class="ui-icon ui-icon--sm ui-icon--star single-day-card__star-icon" />
+              <text class="num single-day-card__value">{{singleDayPoint.totalStarsLabel}}</text>
+            </view>
           </view>
           <view class="single-day-card__metric">
             <text class="single-day-card__label">当日最高排名</text>
@@ -312,7 +382,7 @@
     </view>
   </view>
 
-  <!-- 3-Second Inline Copy Confirmation Banner above Bottom Bar (no double Toast) -->
+  <!-- 3-Second Inline Copy Confirmation Banner above Bottom Bar -->
   <view class="copy-banner" wx:if="{{status === 'ready' && copyBannerVisible}}">
     <view class="ui-icon ui-icon--sm ui-icon--check copy-banner__icon" />
     <text class="copy-banner__text">{{copyBannerText}}</text>
@@ -320,7 +390,12 @@
 
   <!-- Clean Dual-Action Bottom Bar -->
   <view class="action-bar" wx:if="{{status === 'ready'}}">
-    <view class="copy-btn" hover-class="press-copy" bind:tap="onCopyUrl">
+    <view
+      class="copy-btn"
+      hover-class="press-copy"
+      aria-role="button"
+      bind:tap="onCopyUrl"
+    >
       复制 GitHub 链接
     </view>
     <button class="share-btn" open-type="share" hover-class="press">

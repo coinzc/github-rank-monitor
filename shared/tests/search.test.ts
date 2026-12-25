@@ -36,6 +36,9 @@ describe("buildRepositorySearchIndex", () => {
     expect(index.searchText).toContain("typescript");
     expect(index.searchText).toContain("ssr");
     expect(index.searchText).toContain("面向生产环境的 react 全栈框架");
+    expect(index.searchText).toContain("服务端渲染");
+    expect(index.searchText).toContain("零配置路由");
+    expect(index.searchText).toContain("web 应用");
     expect(index.searchTokens).toEqual([
       "vercel/next.js",
       "vercel",
@@ -85,6 +88,32 @@ describe("normalizeSearchQuery", () => {
       `${" ".repeat(40)}vercel/next.js`,
     );
     expect(padded.tokens).toEqual(["vercel/next.js"]);
+  });
+
+  test("splits CJK/ASCII boundaries and CJK connectors while keeping technical tokens intact", () => {
+    expect(normalizeSearchQuery("终端ai").tokens).toEqual(["终端", "ai"]);
+    expect(normalizeSearchQuery("前端Vue框架").tokens).toEqual([
+      "前端",
+      "vue",
+      "框架",
+    ]);
+    expect(normalizeSearchQuery("数据可视化与终端工具").tokens).toEqual([
+      "数据可视化",
+      "终端工具",
+    ]);
+    expect(normalizeSearchQuery("高并发的Rust代理").tokens).toEqual([
+      "高并发",
+      "rust",
+      "代理",
+    ]);
+    expect(normalizeSearchQuery("C++和Next.js和C#").tokens).toEqual([
+      "c++",
+      "next.js",
+      "c#",
+    ]);
+    expect(normalizeSearchQuery("vercel/next.js").tokens).toEqual([
+      "vercel/next.js",
+    ]);
   });
 });
 

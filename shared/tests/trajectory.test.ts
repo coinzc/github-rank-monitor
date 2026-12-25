@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   diffUtc8DateKeys,
+  extractRecentTrajectoryStars,
   findNearestTrajectoryPointIndex,
   projectTrajectorySeries,
   upsertTrajectoryPoint,
@@ -67,6 +68,66 @@ describe("upsertTrajectoryPoint", () => {
     expect(replacedByDaily).toEqual([
       { dateKey: "2026-12-18", bestRank: 5, totalStars: 12450 },
     ]);
+  });
+
+  test("preserves boardKey attribution through same-day merges and series projection without breaking legacy points", () => {
+    const afterDailyAll = upsertTrajectoryPoint(
+      [],
+      {
+        dateKey: "2026-12-18",
+        bestRank: 4,
+        totalStars: 12000,
+        boardKey: "daily:all",
+      },
+      "2026-12-18",
+    );
+    const afterBetterDailyPython = upsertTrajectoryPoint(
+      afterDailyAll,
+      {
+        dateKey: "2026-12-18",
+        bestRank: 1,
+        totalStars: 12100,
+        boardKey: "daily:python",
+      },
+      "2026-12-18",
+    );
+    expect(afterBetterDailyPython).toEqual([
+      {
+        dateKey: "2026-12-18",
+        bestRank: 1,
+        totalStars: 12100,
+        boardKey: "daily:python",
+      },
+    ]);
+
+    const afterWorseDailyRust = upsertTrajectoryPoint(
+      afterBetterDailyPython,
+      {
+        dateKey: "2026-12-18",
+        bestRank: 6,
+        totalStars: 12200,
+        boardKey: "daily:rust",
+      },
+      "2026-12-18",
+    );
+    expect(afterWorseDailyRust).toEqual([
+      {
+        dateKey: "2026-12-18",
+        bestRank: 1,
+        totalStars: 12200,
+        boardKey: "daily:python",
+      },
+    ]);
+
+    const projected = projectTrajectorySeries(
+      [
+        { dateKey: "2026-12-17", bestRank: 5, totalStars: 11800 },
+        afterWorseDailyRust[0]!,
+      ],
+      "2026-12-18",
+    );
+    expect(projected.points[0]?.boardKey).toBeUndefined();
+    expect(projected.points[1]?.boardKey).toBe("daily:python");
   });
 });
 
@@ -224,5 +285,33 @@ describe("findNearestTrajectoryPointIndex", () => {
     expect(findNearestTrajectoryPointIndex(series.points, 0.85)).toBe(1);
     expect(findNearestTrajectoryPointIndex(series.points, 0.95)).toBe(2);
     expect(findNearestTrajectoryPointIndex(series.points, 1.4)).toBe(2);
+  });
+});
+
+describe("extractRecentTrajectoryStars", () => {
+  test("merges current day stars, enforces chronological 30-day window, and caps at trailing 7 points", () => {
+    const existing: TrajectoryPoint[] = [
+      { dateKey: "2026-11-10", bestRank: 10, totalStars: 500 }, // outside 30-day window -> dropped
+      { dateKey: "2026-12-10", bestRank: 5, totalStars: 1000 },
+      { dateKey: "2026-12-11", bestRank: 4, totalStars: 1200 },
+      { dateKey: "2026-12-12", bestRank: 4, totalStars: 1400 },
+      { dateKey: "2026-12-13", bestRank: 3, totalStars: 1600 },
+      { dateKey: "2026-12-14", bestRank: 3, totalStars: 1900 },
+      { dateKey: "2026-12-15", bestRank: 2, totalStars: 2200 },
+      { dateKey: "2026-12-16", bestRank: 2, totalStars: 2500 },
+      { dateKey: "2026-12-17", bestRank: 1, totalStars: 2800 },
+      { dateKey: "2026-12-18", bestRank: 1, totalStars: 3000 }, // same day -> replaced by latest stars
+    ];
+
+    expect(
+      extractRecentTrajectoryStars(existing, "2026-12-18", 3250),
+    ).toEqual([1400, 1600, 1900, 2200, 2500, 2800, 3250]);
+
+    expect(extractRecentTrajectoryStars(undefined, "2026-12-18", 420)).toEqual([
+      420,
+    ]);
+    expect(extractRecentTrajectoryStars(existing, "2026-12-18", -1)).toEqual(
+      [],
+    );
   });
 });

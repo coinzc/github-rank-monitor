@@ -1,0 +1,211 @@
+.lang-sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.lang-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: var(--surface-overlay);
+  animation: lang-mask-in 180ms var(--ease-out) 1;
+}
+
+.lang-sheet-panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-height: 78vh;
+  padding: 18rpx var(--gutter) calc(32rpx + env(safe-area-inset-bottom));
+  background-color: var(--surface-sheet-bg);
+  background-image: linear-gradient(
+    180deg,
+    var(--surface-sheet-top) 0%,
+    var(--surface-sheet-bottom) 100%
+  );
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-top: 1rpx solid var(--rim-top);
+  border-radius: 32rpx 32rpx 0 0;
+  box-shadow: var(--surface-sheet-shadow);
+  display: flex;
+  flex-direction: column;
+  animation: lang-panel-up 220ms var(--ease-out) 1;
+}
+
+.lang-sheet-handle {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background-color: var(--surface-handle);
+  margin: 0 auto 20rpx;
+  flex-shrink: 0;
+}
+
+.lang-sheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: 20rpx;
+  flex-shrink: 0;
+}
+
+.lang-sheet-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.lang-sheet-title {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-primary);
+}
+
+.lang-sheet-subtitle {
+  font-size: var(--fs-micro);
+  color: var(--ink-muted);
+}
+
+.lang-sheet-close {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: 50%;
+  background-color: var(--surface-control);
+  border: 1rpx solid var(--rim-subtle);
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lang-sheet-close-icon {
+  width: 28rpx;
+  height: 28rpx;
+}
+
+.lang-sheet-scroll {
+  width: 100%;
+  max-height: 48vh;
+  margin-bottom: 20rpx;
+}
+
+.lang-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12rpx;
+}
+
+.lang-tile {
+  min-height: 76rpx;
+  padding: 0 14rpx;
+  border-radius: var(--r-control);
+  background-color: var(--surface-sheet-tile);
+  border: 1rpx solid var(--rim-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6rpx;
+}
+
+.lang-tile--active {
+  background-color: var(--signal-cobalt-soft);
+  border-color: var(--rim-cobalt);
+}
+
+.lang-tile__main {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.lang-tile__spark {
+  color: var(--beacon-gold-graphic);
+}
+
+.lang-tile__label {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lang-tile--active .lang-tile__label {
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+
+.lang-tile__pin {
+  color: var(--beacon-gold-graphic);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.lang-sheet-manage {
+  min-height: var(--touch-comfort);
+  padding: 0 22rpx;
+  border-radius: var(--r-control);
+  background-color: var(--surface-control);
+  border: 1rpx solid var(--rim-subtle);
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.lang-sheet-manage__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.lang-sheet-manage__icon,
+.lang-sheet-manage__arrow {
+  color: var(--signal-cyan);
+}
+
+.lang-sheet-manage__text {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+@keyframes lang-mask-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lang-panel-up {
+  from {
+    transform: translateY(44rpx);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lang-sheet-backdrop,
+  .lang-sheet-panel {
+    animation: none !important;
+  }
+}

@@ -814,7 +814,7 @@ describe("Board plain-language Sort Lenses and share query round-trip", () => {
     expect(BOARD_SORT_MODE_DEFINITIONS).toEqual([
       { mode: "official", label: "官方热度" },
       { mode: "starsGained", label: "涨星最多" },
-      { mode: "surgeRatio", label: "黑马倍率" },
+      { mode: "surgeRatio", label: "黑马涨幅" },
     ]);
   });
 

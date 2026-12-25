@@ -623,6 +623,98 @@ describe("mergeBookmarksWithRepositories", () => {
     expect(withoutWatermark[0]).toMatchObject({
       isCurrentlyRanked: false,
       topPlacementLabel: "",
+      topPlacementPeriod: null,
+      topPlacementLanguageScope: null,
+      isArchived: false,
+    });
+  });
+
+  test("propagates isArchived, topPlacementPeriod/LanguageScope, and preserves RankEntry technologyTags on creation", () => {
+    const watermark = "2026-12-23T12:00:00.000Z";
+    const rankEntry: RankEntry = {
+      rank: 2,
+      slug: "astral-sh/ruff",
+      owner: "astral-sh",
+      name: "ruff",
+      primaryLanguage: "Rust",
+      totalStars: 34200,
+      starsGained: 180,
+      description: "Fast Python linter",
+      briefOneLine: "极速 Python 代码检查工具",
+      technologyTags: ["Python", "Rust", "Linter"],
+      rankDelta: 1,
+      isNewEntry: false,
+      consecutiveDays: 3,
+      cumulativeAppearances: null,
+    };
+
+    const created = createBookmarkFromRankEntry(
+      rankEntry,
+      "2026-12-23T10:00:00.000Z",
+      "try",
+    );
+    expect(created.technologyTags).toEqual(["Python", "Rust", "Linter"]);
+    expect(created.shelf).toBe("try");
+
+    const archivedBookmark = makeBookmark({
+      slug: "legacy/archived-lib",
+      owner: "legacy",
+      name: "archived-lib",
+      bookmarkedAt: "2026-12-23T09:00:00.000Z",
+    });
+
+    const repositories = new Map<string, Repository>([
+      [
+        repositoryDocId("astral-sh/ruff"),
+        makeRepository({
+          slug: "astral-sh/ruff",
+          owner: "astral-sh",
+          name: "ruff",
+          isArchived: false,
+          latestRankedAt: watermark,
+          activePlacementsCapturedAt: watermark,
+          activePlacements: [
+            {
+              boardKey: "weekly:python",
+              period: "weekly",
+              languageScope: "python",
+              rank: 2,
+            },
+          ],
+        }),
+      ],
+      [
+        repositoryDocId("legacy/archived-lib"),
+        makeRepository({
+          slug: "legacy/archived-lib",
+          owner: "legacy",
+          name: "archived-lib",
+          isArchived: true,
+          latestRankedAt: "2026-12-10T12:00:00.000Z",
+        }),
+      ],
+    ]);
+
+    const merged = mergeBookmarksWithRepositories(
+      [created, archivedBookmark],
+      repositories,
+      watermark,
+    );
+
+    expect(merged[0]).toMatchObject({
+      slug: "astral-sh/ruff",
+      isArchived: false,
+      isCurrentlyRanked: true,
+      topPlacementLabel: "Python 周榜 #02",
+      topPlacementPeriod: "weekly",
+      topPlacementLanguageScope: "python",
+    });
+    expect(merged[1]).toMatchObject({
+      slug: "legacy/archived-lib",
+      isArchived: true,
+      isCurrentlyRanked: false,
+      topPlacementPeriod: null,
+      topPlacementLanguageScope: null,
     });
   });
 });

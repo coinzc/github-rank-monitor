@@ -103,6 +103,31 @@ export function getFreshActivePlacements(
   return sortActiveBoardPlacements(validPlacements);
 }
 
+export function formatBoardKeyLabel(
+  boardKey: BoardKey | string | null | undefined,
+): string {
+  if (typeof boardKey !== "string" || boardKey.length === 0) {
+    return "";
+  }
+  const separatorIndex = boardKey.indexOf(":");
+  if (separatorIndex <= 0) {
+    return "";
+  }
+  const rawPeriod = boardKey.slice(0, separatorIndex);
+  const rawScope = boardKey.slice(separatorIndex + 1);
+  if (!isPeriod(rawPeriod)) {
+    return "";
+  }
+  const periodLabel = getPeriodDefinition(rawPeriod).label;
+  if (rawScope === "all") {
+    return `全语言${periodLabel}`;
+  }
+  if (!isLanguageScope(rawScope)) {
+    return "";
+  }
+  return `${getLanguageScopeDefinition(rawScope).label} ${periodLabel}`;
+}
+
 export function formatActivePlacementLabel(
   placement: Pick<ActiveBoardPlacement, "period" | "languageScope" | "rank">,
 ): string {

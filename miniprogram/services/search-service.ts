@@ -30,7 +30,12 @@ export async function searchCollectedRepositories(
   options: SearchCollectedRepositoriesOptions = {},
 ): Promise<RepositorySearchResult> {
   const parsed = normalizeSearchQuery(rawQuery);
-  if (parsed.isEmpty) {
+  const primaryLanguage =
+    typeof options.primaryLanguage === "string"
+      ? options.primaryLanguage.trim()
+      : "";
+
+  if (parsed.isEmpty && !primaryLanguage) {
     return {
       normalizedQuery: "",
       repositories: [],
@@ -41,10 +46,6 @@ export async function searchCollectedRepositories(
   const sortBy: SearchSortMode = isSearchSortMode(options.sortBy)
     ? options.sortBy
     : "stars";
-  const primaryLanguage =
-    typeof options.primaryLanguage === "string"
-      ? options.primaryLanguage.trim()
-      : "";
 
   const { offset, limit } = computeSearchPagination(
     pageIndex,

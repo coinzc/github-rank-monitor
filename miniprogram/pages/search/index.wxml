@@ -1,138 +1,75 @@
-<view class="search-page">
-  <!-- Unified Polar Masthead with Adaptive Back Capsule & Search Console -->
-  <view
-    class="polar-masthead search-masthead"
-    style="padding-top: {{navTopPx}}px;"
-  >
+<view class="search-page {{themeClass}}">
+  <!-- Sticky Polar Masthead + Search Console + Active Results Toolbar -->
+  <view class="search-sticky-shell">
     <view
-      class="masthead-bar search-nav-bar"
-      style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
+      class="polar-masthead search-masthead"
+      style="padding-top: {{navTopPx}}px;"
     >
       <view
-        class="back-pill"
-        hover-class="press-chip"
-        bind:tap="onNavigateBack"
+        class="masthead-bar search-nav-bar"
+        style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
       >
-        <text wx:if="{{canNavigateBack}}" class="back-pill__icon">‹</text>
         <view
-          wx:else
-          class="ui-icon ui-icon--sm ui-icon--radar back-pill__radar"
-        />
-        <text class="back-pill__label">{{canNavigateBack ? '返回' : '首页榜单'}}</text>
-      </view>
-      <text class="masthead-title search-nav-title">搜索收录仓库</text>
-    </view>
-
-    <view class="search-input-box search-console-box">
-      <view class="ui-icon ui-icon--sm ui-icon--search search-console-icon" />
-      <input
-        class="search-input"
-        type="text"
-        focus="{{autoFocus}}"
-        value="{{query}}"
-        placeholder="搜索仓库名、语言、标签或中文速览"
-        placeholder-class="search-placeholder"
-        confirm-type="search"
-        bindinput="onQueryInput"
-        bindconfirm="onConfirmSearch"
-      />
-      <view
-        class="search-clear-btn"
-        wx:if="{{query}}"
-        hover-class="press-chip"
-        bind:tap="onClearQuery"
-      >
-        <view class="ui-icon ui-icon--sm ui-icon--close search-clear-btn__icon" />
-        <text>清空</text>
-      </view>
-    </view>
-  </view>
-
-  <!-- Idle View: Scope Guidance, Local Recent Searches, and Curated Suggestions -->
-  <view class="idle-panel" wx:if="{{status === 'idle'}}">
-    <view class="scope-notice">
-      <view class="ui-icon ui-icon--sm ui-icon--radar scope-notice__icon" />
-      <view class="scope-notice__body">
-        <text class="scope-notice__title">检索范围涵盖曾登上 GitHub Trending 的已收录仓库</text>
-        <text class="scope-notice__desc">支持按 owner/name、编程语言、技术标签或中文速览实时匹配</text>
-      </view>
-    </view>
-
-    <!-- Local Recent Search History -->
-    <view
-      class="astral-card suggestion-card recent-card"
-      wx:if="{{recentSearches.length > 0}}"
-    >
-      <view class="suggestion-head suggestion-head--between">
-        <view class="suggestion-head__left">
-          <view class="ui-icon ui-icon--sm ui-icon--search suggestion-icon suggestion-icon--muted" />
-          <text class="suggestion-group-title">最近搜索</text>
-        </view>
-        <view
-          class="recent-clear-btn"
+          class="back-pill"
           hover-class="press-chip"
-          bind:tap="onClearRecentSearches"
+          aria-role="button"
+          aria-label="{{canNavigateBack ? '返回上一页' : '返回首页榜单'}}"
+          bind:tap="onNavigateBack"
         >
-          清空
-        </view>
-      </view>
-      <view class="suggestion-list">
-        <view
-          class="suggestion-chip suggestion-chip--recent"
-          hover-class="press-chip"
-          wx:for="{{recentSearches}}"
-          wx:key="*this"
-          data-keyword="{{item}}"
-          bind:tap="onTapSuggestion"
-        >
-          {{item}}
-        </view>
-      </view>
-    </view>
-
-    <!-- Curated Language & Topic Suggestions -->
-    <view class="suggestion-groups">
-      <view
-        class="astral-card suggestion-card"
-        wx:for="{{suggestionGroups}}"
-        wx:key="id"
-      >
-        <view class="suggestion-head">
           <view
-            class="ui-icon ui-icon--sm ui-icon--{{item.iconName}} suggestion-icon suggestion-icon--{{item.tone}}"
+            wx:if="{{canNavigateBack}}"
+            class="ui-icon ui-icon--sm ui-icon--chevron-left back-pill__icon"
           />
-          <text class="suggestion-group-title">{{item.label}}</text>
-        </view>
-        <view class="suggestion-list">
           <view
-            class="suggestion-chip"
-            hover-class="press-chip"
-            wx:for="{{item.keywords}}"
-            wx:for-item="keyword"
-            wx:key="*this"
-            data-keyword="{{keyword}}"
-            bind:tap="onTapSuggestion"
-          >
-            {{keyword}}
-          </view>
+            wx:else
+            class="ui-icon ui-icon--sm ui-icon--radar back-pill__radar"
+          />
+          <text class="back-pill__label">{{canNavigateBack ? '返回' : '首页榜单'}}</text>
+        </view>
+        <text class="masthead-title search-nav-title">搜索收录仓库</text>
+      </view>
+
+      <view class="search-input-box search-console-box">
+        <view class="ui-icon ui-icon--sm ui-icon--search search-console-icon" />
+        <input
+          class="search-input"
+          type="text"
+          focus="{{autoFocus}}"
+          value="{{query}}"
+          placeholder="{{activeLanguageScope !== 'all' ? '在 ' + activeLanguageLabel + ' 中搜索关键词或仓库名' : '搜索仓库名、语言、标签或中文速览'}}"
+          placeholder-class="search-placeholder"
+          confirm-type="search"
+          bindinput="onQueryInput"
+          bindconfirm="onConfirmSearch"
+        />
+        <view
+          class="search-clear-btn"
+          wx:if="{{query || activeLanguageScope !== 'all'}}"
+          hover-class="press-chip"
+          aria-role="button"
+          aria-label="清空搜索"
+          bind:tap="onClearQuery"
+        >
+          <view class="ui-icon ui-icon--sm ui-icon--close search-clear-btn__icon" />
+          <text>清空</text>
         </view>
       </view>
     </view>
-  </view>
 
-  <!-- Active Query View: Compact Toolbar + Results / States -->
-  <block wx:else>
-    <view class="results-toolbar">
+    <!-- Sticky Results Toolbar (shown whenever actively searching or browsing by language) -->
+    <view class="results-toolbar" wx:if="{{status !== 'idle'}}">
       <view class="toolbar-top">
         <text class="num toolbar-count" wx:if="{{status === 'ready'}}">已加载 {{results.length}}{{hasMore ? '+' : ''}} 个仓库</text>
         <text class="num toolbar-count" wx:elif="{{status === 'empty'}}">找到 0 个匹配仓库</text>
         <text class="toolbar-count" wx:elif="{{status === 'loading'}}">正在检索收录仓库...</text>
         <text class="toolbar-count" wx:else>检索暂时失败</text>
 
-        <view class="sort-toggle">
+        <view class="sort-toggle" aria-role="tablist">
           <view
             class="sort-pill {{sortMode === item.mode ? 'sort-pill--active' : ''}}"
             hover-class="press-chip"
+            aria-role="tab"
+            aria-selected="{{sortMode === item.mode}}"
             wx:for="{{sortModeOptions}}"
             wx:key="mode"
             data-sort="{{item.mode}}"
@@ -157,6 +94,8 @@
               id="lang-filter-{{item.scope}}"
               class="lang-filter-pill {{activeLanguageScope === item.scope ? 'lang-filter-pill--active' : ''}}"
               hover-class="press-chip"
+              aria-role="tab"
+              aria-selected="{{activeLanguageScope === item.scope}}"
               wx:for="{{languageFilterOptions}}"
               wx:key="scope"
               data-scope="{{item.scope}}"
@@ -174,7 +113,96 @@
         <view class="language-filter-fade" />
       </view>
     </view>
+  </view>
 
+  <!-- Idle View: Scope Guidance, Local Recent Searches, and Curated Suggestions -->
+  <view class="idle-panel" wx:if="{{status === 'idle'}}">
+    <view class="scope-notice">
+      <view class="ui-icon ui-icon--sm ui-icon--radar scope-notice__icon" />
+      <view class="scope-notice__body">
+        <text class="scope-notice__title">检索范围涵盖曾登上 GitHub Trending 的已收录仓库</text>
+        <text class="scope-notice__desc">支持按 owner/name、语言、标签、中文速览亮点与使用场景匹配</text>
+      </view>
+    </view>
+
+    <!-- Local Recent Search History -->
+    <view
+      class="astral-card suggestion-card recent-card"
+      wx:if="{{recentSearches.length > 0}}"
+    >
+      <view class="suggestion-head suggestion-head--between">
+        <view class="suggestion-head__left">
+          <view class="ui-icon ui-icon--sm ui-icon--search suggestion-icon suggestion-icon--muted" />
+          <text class="suggestion-group-title">最近搜索</text>
+        </view>
+        <view
+          class="recent-clear-btn"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onClearRecentSearches"
+        >
+          清空
+        </view>
+      </view>
+      <view class="suggestion-list">
+        <view
+          class="suggestion-chip suggestion-chip--recent"
+          hover-class="press-chip"
+          wx:for="{{recentSearches}}"
+          wx:key="*this"
+          data-keyword="{{item}}"
+          bind:tap="onTapSuggestion"
+        >
+          {{item}}
+        </view>
+      </view>
+    </view>
+
+    <!-- Curated Language Scope Chips (filters primaryLanguage directly) -->
+    <view class="suggestion-groups">
+      <view class="astral-card suggestion-card">
+        <view class="suggestion-head">
+          <view class="ui-icon ui-icon--sm ui-icon--sliders suggestion-icon suggestion-icon--cobalt" />
+          <text class="suggestion-group-title">按主流编程语言浏览</text>
+        </view>
+        <view class="suggestion-list">
+          <view
+            class="suggestion-chip suggestion-chip--lang"
+            hover-class="press-chip"
+            wx:for="{{languageSuggestions}}"
+            wx:key="scope"
+            data-scope="{{item.scope}}"
+            bind:tap="onTapLanguageSuggestion"
+          >
+            <view class="lang-dot" style="background-color: {{item.color}};" />
+            <text>{{item.label}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="astral-card suggestion-card">
+        <view class="suggestion-head">
+          <view class="ui-icon ui-icon--sm ui-icon--spark suggestion-icon suggestion-icon--gold" />
+          <text class="suggestion-group-title">热门技术方向</text>
+        </view>
+        <view class="suggestion-list">
+          <view
+            class="suggestion-chip"
+            hover-class="press-chip"
+            wx:for="{{topicSuggestions}}"
+            wx:key="*this"
+            data-keyword="{{item}}"
+            bind:tap="onTapSuggestion"
+          >
+            {{item}}
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Active Query View -->
+  <block wx:else>
     <view class="state-container" wx:if="{{status === 'loading'}}">
       <t-loading
         theme="circular"
@@ -185,9 +213,20 @@
     </view>
 
     <view class="state-container" wx:elif="{{status === 'error'}}">
-      <t-empty icon="error-circle" description="{{errorMessage}}" />
-      <view class="action-wrap">
-        <t-button theme="primary" size="small" bind:tap="onRetry">重新搜索</t-button>
+      <view class="astral-card state-card">
+        <view class="state-card__icon-wrap state-card__icon-wrap--error">
+          <view class="ui-icon ui-icon--xl ui-icon--alert" />
+        </view>
+        <text class="state-card__title">搜索请求失败</text>
+        <text class="state-card__desc">{{errorMessage || '网络波动导致检索中断，请重试'}}</text>
+        <view class="state-card__actions">
+          <view
+            class="state-card__btn"
+            hover-class="press-chip"
+            aria-role="button"
+            bind:tap="onRetry"
+          >重新搜索</view>
+        </view>
       </view>
     </view>
 
@@ -205,6 +244,7 @@
             wx:if="{{activeLanguageScope !== 'all'}}"
             class="recovery-btn recovery-btn--primary"
             hover-class="press-chip"
+            aria-role="button"
             bind:tap="onClearLanguageFilter"
           >
             清除语言筛选
@@ -212,9 +252,10 @@
           <view
             class="recovery-btn"
             hover-class="press-chip"
+            aria-role="button"
             bind:tap="onClearQuery"
           >
-            清空搜索词
+            清空搜索条件
           </view>
         </view>
 
@@ -236,7 +277,7 @@
       </view>
     </view>
 
-    <!-- Search Result Cards with Safe Keyword Highlighting & Quick Bookmark -->
+    <!-- Search Result Cards with Highlighting, Active Placement / Archived Badges & Quick Bookmark -->
     <view class="results-section" wx:else>
       <view class="result-list">
         <view
@@ -271,6 +312,8 @@
               class="result-bookmark-btn {{item.isBookmarked ? 'result-bookmark-btn--active' : ''}}"
               hover-class="press-chip"
               hover-stop-propagation
+              aria-role="button"
+              aria-label="{{item.isBookmarked ? '取消收藏 ' + item.slug : '收藏 ' + item.slug}}"
               data-slug="{{item.slug}}"
               catch:tap="onToggleBookmark"
             >
@@ -278,6 +321,18 @@
                 class="ui-icon ui-icon--sm {{item.isBookmarked ? 'ui-icon--bookmark' : 'ui-icon--bookmark-outline'}}"
               />
               <text>{{item.isBookmarked ? '已收藏' : '收藏'}}</text>
+            </view>
+          </view>
+
+          <!-- Live Placement & Archived Risk Signals -->
+          <view class="result-signals" wx:if="{{item.activePlacementLabel || item.isArchived}}">
+            <view wx:if="{{item.activePlacementLabel}}" class="result-signal result-signal--live">
+              <view class="result-signal__dot" />
+              <text class="num">{{item.activePlacementLabel}}</text>
+            </view>
+            <view wx:if="{{item.isArchived}}" class="result-signal result-signal--archived">
+              <view class="ui-icon ui-icon--xs ui-icon--archive" />
+              <text>已归档停更</text>
             </view>
           </view>
 
@@ -316,7 +371,12 @@
                 class="lang-dot"
                 style="background-color: {{item.languageColor}};"
               />
-              <text class="num result-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
+              <text class="result-meta-line" wx:if="{{item.primaryLanguage}}">{{item.primaryLanguage}}</text>
+              <text class="result-meta-sep" wx:if="{{item.primaryLanguage}}">·</text>
+              <view class="result-meta-stars">
+                <view class="ui-icon ui-icon--xs ui-icon--star result-meta-star-icon" />
+                <text class="num result-meta-line">{{item.totalStarsLabel}}</text>
+              </view>
               <text
                 class="num result-meta-sep"
                 wx:if="{{item.latestRankedLabel}}"
@@ -345,6 +405,7 @@
           class="load-more-btn"
           wx:elif="{{hasMore}}"
           hover-class="press"
+          aria-role="button"
           bind:tap="onLoadMore"
         >
           加载更多
@@ -357,4 +418,23 @@
       </view>
     </view>
   </block>
+
+  <!-- 3-Second Bookmark Shelf Quick-Switch Bar -->
+  <view class="undo-bar" wx:if="{{shelfBarVisible}}">
+    <text class="undo-bar__message">{{shelfBarMessage}}</text>
+    <view
+      class="undo-bar__action"
+      hover-class="press-chip"
+      aria-role="button"
+      bind:tap="onOpenShelfFromBar"
+    >换分组</view>
+  </view>
+
+  <shelf-sheet
+    visible="{{shelfSheetVisible}}"
+    repository-slug="{{shelfSheetSlug}}"
+    current-shelf="{{shelfSheetCurrent}}"
+    bind:close="onCloseShelfSheet"
+    bind:select="onSelectBookmarkShelf"
+  />
 </view>

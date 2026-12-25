@@ -7,5 +7,9 @@
     "types": ["node"],
     "typeRoots": ["./node_modules/@types", "./pipeline/node_modules/@types"]
   },
-  "include": ["tests/**/*.ts", "vitest.config.ts"]
+  "include": [
+    "tests/**/*.ts",
+    "workers/sync-scheduler/src/**/*.ts",
+    "vitest.config.ts"
+  ]
 }

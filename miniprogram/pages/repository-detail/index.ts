@@ -2,6 +2,7 @@ import {
   DEFAULT_BOOKMARK_SHELF,
   PERIODS,
   formatActivePlacementLabel,
+  formatBoardKeyLabel,
   getBookmarkShelfDefinition,
   getFreshActivePlacements,
   getPeriodDefinition,
@@ -14,6 +15,7 @@ import {
   resolveTrackedLanguageScope,
   sanitizeHomepageUrl,
   toUtc8DateKey,
+  type ActiveBoardPlacement,
   type BoardKey,
   type Bookmark,
   type BookmarkShelf,
@@ -38,6 +40,7 @@ import { markRepositoryAsRead } from "../../services/read-marker-service";
 import { fetchRepositoryBySlug } from "../../services/repository-service";
 import {
   formatCompactNumber,
+  formatExactNumber,
   formatGainCount,
   formatHomepageDisplay,
   formatPushFreshness,
@@ -56,6 +59,7 @@ import {
 } from "../../utils/tab-focus";
 import {
   getCurrentTheme,
+  getThemeRootClass,
   subscribeThemeChange,
   syncThemeFromSystem,
 } from "../../utils/theme";
@@ -67,9 +71,13 @@ import {
 } from "../../utils/trajectory-canvas";
 
 type DetailStatus = "loading" | "ready" | "empty" | "error";
+type ScrubGestureState = "idle" | "pending" | "horizontal" | "vertical";
 
 const COPY_BANNER_DURATION_MS = 3000;
-const COPY_BANNER_TEXT = "链接已复制，请粘贴至系统浏览器打开";
+const COPY_GITHUB_BANNER_TEXT = "已复制 GitHub 仓库链接，请粘贴至浏览器打开";
+const COPY_HOMEPAGE_BANNER_TEXT = "已复制项目官网链接，请粘贴至浏览器打开";
+const MAX_FALLBACK_TOPICS = 8;
+const GESTURE_LOCK_THRESHOLD_PX = 8;
 
 interface DisplayActivePlacement {
   readonly boardKey: BoardKey;
@@ -82,6 +90,7 @@ interface TrajectoryReadout {
   readonly dateKey: string;
   readonly totalStarsLabel: string;
   readonly bestRankLabel: string;
+  readonly bestRankDisplay: string;
   readonly unrankedGapLabel: string;
 }
 
@@ -90,14 +99,18 @@ interface CachedCanvasState {
   readonly width: number;
   readonly height: number;
   readonly left: number;
+  paddingLeft: number;
 }
 
 interface PendingScrubTouch {
   readonly x?: number;
   readonly clientX?: number;
+  readonly y?: number;
+  readonly clientY?: number;
 }
 
 interface DetailPageData {
+  themeClass: string;
   navTopPx: number;
   navHeightPx: number;
   capsuleRightPx: number;
@@ -120,16 +133,16 @@ interface DetailPageData {
   description: string;
   showOriginalDescription: boolean;
   brief: Brief | null;
+  displayTags: readonly string[];
   isBookmarked: boolean;
   bookmarkShelf: BookmarkShelf;
   bookmarkShelfIconName: BookmarkShelfIconName;
   bookmarkShelfLabel: string;
   shelfSheetVisible: boolean;
-  markedAsRead: boolean;
   totalStarsLabel: string;
   forksLabel: string;
   periodGainValueLabel: string;
-  hasPeriodGain: boolean;
+  isLivePeriodGain: boolean;
   periodGainTitleLabel: string;
   hasOpenIssues: boolean;
   openIssuesLabel: string;
@@ -159,16 +172,23 @@ interface DetailPageCustom {
   cachedCanvas: CachedCanvasState | null;
   canvasQueryInFlight: boolean;
   pendingScrubTouch: PendingScrubTouch | null;
+  scrubGestureState: ScrubGestureState;
+  scrubStartX: number;
+  scrubStartY: number;
   isPageActive: boolean;
   copyBannerTimer: ReturnType<typeof setTimeout> | null;
   unsubscribeTheme: (() => void) | null;
   loadRepository(): Promise<void>;
   renderTrajectoryCanvas(): void;
-  applyScrubTouch(touch: PendingScrubTouch, canvas: CachedCanvasState): void;
-  scrubTrajectoryFromEvent(event: WechatMiniprogram.TouchEvent): void;
-  showCopyBanner(): void;
+  applyScrubTouch(
+    touch: PendingScrubTouch,
+    canvas: CachedCanvasState,
+    withHaptic: boolean,
+  ): void;
+  scrubTrajectoryFromTouch(touch: PendingScrubTouch, withHaptic: boolean): void;
+  showCopyBanner(text: string): void;
   clearCopyBanner(): void;
-  copyLink(data: string): void;
+  copyLink(data: string, bannerText: string): void;
   navigateToBoardTab(period: Period, languageScope: LanguageScope): void;
   onNavigateBack(): void;
   onTapPrimaryLanguage(): void;
@@ -184,6 +204,8 @@ interface DetailPageCustom {
   ): void;
   onTrajectoryTouchStart(event: WechatMiniprogram.TouchEvent): void;
   onTrajectoryTouchMove(event: WechatMiniprogram.TouchEvent): void;
+  onTrajectoryTouchEnd(): void;
+  onTrajectoryTap(event: WechatMiniprogram.TouchEvent): void;
   onToggleBookmark(): Promise<void>;
   onOpenShelfSheet(): void;
   onCloseShelfSheet(): void;
@@ -219,24 +241,50 @@ function isValidSlug(value: string): value is RepositorySlug {
   );
 }
 
+const HISTORICAL_GAIN_LABEL: Readonly<Record<Period, string>> = {
+  daily: "上次上榜日增",
+  weekly: "上次上榜周增",
+  monthly: "上次上榜月增",
+};
+
 function resolvePeriodGain(
   repository: Repository,
   preferredPeriod: Period,
-): { valueLabel: string; titleLabel: string; hasGain: boolean } {
+  freshPlacements: readonly ActiveBoardPlacement[],
+): { valueLabel: string; titleLabel: string; isLiveGain: boolean } {
   const gains = repository.latestPeriodGains;
+  const livePeriods = new Set<Period>(
+    freshPlacements.map((placement) => placement.period),
+  );
   const candidatePeriods: Period[] = [
     preferredPeriod,
     ...PERIODS.filter((period) => period !== preferredPeriod),
   ];
 
+  // Prefer a cycle-verified live period so "今日/本周/本月涨星" is strictly truthful
   for (const period of candidatePeriods) {
+    if (!livePeriods.has(period)) {
+      continue;
+    }
     const value = gains?.[period];
-    if (typeof value === "number") {
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
       const unit = getPeriodDefinition(period).gainUnitLabel;
       return {
         valueLabel: `+${formatGainCount(value)}`,
         titleLabel: `${unit}涨星`,
-        hasGain: true,
+        isLiveGain: true,
+      };
+    }
+  }
+
+  // Repository is currently off-board: clearly label historical gain instead of masquerading as live
+  for (const period of candidatePeriods) {
+    const value = gains?.[period];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      return {
+        valueLabel: `+${formatGainCount(value)}`,
+        titleLabel: HISTORICAL_GAIN_LABEL[period],
+        isLiveGain: false,
       };
     }
   }
@@ -244,7 +292,7 @@ function resolvePeriodGain(
   return {
     valueLabel: "—",
     titleLabel: `${getPeriodDefinition(preferredPeriod).gainUnitLabel}涨星`,
-    hasGain: false,
+    isLiveGain: false,
   };
 }
 
@@ -256,10 +304,15 @@ function buildTrajectoryReadout(
   }
   const unrankedDays =
     point.gapDaysFromPrevious > 1 ? point.gapDaysFromPrevious - 1 : 0;
+  const bestRankLabel = `#${point.bestRank}`;
+  const bestRankDisplay = point.boardKey
+    ? `最高 ${bestRankLabel}（${formatBoardKeyLabel(point.boardKey)}）`
+    : `当日在榜最高 ${bestRankLabel}`;
   return {
     dateKey: point.dateKey,
-    totalStarsLabel: formatGainCount(point.totalStars),
-    bestRankLabel: `#${point.bestRank}`,
+    totalStarsLabel: formatExactNumber(point.totalStars),
+    bestRankLabel,
+    bestRankDisplay,
     unrankedGapLabel:
       unrankedDays > 0 ? `前段间隔 ${unrankedDays} 天未上榜` : "",
   };
@@ -291,6 +344,78 @@ function buildBookmarkState(bookmark: Bookmark | null): Pick<
   };
 }
 
+function resolveDisplayTags(
+  brief: Brief | null,
+  topics: readonly string[],
+): string[] {
+  const source =
+    brief && brief.technologyTags.length > 0 ? brief.technologyTags : topics;
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of source) {
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (!trimmed) {
+      continue;
+    }
+    const lower = trimmed.toLowerCase();
+    if (seen.has(lower)) {
+      continue;
+    }
+    seen.add(lower);
+    unique.push(trimmed);
+    if (unique.length >= MAX_FALLBACK_TOPICS) {
+      break;
+    }
+  }
+  return unique;
+}
+
+function extractTouchPoint(
+  event: WechatMiniprogram.TouchEvent,
+): PendingScrubTouch | null {
+  const touch = (event.touches?.[0] ?? event.changedTouches?.[0]) as
+    | PendingScrubTouch
+    | undefined;
+  if (touch) {
+    return {
+      x: touch.x,
+      clientX: touch.clientX,
+      y: touch.y,
+      clientY: touch.clientY,
+    };
+  }
+  const detail = event.detail as { x?: number; y?: number } | undefined;
+  if (typeof detail?.x === "number") {
+    return { clientX: detail.x, clientY: detail.y };
+  }
+  return null;
+}
+
+function getTouchCoordX(touch: PendingScrubTouch): number {
+  if (typeof touch.clientX === "number") {
+    return touch.clientX;
+  }
+  return typeof touch.x === "number" ? touch.x : Number.NaN;
+}
+
+function getTouchCoordY(touch: PendingScrubTouch): number {
+  if (typeof touch.clientY === "number") {
+    return touch.clientY;
+  }
+  return typeof touch.y === "number" ? touch.y : Number.NaN;
+}
+
+function triggerLightHaptic(): void {
+  if (typeof wx !== "undefined" && typeof wx.vibrateShort === "function") {
+    wx.vibrateShort({
+      type: "light",
+      fail: () => {
+        // Ignore on unsupported clients.
+      },
+    });
+  }
+}
+
 Page<DetailPageData, DetailPageCustom>({
   activePeriod: "daily",
   targetSlug: "",
@@ -305,11 +430,15 @@ Page<DetailPageData, DetailPageCustom>({
   cachedCanvas: null,
   canvasQueryInFlight: false,
   pendingScrubTouch: null,
+  scrubGestureState: "idle",
+  scrubStartX: 0,
+  scrubStartY: 0,
   isPageActive: false,
   copyBannerTimer: null,
   unsubscribeTheme: null,
 
   data: {
+    themeClass: getThemeRootClass(),
     ...DEFAULT_NAV_METRICS_DATA,
     canNavigateBack: true,
     status: "loading",
@@ -330,14 +459,14 @@ Page<DetailPageData, DetailPageCustom>({
     description: "",
     showOriginalDescription: false,
     brief: null,
+    displayTags: [],
     isBookmarked: false,
     ...buildShelfViewState(DEFAULT_BOOKMARK_SHELF),
     shelfSheetVisible: false,
-    markedAsRead: false,
     totalStarsLabel: "",
     forksLabel: "",
     periodGainValueLabel: "—",
-    hasPeriodGain: false,
+    isLivePeriodGain: false,
     periodGainTitleLabel: "今日涨星",
     hasOpenIssues: false,
     openIssuesLabel: "",
@@ -349,7 +478,7 @@ Page<DetailPageData, DetailPageCustom>({
     trajectoryReadout: null,
     singleDayPoint: null,
     copyBannerVisible: false,
-    copyBannerText: COPY_BANNER_TEXT,
+    copyBannerText: COPY_GITHUB_BANNER_TEXT,
     errorMessage: "",
   },
 
@@ -360,15 +489,18 @@ Page<DetailPageData, DetailPageCustom>({
     this.cachedCanvas = null;
     this.canvasQueryInFlight = false;
     this.pendingScrubTouch = null;
+    this.scrubGestureState = "idle";
     this.isPageActive = true;
     this.copyBannerTimer = null;
-    this.unsubscribeTheme = subscribeThemeChange(() => {
+    this.unsubscribeTheme = subscribeThemeChange((nextTheme) => {
+      this.setData({ themeClass: getThemeRootClass(nextTheme) });
       if (this.isPageActive) {
         this.renderTrajectoryCanvas();
       }
     });
 
     this.setData({
+      themeClass: getThemeRootClass(),
       ...getNavMetricsData(),
       canNavigateBack,
     });
@@ -386,7 +518,11 @@ Page<DetailPageData, DetailPageCustom>({
   onShow() {
     this.isPageActive = true;
     syncPageNavMetrics(this);
-    syncThemeFromSystem();
+    const activeTheme = syncThemeFromSystem();
+    const nextThemeClass = getThemeRootClass(activeTheme);
+    if (this.data.themeClass !== nextThemeClass) {
+      this.setData({ themeClass: nextThemeClass });
+    }
     if (
       this.targetSlug &&
       !this.bookmarkSyncInFlight &&
@@ -418,6 +554,7 @@ Page<DetailPageData, DetailPageCustom>({
   onHide() {
     this.isPageActive = false;
     this.pendingScrubTouch = null;
+    this.scrubGestureState = "idle";
     this.cachedCanvas = null;
     this.onCloseShelfSheet();
     this.clearCopyBanner();
@@ -431,6 +568,7 @@ Page<DetailPageData, DetailPageCustom>({
     this.cachedCanvas = null;
     this.canvasQueryInFlight = false;
     this.pendingScrubTouch = null;
+    this.scrubGestureState = "idle";
     if (this.unsubscribeTheme) {
       this.unsubscribeTheme();
       this.unsubscribeTheme = null;
@@ -447,14 +585,14 @@ Page<DetailPageData, DetailPageCustom>({
     }
   },
 
-  showCopyBanner() {
+  showCopyBanner(text) {
     if (this.copyBannerTimer !== null) {
       clearTimeout(this.copyBannerTimer);
       this.copyBannerTimer = null;
     }
     this.setData({
       copyBannerVisible: true,
-      copyBannerText: COPY_BANNER_TEXT,
+      copyBannerText: text,
     });
     this.copyBannerTimer = setTimeout(() => {
       this.copyBannerTimer = null;
@@ -462,20 +600,15 @@ Page<DetailPageData, DetailPageCustom>({
     }, COPY_BANNER_DURATION_MS);
   },
 
-  copyLink(data) {
+  copyLink(data, bannerText) {
     if (!data) {
       return;
     }
     wx.setClipboardData({
       data,
       success: () => {
-        wx.hideToast({
-          fail: () => {
-            // Native toast may already be dismissed on some clients.
-          },
-        });
         if (this.isPageActive) {
-          this.showCopyBanner();
+          this.showCopyBanner(bannerText);
         }
       },
       fail: () => {
@@ -557,7 +690,7 @@ Page<DetailPageData, DetailPageCustom>({
     });
   },
 
-  applyScrubTouch(touch, canvas) {
+  applyScrubTouch(touch, canvas, withHaptic) {
     const series = this.trajectorySeries;
     if (!series || series.points.length < 2) {
       return;
@@ -577,55 +710,104 @@ Page<DetailPageData, DetailPageCustom>({
       series,
       localX,
       canvas.width,
+      canvas.paddingLeft,
     );
     if (nextIndex < 0 || nextIndex === this.activeTrajectoryIndex) {
       return;
     }
 
     this.activeTrajectoryIndex = nextIndex;
+    if (withHaptic) {
+      triggerLightHaptic();
+    }
     this.setData({
       trajectoryReadout: buildTrajectoryReadout(series.points[nextIndex]),
     });
     this.renderTrajectoryCanvas();
   },
 
-  scrubTrajectoryFromEvent(event) {
+  scrubTrajectoryFromTouch(touch, withHaptic) {
     const series = this.trajectorySeries;
     if (!series || series.points.length < 2) {
       return;
     }
 
-    const touch = (event.touches?.[0] ?? event.changedTouches?.[0]) as
-      | PendingScrubTouch
-      | undefined;
-    if (!touch) {
-      return;
-    }
-
     const canvas = this.cachedCanvas;
     if (!canvas) {
-      this.pendingScrubTouch = { x: touch.x, clientX: touch.clientX };
+      this.pendingScrubTouch = touch;
       this.renderTrajectoryCanvas();
       return;
     }
 
-    this.applyScrubTouch(touch, canvas);
+    this.applyScrubTouch(touch, canvas, withHaptic);
   },
 
   onTrajectoryTouchStart(event) {
-    this.scrubTrajectoryFromEvent(event);
+    const touch = extractTouchPoint(event);
+    if (!touch) {
+      return;
+    }
+    const startX = getTouchCoordX(touch);
+    const startY = getTouchCoordY(touch);
+    if (!Number.isFinite(startX) || !Number.isFinite(startY)) {
+      return;
+    }
+    this.scrubStartX = startX;
+    this.scrubStartY = startY;
+    this.scrubGestureState = "pending";
   },
 
   onTrajectoryTouchMove(event) {
-    this.scrubTrajectoryFromEvent(event);
+    if (this.scrubGestureState === "vertical" || this.scrubGestureState === "idle") {
+      return;
+    }
+    const touch = extractTouchPoint(event);
+    if (!touch) {
+      return;
+    }
+
+    if (this.scrubGestureState === "pending") {
+      const currentX = getTouchCoordX(touch);
+      const currentY = getTouchCoordY(touch);
+      if (!Number.isFinite(currentX) || !Number.isFinite(currentY)) {
+        return;
+      }
+      const dx = Math.abs(currentX - this.scrubStartX);
+      const dy = Math.abs(currentY - this.scrubStartY);
+      if (dy >= GESTURE_LOCK_THRESHOLD_PX && dy >= dx) {
+        this.scrubGestureState = "vertical";
+        return;
+      }
+      if (dx >= GESTURE_LOCK_THRESHOLD_PX && dx > dy * 1.2) {
+        this.scrubGestureState = "horizontal";
+      } else {
+        return;
+      }
+    }
+
+    if (this.scrubGestureState === "horizontal") {
+      this.scrubTrajectoryFromTouch(touch, true);
+    }
+  },
+
+  onTrajectoryTouchEnd() {
+    this.scrubGestureState = "idle";
+  },
+
+  onTrajectoryTap(event) {
+    const touch = extractTouchPoint(event);
+    if (!touch) {
+      return;
+    }
+    this.scrubTrajectoryFromTouch(touch, true);
   },
 
   onCopyUrl() {
-    this.copyLink(this.data.url);
+    this.copyLink(this.data.url, COPY_GITHUB_BANNER_TEXT);
   },
 
   onCopyHomepage() {
-    this.copyLink(this.data.homepage);
+    this.copyLink(this.data.homepage, COPY_HOMEPAGE_BANNER_TEXT);
   },
 
   async onToggleBookmark() {
@@ -786,7 +968,7 @@ Page<DetailPageData, DetailPageCustom>({
 
     const drawWithCached = (canvas: CachedCanvasState): void => {
       const dpr = wx.getWindowInfo().pixelRatio || 2;
-      drawTrajectoryChart(
+      canvas.paddingLeft = drawTrajectoryChart(
         canvas.node,
         canvas.width,
         canvas.height,
@@ -835,16 +1017,14 @@ Page<DetailPageData, DetailPageCustom>({
           width: result.width,
           height: result.height,
           left: typeof result.left === "number" ? result.left : 0,
+          paddingLeft: 48,
         };
         this.cachedCanvas = cached;
+        drawWithCached(cached);
         const pendingTouch = this.pendingScrubTouch;
         this.pendingScrubTouch = null;
-        const indexBeforeTouch = this.activeTrajectoryIndex;
         if (pendingTouch) {
-          this.applyScrubTouch(pendingTouch, cached);
-        }
-        if (this.activeTrajectoryIndex === indexBeforeTouch) {
-          drawWithCached(cached);
+          this.applyScrubTouch(pendingTouch, cached, false);
         }
       });
   },
@@ -885,9 +1065,15 @@ Page<DetailPageData, DetailPageCustom>({
       }
 
       this.loadedRepository = repository;
+      const description =
+        typeof repository.description === "string"
+          ? repository.description.trim()
+          : "";
+      const brief = repository.brief ?? null;
+
       void markRepositoryAsRead(repository.slug, {
         primaryLanguage: repository.primaryLanguage,
-        summary: repository.brief?.oneLinePositioning ?? null,
+        summary: brief?.oneLinePositioning ?? (description || null),
       }).catch((error) => {
         console.warn("Silent read-marker update failed:", error);
       });
@@ -899,18 +1085,19 @@ Page<DetailPageData, DetailPageCustom>({
       this.activeTrajectoryIndex =
         series.points.length >= 2 ? series.points.length - 1 : -1;
 
-      const { valueLabel, titleLabel, hasGain } = resolvePeriodGain(
+      const freshPlacements = getFreshActivePlacements(
+        repository,
+        latestCycleCapturedAt,
+      );
+      const { valueLabel, titleLabel, isLiveGain } = resolvePeriodGain(
         repository,
         this.activePeriod,
+        freshPlacements,
       );
       const hasOpenIssues = isNonNegativeFiniteNumber(repository.openIssues);
       const openIssuesLabel = hasOpenIssues
         ? formatCompactNumber(repository.openIssues)
         : "";
-      const freshPlacements = getFreshActivePlacements(
-        repository,
-        latestCycleCapturedAt,
-      );
       const activePlacements: DisplayActivePlacement[] = freshPlacements.map(
         (placement) => ({
           boardKey: placement.boardKey,
@@ -922,12 +1109,8 @@ Page<DetailPageData, DetailPageCustom>({
 
       const primaryLanguageScope =
         resolveTrackedLanguageScope(repository.primaryLanguage) ?? "";
-      const description =
-        typeof repository.description === "string"
-          ? repository.description.trim()
-          : "";
-      const brief = repository.brief ?? null;
       const showOriginalDescription = Boolean(brief && description);
+      const displayTags = resolveDisplayTags(brief, repository.topics ?? []);
 
       const rankedTimestamp = repository.latestRankedAt ?? repository.updatedAt;
       const agePill = formatRepositoryAgePill(repository.createdAt, now);
@@ -970,11 +1153,11 @@ Page<DetailPageData, DetailPageCustom>({
           description,
           showOriginalDescription,
           brief,
-          markedAsRead: true,
+          displayTags,
           totalStarsLabel: formatCompactNumber(repository.totalStars),
           forksLabel: formatCompactNumber(repository.forks),
           periodGainValueLabel: valueLabel,
-          hasPeriodGain: hasGain,
+          isLivePeriodGain: isLiveGain,
           periodGainTitleLabel: titleLabel,
           hasOpenIssues,
           openIssuesLabel,

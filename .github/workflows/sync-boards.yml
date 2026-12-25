@@ -1,9 +1,8 @@
 name: Sync GitHub Trending Boards
 
 on:
-  schedule:
-    # Twice daily at 08:00 and 20:00 UTC+8 (00:00 and 12:00 UTC)
-    - cron: "0 0,12 * * *"
+  # Triggered on time by Cloudflare Workers Cron (workers/sync-scheduler, 07:50 & 19:50 UTC+8)
+  # via GitHub Actions workflow_dispatch API to avoid GitHub schedule queue delays.
   workflow_dispatch: {}
 
 concurrency:

@@ -6,6 +6,8 @@
   "usingComponents": {
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-empty": "tdesign-miniprogram/empty/empty",
-    "t-button": "tdesign-miniprogram/button/button"
+    "t-button": "tdesign-miniprogram/button/button",
+    "language-sheet": "../../components/language-sheet/index",
+    "shelf-sheet": "../../components/shelf-sheet/index"
   }
 }

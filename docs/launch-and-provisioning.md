@@ -99,7 +99,8 @@
    - `board_latest` 中已生成 `daily:all`、`weekly:all`、`monthly:all`、`daily:python` 等文档；首日冷启动时 `isColdStart: true`（在次日产生基线快照前自动隐藏 `NEW` 与排名波动标签）。
    - `snapshots` 中每次运行都会写入一条细粒度快照（`isDailyArchive: false`），并同步更新当天 UTC+8 归档文档（`isDailyArchive: true`，`_id: "<boardKey>#YYYY-MM-DD"`）；当日文档会在北京时间 20:00 运行后定稿永久留存。
    - `repositories` 中已生成规范化的 `owner__name` 文档，包含 `brief`（90 天缓存、README 截断 2,000 字符）、`searchText`、`searchTokens`、`latestRankedAt` 与 `trajectory`。
-4. 确认定时任务按每日两次（北京时间 08:00 与 20:00）自动调度（`cron: "0 0,12 * * *"`）。
+4. **配置 Cloudflare Workers 准点定时触发器**（替代 GitHub Actions 自带 `schedule` 整点排队延迟）：
+   - 按 [`workers/sync-scheduler/README.md`](../workers/sync-scheduler/README.md) 创建仅含 `Actions: Read and write` 权限的 Fine-grained PAT，写入 `GITHUB_TOKEN` Secret 并部署 Worker（`crons = ["50 11,23 * * *"]`，对应北京时间 `07:50` 与 `19:50` 提前 10 分钟触发，确保 `08:00` 与 `20:00` 准时落库且晚间归档不跨日）。
 
 ---
 

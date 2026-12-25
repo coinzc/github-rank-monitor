@@ -1,4 +1,4 @@
-<view class="bookmarks-page {{undoVisible ? 'bookmarks-page--has-undo' : ''}}">
+<view class="bookmarks-page {{themeClass}} {{undoVisible ? 'bookmarks-page--has-undo' : ''}}">
   <!-- Seamless Polar Masthead -->
   <view
     class="polar-masthead bookmarks-masthead"
@@ -14,7 +14,7 @@
       <text
         wx:if="{{status === 'ready' && rankedCount > 0}}"
         class="num masthead-badge masthead-badge--gold"
-      >● {{rankedCount}} 个在榜</text>
+      >{{rankedCount}} 个在榜</text>
     </view>
 
     <!-- 3-Cell Recessed Portfolio Telemetry Deck -->
@@ -41,12 +41,20 @@
           class="num portfolio-value {{totalWitnessedStarsDelta > 0 ? 'portfolio-value--gold' : ''}}"
         >{{totalWitnessedDeltaLabel}}</text>
         <text class="portfolio-label">累计见证涨星</text>
+        <text
+          wx:if="{{totalWitnessedStarsDelta === 0}}"
+          class="portfolio-subhint"
+        >待下次同步更新</text>
       </view>
     </view>
 
-    <view class="bookmarks-toolbar" wx:if="{{status === 'ready' && totalCount > 0}}">
+    <!-- Progressive Disclosure: Hide search bar for lean 1-3 bookmark libraries -->
+    <view
+      class="bookmarks-toolbar"
+      wx:if="{{status === 'ready' && showManagementTools}}"
+    >
       <view class="search-input-box bookmarks-search">
-        <view class="icon-search" />
+        <view class="ui-icon ui-icon--sm ui-icon--search bookmarks-search-icon" />
         <input
           class="search-input"
           type="text"
@@ -60,6 +68,8 @@
           class="search-clear"
           wx:if="{{keyword}}"
           hover-class="press-chip"
+          aria-role="button"
+          aria-label="清空搜索词"
           bind:tap="onClearKeyword"
         >
           清空
@@ -68,40 +78,52 @@
       <text class="num bookmark-count" wx:if="{{hasActiveFilter}}">{{bookmarks.length}}/{{totalCount}}</text>
     </view>
 
-    <!-- Horizontal Preset Tactical Shelf Filter Pills -->
-    <scroll-view
+    <!-- Horizontal Preset Tactical Shelf Filter Pills with Right-Edge Fade Mask -->
+    <view
       wx:if="{{status === 'ready' && totalCount > 0}}"
-      class="shelf-filter-scroll"
-      scroll-x
-      enhanced
-      show-scrollbar="{{false}}"
+      class="shelf-filter-wrap"
     >
-      <view class="shelf-filter-list">
-        <view
-          wx:for="{{shelfTabs}}"
-          wx:key="value"
-          class="shelf-filter-pill shelf-filter-pill--{{item.value}} {{selectedShelf === item.value ? 'shelf-filter-pill--active' : ''}}"
-          hover-class="press-chip"
-          data-shelf="{{item.value}}"
-          bind:tap="onSelectShelfFilter"
-        >
-          <view wx:if="{{item.iconName}}" class="ui-icon ui-icon--{{item.iconName}} shelf-filter-pill__icon" />
-          <text class="shelf-filter-pill__label">{{item.label}}</text>
-          <text class="num shelf-filter-pill__count">{{item.count}}</text>
+      <scroll-view
+        class="shelf-filter-scroll"
+        scroll-x
+        enhanced
+        show-scrollbar="{{false}}"
+      >
+        <view class="shelf-filter-list">
+          <view
+            wx:for="{{shelfTabs}}"
+            wx:key="value"
+            class="shelf-filter-pill shelf-filter-pill--{{item.value}} {{selectedShelf === item.value ? 'shelf-filter-pill--active' : ''}}"
+            hover-class="press-chip"
+            aria-role="tab"
+            aria-selected="{{selectedShelf === item.value}}"
+            data-shelf="{{item.value}}"
+            bind:tap="onSelectShelfFilter"
+          >
+            <view wx:if="{{item.iconName}}" class="ui-icon ui-icon--{{item.iconName}} shelf-filter-pill__icon" />
+            <text class="shelf-filter-pill__label">{{item.label}}</text>
+            <text class="num shelf-filter-pill__count">{{item.count}}</text>
+          </view>
         </view>
-      </view>
-    </scroll-view>
+      </scroll-view>
+      <view class="shelf-filter-fade" />
+    </view>
   </view>
 
-  <!-- Flush Bookmark 3-Way Sort HUD Bar -->
-  <view class="bookmark-sort-bar" wx:if="{{status === 'ready' && totalCount > 0}}">
+  <!-- Progressive Disclosure: Flush 3-Way Sort HUD Bar shown once >= 4 bookmarks or filtered -->
+  <view
+    class="bookmark-sort-bar"
+    wx:if="{{status === 'ready' && showManagementTools}}"
+  >
     <text class="bookmark-sort-label">排序方式</text>
-    <view class="astral-well bookmark-sort-seg">
+    <view class="astral-well bookmark-sort-seg" aria-role="tablist">
       <view
         wx:for="{{sortOptions}}"
         wx:key="mode"
         class="bookmark-sort-item {{sortMode === item.mode ? 'bookmark-sort-item--active' : ''}}"
         hover-class="press-chip"
+        aria-role="tab"
+        aria-selected="{{sortMode === item.mode}}"
         data-mode="{{item.mode}}"
         bind:tap="onSelectSortMode"
       >
@@ -115,9 +137,20 @@
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
-    <t-empty icon="error-circle" description="{{errorMessage}}" />
-    <view class="action-wrap">
-      <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap state-card__icon-wrap--error">
+        <view class="ui-icon ui-icon--xl ui-icon--alert" />
+      </view>
+      <text class="state-card__title">收藏列表加载失败</text>
+      <text class="state-card__desc">{{errorMessage || '请检查网络连接后点击重试'}}</text>
+      <view class="state-card__actions">
+        <view
+          class="state-card__btn"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onRetry"
+        >重新加载</view>
+      </view>
     </view>
   </view>
 
@@ -167,6 +200,7 @@
       <view
         class="empty-guide-cta"
         hover-class="press-chip"
+        aria-role="button"
         bind:tap="onGoToBoard"
       >
         <text class="empty-guide-cta__text">去逛逛今日榜单</text>
@@ -176,9 +210,20 @@
   </view>
 
   <view class="state-container" wx:elif="{{bookmarks.length === 0}}">
-    <t-empty icon="search" description="{{emptyFilterDescription}}" />
-    <view class="action-wrap">
-      <t-button theme="light" size="small" bind:tap="onResetFilters">{{emptyFilterActionLabel}}</t-button>
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap">
+        <view class="ui-icon ui-icon--xl ui-icon--search" />
+      </view>
+      <text class="state-card__title">{{emptyFilterDescription}}</text>
+      <text class="state-card__desc">你可以切换跟进分组或清空关键词重新查看全部收藏</text>
+      <view class="state-card__actions">
+        <view
+          class="state-card__btn state-card__btn--ghost"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onResetFilters"
+        >{{emptyFilterActionLabel}}</view>
+      </view>
     </view>
   </view>
 
@@ -201,9 +246,25 @@
             <text class="eyebrow">{{item.owner}}/</text>
             <text class="repo-title">{{item.name}}</text>
           </view>
-          <view class="ranked-signal" wx:if="{{item.isCurrentlyRanked}}">
+
+          <!-- Tappable Active Board Placement Signal (jumps directly to target board) -->
+          <view
+            class="ranked-signal {{item.canJumpPlacement ? 'ranked-signal--tappable' : ''}}"
+            wx:if="{{item.isCurrentlyRanked}}"
+            hover-class="{{item.canJumpPlacement ? 'press-chip' : ''}}"
+            hover-stop-propagation="{{true}}"
+            aria-role="button"
+            aria-label="{{item.topPlacementLabel || '当前在榜'}}"
+            data-period="{{item.topPlacementPeriod || ''}}"
+            data-scope="{{item.topPlacementLanguageScope || ''}}"
+            catch:tap="onTapRankedPlacement"
+          >
             <view class="ranked-dot" />
             <text class="num ranked-label">{{item.topPlacementLabel || '当前在榜'}}</text>
+            <view
+              wx:if="{{item.canJumpPlacement}}"
+              class="ui-icon ui-icon--xs ui-icon--chevron-right ranked-arrow"
+            />
           </view>
         </view>
 
@@ -211,8 +272,12 @@
 
         <view
           class="bookmark-telemetry"
-          wx:if="{{item.hasStarGain || item.lastRankedNotice}}"
+          wx:if="{{item.isArchived || item.hasStarGain || item.lastRankedNotice}}"
         >
+          <view wx:if="{{item.isArchived}}" class="bookmark-archived-badge">
+            <view class="ui-icon ui-icon--xs ui-icon--archive" />
+            <text>已归档停更</text>
+          </view>
           <text
             wx:if="{{item.hasStarGain}}"
             class="num bookmark-delta-badge"
@@ -230,7 +295,12 @@
               class="lang-dot"
               style="background-color: {{item.languageColor}};"
             />
-            <text class="bookmark-meta-line">{{item.primaryLanguage ? item.primaryLanguage + ' · ' : ''}}★ {{item.totalStarsLabel}}</text>
+            <text class="bookmark-meta-lang" wx:if="{{item.primaryLanguage}}">{{item.primaryLanguage}}</text>
+            <text class="bookmark-meta-sep" wx:if="{{item.primaryLanguage}}">·</text>
+            <view class="bookmark-meta-stars">
+              <view class="ui-icon ui-icon--xs ui-icon--star bookmark-meta-star-icon" />
+              <text class="num bookmark-meta-line">{{item.totalStarsLabel}}</text>
+            </view>
           </view>
           <text wx:if="{{item.bookmarkedAtLabel}}" class="num saved-time">收藏于 {{item.bookmarkedAtLabel}}</text>
         </view>
@@ -240,34 +310,40 @@
             class="shelf-chip bookmark-shelf-chip shelf-chip--{{item.shelf}}"
             hover-class="press-chip"
             hover-stop-propagation="{{true}}"
+            aria-role="button"
+            aria-label="切换 {{item.slug}} 的跟进分组，当前为 {{item.shelfLabel}}"
             data-slug="{{item.slug}}"
             catch:tap="onOpenShelfSheet"
           >
             <view class="ui-icon ui-icon--{{item.shelfIconName}} shelf-chip__icon" />
             <text class="shelf-chip__text">{{item.shelfLabel}}</text>
-            <text class="shelf-chip__caret">▾</text>
+            <view class="ui-icon ui-icon--xs ui-icon--chevron-down shelf-chip__caret" />
           </view>
 
+          <!-- Low-profile Trash Icon Button with generous margin to prevent thumb-scroll mis-taps -->
           <view
-            class="remove-btn"
+            class="remove-icon-btn"
             hover-class="press-remove"
             hover-stop-propagation="{{true}}"
+            aria-role="button"
+            aria-label="移除收藏 {{item.slug}}"
             data-slug="{{item.slug}}"
             catch:tap="onRemoveBookmark"
           >
-            移除
+            <view class="ui-icon ui-icon--sm ui-icon--trash" />
           </view>
         </view>
       </view>
     </view>
   </view>
 
-  <!-- 5-Second Bottom Undo Snackbar for Deferred Bookmark Removal -->
+  <!-- 5-Second Bottom Undo Snackbar (preserved across brief tab switches) -->
   <view class="undo-bar" wx:if="{{undoVisible}}">
     <text class="undo-bar__message">{{undoMessage}}</text>
     <view
       class="undo-bar__action"
       hover-class="press-chip"
+      aria-role="button"
       bind:tap="onUndoRemoveBookmark"
     >撤销</view>
   </view>

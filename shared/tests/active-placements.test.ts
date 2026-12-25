@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   areActivePlacementsFresh,
   formatActivePlacementLabel,
+  formatBoardKeyLabel,
   getFreshActivePlacements,
   isPeriod,
   resolveTrackedLanguageScope,
@@ -163,6 +164,17 @@ describe("ActiveBoardPlacement sorting and freshness", () => {
         rank: 4,
       }),
     ).toBe("Jupyter 月榜 #04");
+  });
+
+  test("formats BoardKey attribution labels cleanly for trajectory readouts", () => {
+    expect(formatBoardKeyLabel("daily:all")).toBe("全语言日榜");
+    expect(formatBoardKeyLabel("weekly:all")).toBe("全语言周榜");
+    expect(formatBoardKeyLabel("monthly:all")).toBe("全语言月榜");
+    expect(formatBoardKeyLabel("daily:python")).toBe("Python 日榜");
+    expect(formatBoardKeyLabel("weekly:cpp")).toBe("C++ 周榜");
+    expect(formatBoardKeyLabel("monthly:jupyter-notebook")).toBe("Jupyter 月榜");
+    expect(formatBoardKeyLabel(undefined)).toBe("");
+    expect(formatBoardKeyLabel("invalid:board")).toBe("");
   });
 
   test("filters unrecognized future period or languageScope placements safely without throwing", () => {

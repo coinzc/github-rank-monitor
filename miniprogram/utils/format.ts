@@ -1,23 +1,57 @@
 import {
   NEWBORN_REPOSITORY_MAX_AGE_DAYS,
   computeRepositoryAgeDays,
+  diffUtc8DateKeys,
   formatGrowthPercentage,
   normalizeIsoTimestamp,
+  type DateKey,
 } from "@github-rank-monitor/shared";
 
 const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
+const WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 
 export function formatCompactNumber(count: number): string {
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1)}k`;
+  if (!Number.isFinite(count) || count <= 0) {
+    return "0";
   }
-  return String(count);
+
+  if (count >= 999_500) {
+    const millions = Math.round((count / 1_000_000) * 10) / 10;
+    return millions % 1 === 0 ? `${millions}M` : `${millions.toFixed(1)}M`;
+  }
+
+  if (count >= 99_950) {
+    return `${Math.round(count / 1000)}k`;
+  }
+
+  if (count >= 1000) {
+    const thousands = Math.round((count / 1000) * 10) / 10;
+    if (thousands >= 100) {
+      return `${Math.round(thousands)}k`;
+    }
+    return thousands % 1 === 0 ? `${thousands}k` : `${thousands.toFixed(1)}k`;
+  }
+
+  return String(Math.round(count));
 }
 
 export function formatGainCount(count: number): string {
-  return count.toLocaleString("en-US");
+  if (!Number.isFinite(count) || count <= 0) {
+    return "0";
+  }
+  if (count >= 10_000) {
+    return formatCompactNumber(count);
+  }
+  return Math.round(count).toLocaleString("en-US");
+}
+
+export function formatExactNumber(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) {
+    return "0";
+  }
+  return Math.round(count).toLocaleString("en-US");
 }
 
 export function formatSurgeRatio(ratio: number): string {
@@ -59,6 +93,49 @@ export function formatUtc8MonthDay(
     return "";
   }
   return `${pad2(utc8.getUTCMonth() + 1)}-${pad2(utc8.getUTCDate())}`;
+}
+
+export interface ArchiveDateMeta {
+  readonly monthKey: string;
+  readonly monthLabel: string;
+  readonly dayLabel: string;
+  readonly subLabel: string;
+}
+
+export function formatArchiveDateMeta(
+  dateKey: DateKey,
+  todayDateKey: DateKey,
+): ArchiveDateMeta {
+  const parts = dateKey.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return {
+      monthKey: dateKey.slice(0, 7),
+      monthLabel: dateKey.slice(0, 7),
+      dayLabel: dateKey,
+      subLabel: "",
+    };
+  }
+
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  const weekday = WEEKDAY_LABELS[utcDate.getUTCDay()] ?? "";
+  const diffDays = diffUtc8DateKeys(dateKey, todayDateKey);
+  let relativeLabel = weekday;
+  if (diffDays === 1) {
+    relativeLabel = `昨天 · ${weekday}`;
+  } else if (diffDays === 2) {
+    relativeLabel = `前天 · ${weekday}`;
+  }
+
+  return {
+    monthKey: `${year}-${pad2(month)}`,
+    monthLabel: `${year} 年 ${month} 月`,
+    dayLabel: `${pad2(month)}-${pad2(day)}`,
+    subLabel: relativeLabel,
+  };
 }
 
 export function formatRepositoryAgePill(

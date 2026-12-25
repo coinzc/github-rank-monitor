@@ -1,207 +1,205 @@
-<view class="board-page">
-  <!-- Sticky Capsule-Aligned Brand Header -->
-  <view
-    class="board-nav-sticky"
-    style="padding-top: {{navTopPx}}px; height: {{navBarBottomPx}}px;"
-  >
+<view class="board-page {{themeClass}}">
+  <!-- Unified Sticky Shell: Fixed-Height Primary Masthead + Zero-Reflow Overlay Subbar -->
+  <view class="board-sticky-shell">
     <view
-      class="masthead-bar board-masthead-bar"
-      style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
+      class="polar-masthead board-masthead-primary {{isSweeping ? 'scope--sweeping' : ''}}"
+      style="padding-top: {{navTopPx}}px;"
     >
-      <view class="masthead-brand">
-        <view class="radar-live-dot" />
-        <text class="masthead-title">星标雷达</text>
-        <text class="masthead-subtitle">GitHub 热门开源追踪</text>
-        <text wx:if="{{selectedDate}}" class="masthead-archive-note">· 归档</text>
-      </view>
-    </view>
-  </view>
-
-  <!-- Scrollable Masthead Controls: Period Rocker, Search & Sync Cadence -->
-  <view class="polar-masthead board-masthead-body {{isSweeping ? 'scope--sweeping' : ''}}">
-    <view class="scope__sweep" />
-
-    <view class="scope-toolbar">
-      <view class="astral-well period-seg">
+      <view class="scope__sweep" />
+      <view class="board-nav-inner">
         <view
-          wx:for="{{periodOptions}}"
-          wx:key="period"
-          class="period-seg__item {{activePeriod === item.period ? 'period-seg__item--active' : ''}}"
-          hover-class="{{activePeriod === item.period ? '' : 'press-chip'}}"
-          data-period="{{item.period}}"
-          bind:tap="onSelectPeriod"
-        >{{item.label}}</view>
-      </view>
-
-      <view
-        class="astral-well scope-search"
-        hover-class="press-chip"
-        bind:tap="onOpenSearch"
-      >
-        <view class="ui-icon ui-icon--sm ui-icon--search scope-search-icon" />
-        <text class="scope-search-text">搜索收录仓库</text>
-      </view>
-    </view>
-
-    <view class="masthead-meta-row" wx:if="{{updatedLabel}}">
-      <text class="masthead-meta-scope">{{activePeriodLabel}} · {{activeLanguageLabel}}{{activeSortMode !== 'official' ? ' · ' + activeSortLabel : ''}}</text>
-      <view
-        class="masthead-sync-trigger"
-        hover-class="press-chip"
-        bind:tap="onTapScanTime"
-      >
-        <text class="num masthead-sync-time">更新于 {{updatedLabel}}</text>
-        <text class="masthead-sync-info">ⓘ</text>
-      </view>
-    </view>
-  </view>
-
-  <!-- Sticky Controls: Language Scope Strip + Multi-Select Filters & Exclusive Sort Lenses -->
-  <view
-    class="board-sticky-controls"
-    style="top: {{navBarBottomPx}}px;"
-  >
-    <!-- Language Scope Horizontal Strip with Right-Edge Fade Mask & Quick-Settings Shortcut -->
-    <view class="language-strip">
-      <view class="language-scroll-wrap">
-        <scroll-view
-          class="language-scroll"
-          scroll-x="{{true}}"
-          scroll-into-view="{{languageScrollIntoView}}"
-          enhanced="{{true}}"
-          show-scrollbar="{{false}}"
+          class="masthead-bar board-masthead-bar"
+          style="height: {{navHeightPx}}px; padding-right: {{capsuleRightPx}}px;"
         >
-          <view class="language-list">
+          <view class="masthead-brand">
+            <view class="radar-live-dot" />
+            <text class="masthead-title">星标雷达</text>
+            <text wx:if="{{selectedDate}}" class="masthead-archive-note">· 归档</text>
             <view
-              wx:for="{{languageOptions}}"
-              wx:key="scope"
-              id="lang-{{item.scope}}"
-              class="language-pill {{activeLanguageScope === item.scope ? 'language-pill--active' : ''}}"
+              wx:elif="{{updatedLabel}}"
+              class="masthead-sync-pill"
               hover-class="press-chip"
-              data-scope="{{item.scope}}"
-              bind:tap="onSelectLanguageScope"
+              aria-role="button"
+              aria-label="查看更新节奏说明，最新更新于 {{updatedLabel}}"
+              bind:tap="onTapScanTime"
             >
-              <text wx:if="{{item.scope === 'all'}}" class="language-pill__star">✦</text>
-              <view
-                wx:else
-                class="lang-dot"
-                style="background-color: {{item.dotColor}};"
-              />
-              <text>{{item.label}}</text>
+              <text class="num masthead-sync-time">{{updatedLabel}}</text>
+              <view class="ui-icon ui-icon--xs ui-icon--info masthead-sync-info" />
             </view>
+            <text wx:else class="masthead-subtitle">GitHub 热门开源榜单</text>
           </view>
-        </scroll-view>
-        <view class="language-scroll-fade" />
+        </view>
       </view>
 
-      <view
-        class="language-settings-btn"
-        hover-class="press-chip"
-        bind:tap="onOpenLanguageSettings"
-        aria-label="管理置顶语言"
-      >
-        <view class="ui-icon ui-icon--sliders language-settings-icon" />
+      <!-- Primary Sticky Controls inside Polar Masthead -->
+      <view class="board-controls-inner">
+        <!-- Primary Sticky Row 1: High-Frequency Period Rocker + Search Trigger -->
+        <view class="primary-toolbar">
+          <view class="astral-well period-seg" aria-role="tablist">
+            <view
+              wx:for="{{periodOptions}}"
+              wx:key="period"
+              class="period-seg__item {{activePeriod === item.period ? 'period-seg__item--active' : ''}}"
+              hover-class="{{activePeriod === item.period ? '' : 'press-chip'}}"
+              aria-role="tab"
+              aria-selected="{{activePeriod === item.period}}"
+              data-period="{{item.period}}"
+              bind:tap="onSelectPeriod"
+            >{{item.label}}</view>
+          </view>
+
+          <view
+            class="astral-well scope-search"
+            hover-class="press-chip"
+            aria-role="button"
+            aria-label="搜索收录仓库"
+            bind:tap="onOpenSearch"
+          >
+            <view class="ui-icon ui-icon--sm ui-icon--search scope-search-icon" />
+            <text class="scope-search-text">搜索仓库</text>
+          </view>
+        </view>
+
+        <!-- Primary Sticky Row 2: Language Scope Strip + In-Page All-Languages Drawer Trigger -->
+        <view class="language-strip">
+          <view class="language-scroll-wrap">
+            <scroll-view
+              class="language-scroll"
+              scroll-x="{{true}}"
+              scroll-into-view="{{languageScrollIntoView}}"
+              enhanced="{{true}}"
+              show-scrollbar="{{false}}"
+            >
+              <view class="language-list">
+                <view
+                  wx:for="{{languageOptions}}"
+                  wx:key="scope"
+                  id="lang-{{item.scope}}"
+                  class="language-pill {{activeLanguageScope === item.scope ? 'language-pill--active' : ''}}"
+                  hover-class="press-chip"
+                  aria-role="tab"
+                  aria-selected="{{activeLanguageScope === item.scope}}"
+                  data-scope="{{item.scope}}"
+                  bind:tap="onSelectLanguageScope"
+                >
+                  <view
+                    wx:if="{{item.scope === 'all'}}"
+                    class="ui-icon ui-icon--xs ui-icon--spark language-pill__spark"
+                  />
+                  <view
+                    wx:else
+                    class="lang-dot"
+                    style="background-color: {{item.dotColor}};"
+                  />
+                  <text>{{item.label}}</text>
+                </view>
+              </view>
+            </scroll-view>
+            <view class="language-scroll-fade" />
+          </view>
+
+          <view
+            class="language-drawer-btn"
+            hover-class="press-chip"
+            aria-role="button"
+            aria-label="展开全部编程语言"
+            bind:tap="onOpenLanguageSheet"
+          >
+            <view class="ui-icon ui-icon--sm ui-icon--grid language-drawer-icon" />
+          </view>
+        </view>
       </view>
     </view>
 
-    <!-- Compact Multi-Select Boolean Filters & Real Historical Archive Trigger -->
-    <view class="filter-bar">
-      <view class="filter-toggles">
-        <view
-          class="filter-toggle filter-toggle--new {{newOnly ? 'filter-toggle--new-active' : ''}}"
-          hover-class="press-chip"
-          bind:tap="onToggleNewOnly"
-        >
-          <view class="filter-check {{newOnly ? 'filter-check--gold' : ''}}">
-            <view wx:if="{{newOnly}}" class="ui-icon ui-icon--check filter-check__icon" />
+    <!-- Zero-Reflow GPU-Translated Secondary Bar (never mutates document scrollHeight) -->
+    <view class="board-subbar-viewport {{subbarCollapsed ? 'board-subbar-viewport--collapsed' : ''}}">
+      <view
+        id="board-subbar"
+        class="board-subbar {{subbarCollapsed ? 'board-subbar--collapsed' : ''}}"
+      >
+        <view class="lens-bar">
+          <view class="astral-well lens-seg" aria-role="tablist">
+            <view
+              wx:for="{{sortOptions}}"
+              wx:key="mode"
+              class="lens-seg__item {{activeSortMode === item.mode ? 'lens-seg__item--active' : ''}}"
+              hover-class="{{activeSortMode === item.mode ? '' : 'press-chip'}}"
+              aria-role="tab"
+              aria-selected="{{activeSortMode === item.mode}}"
+              data-mode="{{item.mode}}"
+              bind:tap="onSelectSortMode"
+            >{{item.label}}</view>
           </view>
-          <text class="num">新上榜{{newEntryCount > 0 ? ' ' + newEntryCount : ''}}</text>
+
+          <view
+            class="lens-help-trigger {{showSortExplainer ? 'lens-help-trigger--active' : ''}}"
+            hover-class="press-chip"
+            aria-role="button"
+            aria-label="查看排序规则说明"
+            bind:tap="onToggleSortExplainer"
+          >
+            <view class="ui-icon ui-icon--sm ui-icon--help lens-help-icon" />
+          </view>
         </view>
 
-        <view
-          class="filter-toggle {{hideRead ? 'filter-toggle--active' : ''}}"
-          hover-class="press-chip"
-          bind:tap="onToggleHideRead"
-        >
-          <view class="filter-check {{hideRead ? 'filter-check--cobalt' : ''}}">
-            <view wx:if="{{hideRead}}" class="ui-icon ui-icon--check filter-check__icon" />
+        <view class="filter-bar">
+          <view class="filter-toggles">
+            <view
+              class="filter-toggle filter-toggle--new {{newOnly ? 'filter-toggle--new-active' : ''}}"
+              hover-class="press-chip"
+              aria-role="checkbox"
+              aria-checked="{{newOnly}}"
+              bind:tap="onToggleNewOnly"
+            >
+              <view class="filter-check {{newOnly ? 'filter-check--gold' : ''}}">
+                <view wx:if="{{newOnly}}" class="ui-icon ui-icon--check filter-check__icon" />
+              </view>
+              <text class="num">新上榜{{newEntryCount > 0 ? ' ' + newEntryCount : ''}}</text>
+            </view>
+
+            <view
+              class="filter-toggle {{hideRead ? 'filter-toggle--active' : ''}}"
+              hover-class="press-chip"
+              aria-role="checkbox"
+              aria-checked="{{hideRead}}"
+              bind:tap="onToggleHideRead"
+            >
+              <view class="filter-check {{hideRead ? 'filter-check--cobalt' : ''}}">
+                <view wx:if="{{hideRead}}" class="ui-icon ui-icon--check filter-check__icon" />
+              </view>
+              <text>隐藏已读</text>
+            </view>
+
+            <view
+              wx:if="{{newOnly || hideRead}}"
+              class="filter-reset-btn"
+              hover-class="press-chip"
+              aria-role="button"
+              bind:tap="onResetFilters"
+            >重置</view>
           </view>
-          <text>隐藏已读</text>
+
+          <view
+            class="num date-trigger {{selectedDate ? 'date-trigger--active' : ''}}"
+            hover-class="press-chip"
+            aria-role="button"
+            aria-label="切换历史归档日期"
+            bind:tap="onOpenArchiveSheet"
+          >
+            <view class="ui-icon ui-icon--sm ui-icon--calendar date-trigger__icon" />
+            <text>{{selectedDate ? selectedDate : '归档'}}</text>
+            <view class="ui-icon ui-icon--xs ui-icon--chevron-down date-trigger__caret" />
+          </view>
         </view>
-
-        <view
-          wx:if="{{newOnly || hideRead}}"
-          class="filter-reset-btn"
-          hover-class="press-chip"
-          bind:tap="onResetFilters"
-        >重置</view>
-      </view>
-
-      <view
-        class="num date-trigger {{selectedDate ? 'date-trigger--active' : ''}}"
-        hover-class="press-chip"
-        bind:tap="onOpenArchiveSheet"
-      >
-        <view class="ui-icon ui-icon--sm ui-icon--calendar date-trigger__icon" />
-        <text>{{selectedDate ? selectedDate : '历史归档'}} ▾</text>
-      </view>
-    </view>
-
-    <!-- Exclusive Tri-Lens Sort Switcher & Official Order Explainer Trigger -->
-    <view class="lens-bar">
-      <view class="astral-well lens-seg">
-        <view
-          wx:for="{{sortOptions}}"
-          wx:key="mode"
-          class="lens-seg__item {{activeSortMode === item.mode ? 'lens-seg__item--active' : ''}}"
-          hover-class="{{activeSortMode === item.mode ? '' : 'press-chip'}}"
-          data-mode="{{item.mode}}"
-          bind:tap="onSelectSortMode"
-        >{{item.label}}</view>
-      </view>
-
-      <view
-        class="lens-help-trigger {{showSortExplainer ? 'lens-help-trigger--active' : ''}}"
-        hover-class="press-chip"
-        bind:tap="onToggleSortExplainer"
-      >
-        <text class="lens-help-icon">?</text>
-        <text>说明</text>
       </view>
     </view>
   </view>
 
-  <!-- Toggleable Official Order Explanation Popover -->
-  <view class="explainer-wrap" wx:if="{{showSortExplainer}}">
-    <view class="astral-card sort-explainer">
-      <view class="sort-explainer__head">
-        <text class="sort-explainer__title">为什么高涨星仓库有时排在后面？</text>
-        <view
-          class="sort-explainer__close"
-          hover-class="press-chip"
-          bind:tap="onCloseSortExplainer"
-        >收起</view>
-      </view>
-      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量或黑马倍率排位，而是综合四类热度信号：</text>
-      <view class="sort-explainer__factors">
-        <text class="sort-explainer__factor">· 短窗增速：近几小时的即时星标爆发权重高于整段累计</text>
-        <text class="sort-explainer__factor">· 时效衰减：越接近当前时刻的新增关注权重越高</text>
-        <text class="sort-explainer__factor">· 活跃加权：综合 Fork、代码提交与社区讨论等活跃信号</text>
-        <text class="sort-explainer__factor">· 防刷修正：对异常集中加星或低权重账号做降权处理</text>
-      </view>
-      <text class="sort-explainer__lens-note">「涨星最多」按当前周期净增星标直排；「黑马倍率」按增量占前期基数比例（基数保底 100 星）凸显黑马新秀。</text>
-      <view class="sort-explainer__actions">
-        <view
-          wx:for="{{explainerJumpOptions}}"
-          wx:key="mode"
-          class="explainer-jump-btn {{item.mode === 'surgeRatio' ? 'explainer-jump-btn--surge' : ''}} {{activeSortMode === item.mode ? 'explainer-jump-btn--active' : ''}}"
-          hover-class="press-chip"
-          data-mode="{{item.mode}}"
-          bind:tap="onSelectSortMode"
-        >{{activeSortMode === item.mode ? '当前：' + item.label : '切到「' + item.label + '」'}}</view>
-      </view>
-    </view>
-  </view>
+  <!-- Constant-Height Flow Spacer matching #board-subbar resting height -->
+  <view
+    class="board-subbar-spacer"
+    style="{{subbarHeightPx > 0 ? 'height: ' + subbarHeightPx + 'px;' : ''}}"
+  />
 
   <!-- Historical Archive Stepping & Return Banner -->
   <view class="history-banner-wrap" wx:if="{{selectedDate}}">
@@ -213,54 +211,64 @@
         <view
           class="history-step-btn {{previousArchiveDate ? '' : 'history-step-btn--disabled'}}"
           hover-class="{{previousArchiveDate ? 'press-chip' : ''}}"
+          aria-role="button"
           bind:tap="onStepPreviousArchive"
-        >‹ 前一期</view>
+        >
+          <view class="ui-icon ui-icon--xs ui-icon--chevron-left" />
+          <text>前一期</text>
+        </view>
         <view
           class="history-step-btn {{nextArchiveDate ? '' : 'history-step-btn--disabled'}}"
           hover-class="{{nextArchiveDate ? 'press-chip' : ''}}"
+          aria-role="button"
           bind:tap="onStepNextArchive"
-        >后一期 ›</view>
+        >
+          <text>后一期</text>
+          <view class="ui-icon ui-icon--xs ui-icon--chevron-right" />
+        </view>
         <view
           class="history-return-btn"
           hover-class="press-chip"
+          aria-role="button"
           bind:tap="onReturnToToday"
         >返回最新</view>
       </view>
     </view>
   </view>
 
-  <!-- Collapsible Observatory Pulse Summary Bar & Expanded Insights -->
+  <!-- Collapsible Observatory Pulse Summary Bar (auto-hidden when filtered list is empty) -->
   <view
     class="pulse-wrap"
-    wx:if="{{status === 'ready' && observatoryPulse}}"
+    wx:if="{{status === 'ready' && entries.length > 0 && observatoryPulse}}"
   >
     <view class="astral-card pulse-card {{pulseExpanded && observatoryPulse.hasExpandableDetails ? 'pulse-card--expanded' : ''}}">
-      <!-- Default Collapsed Single-Line Summary Bar (~72rpx) -->
       <view
         class="pulse-summary-bar"
         hover-class="{{observatoryPulse.hasExpandableDetails ? 'press-chip' : ''}}"
+        aria-role="button"
+        aria-label="{{pulseExpanded ? '收起态势与异动详情' : '展开态势与异动详情'}}"
         bind:tap="onTogglePulseExpanded"
       >
         <view class="pulse-summary-main">
-          <text class="pulse-summary-prefix">{{selectedDate ? activePeriodLabel : gainUnitLabel}}共涨</text>
-          <text class="pulse-summary-star">★</text>
+          <text class="pulse-summary-prefix">{{selectedDate ? archiveGainUnitLabel : gainUnitLabel}}共涨</text>
+          <view class="ui-icon ui-icon--xs ui-icon--star pulse-summary-star" />
           <text class="num pulse-summary-gain">+{{observatoryPulse.totalStarsGainedLabel}}</text>
-          <text wx:if="{{observatoryPulse.topGainSlug}}" class="pulse-summary-sep">·</text>
-          <text wx:if="{{observatoryPulse.topGainSlug}}" class="pulse-summary-leader">涨星榜首 {{observatoryPulse.topGainSlug}}</text>
+          <text wx:if="{{observatoryPulse.hasExpandableDetails}}" class="pulse-summary-sep">·</text>
+          <text wx:if="{{observatoryPulse.hasExpandableDetails}}" class="pulse-summary-hint">{{pulseExpanded ? '榜单异动与语言分布' : '展开异动与语言占比'}}</text>
         </view>
         <view class="pulse-toggle" wx:if="{{observatoryPulse.hasExpandableDetails}}">
           <text class="pulse-toggle-text">{{pulseExpanded ? '收起' : '展开'}}</text>
-          <view class="ui-icon ui-icon--sm ui-icon--chevron-down pulse-toggle-icon {{pulseExpanded ? 'pulse-toggle-icon--expanded' : ''}}" />
+          <view class="ui-icon ui-icon--xs ui-icon--chevron-down pulse-toggle-icon {{pulseExpanded ? 'pulse-toggle-icon--expanded' : ''}}" />
         </view>
       </view>
 
-      <!-- Expanded Body: Stars-Gained-Weighted Language Bar & Standout Detail Cards -->
+      <!-- Expanded Body: Stars-Gained-Weighted Language Bar & Full-Width Beacon Rows -->
       <view class="pulse-expanded-body" wx:if="{{pulseExpanded && observatoryPulse.hasExpandableDetails}}">
         <view
           class="pulse-lang-section"
           wx:if="{{observatoryPulse.languageShares.length > 0}}"
         >
-          <text class="pulse-lang-caption">{{observatoryPulse.isStarsWeighted ? '语言涨星贡献占比（点击筛选语言）' : '语言上榜数量占比（点击筛选语言）'}}</text>
+          <text class="pulse-lang-caption">{{observatoryPulse.isStarsWeighted ? '语言涨星贡献占比（点击直达该语言榜）' : '语言上榜数量占比（点击直达该语言榜）'}}</text>
           <view class="pulse-lang-bar">
             <block
               wx:for="{{observatoryPulse.languageShares}}"
@@ -295,27 +303,31 @@
           </view>
         </view>
 
-        <!-- Monochrome-Icon Standout Cards Navigating Directly to Repository Detail -->
+        <!-- Full-Width Standout Rows (no 3-column text truncation) -->
         <view
-          class="pulse-beacons pulse-beacons--{{observatoryPulse.beacons.length}}"
+          class="pulse-beacon-rows"
           wx:if="{{observatoryPulse.beacons.length > 0}}"
         >
           <view
             wx:for="{{observatoryPulse.beacons}}"
             wx:key="kind"
-            class="pulse-beacon pulse-beacon--{{item.kind}}"
+            class="pulse-beacon-row pulse-beacon-row--{{item.kind}}"
             hover-class="press-chip"
+            aria-role="button"
+            aria-label="{{item.badge}}：{{item.slug}}，{{item.metricLabel}}"
             data-slug="{{item.slug}}"
             bind:tap="onTapRankEntry"
           >
-            <view class="pulse-beacon__head">
-              <view class="ui-icon ui-icon--sm ui-icon--{{item.iconName}} pulse-beacon__icon" />
-              <text class="pulse-beacon__badge">{{item.badge}}</text>
+            <view class="pulse-beacon-row__left">
+              <view class="pulse-beacon-row__tag">
+                <view class="ui-icon ui-icon--xs ui-icon--{{item.iconName}} pulse-beacon-row__icon" />
+                <text class="pulse-beacon-row__badge">{{item.badge}}</text>
+              </view>
+              <text class="mono pulse-beacon-row__slug">{{item.slug}}</text>
             </view>
-            <text class="num pulse-beacon__metric">{{item.metricLabel}}</text>
-            <view class="pulse-beacon__foot">
-              <text class="pulse-beacon__name">{{item.name}}</text>
-              <view class="ui-icon ui-icon--sm ui-icon--chevron-right pulse-beacon__arrow" />
+            <view class="pulse-beacon-row__right">
+              <text class="num pulse-beacon-row__metric">{{item.metricLabel}}</text>
+              <view class="ui-icon ui-icon--xs ui-icon--chevron-right pulse-beacon-row__arrow" />
             </view>
           </view>
         </view>
@@ -323,22 +335,44 @@
     </view>
   </view>
 
-  <!-- Loading / Error / Empty states -->
+  <!-- Loading / Unified Astral Error / Empty States -->
   <view class="state-container" wx:if="{{status === 'loading'}}">
     <t-loading theme="circular" size="48rpx" text="正在加载榜单..." layout="vertical" />
   </view>
 
   <view class="state-container" wx:elif="{{status === 'error'}}">
-    <t-empty icon="error-circle" description="{{errorMessage}}" />
-    <view class="action-wrap">
-      <t-button theme="primary" size="small" bind:tap="onRetry">重新加载</t-button>
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap state-card__icon-wrap--error">
+        <view class="ui-icon ui-icon--xl ui-icon--alert" />
+      </view>
+      <text class="state-card__title">榜单加载失败</text>
+      <text class="state-card__desc">{{errorMessage || '网络波动导致读取失败，请稍后重试'}}</text>
+      <view class="state-card__actions">
+        <view
+          class="state-card__btn"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onRetry"
+        >重新加载</view>
+      </view>
     </view>
   </view>
 
   <view class="state-container" wx:elif="{{status === 'empty'}}">
-    <t-empty icon="info-circle" description="{{emptyMessage}}" />
-    <view class="action-wrap" wx:if="{{selectedDate}}">
-      <t-button theme="primary" size="small" bind:tap="onReturnToToday">返回最新榜单</t-button>
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap">
+        <view class="ui-icon ui-icon--xl ui-icon--radar" />
+      </view>
+      <text class="state-card__title">{{emptyMessage}}</text>
+      <text class="state-card__desc">每日 08:00 与 20:00（UTC+8）自动同步最新热门开源榜单</text>
+      <view class="state-card__actions" wx:if="{{selectedDate}}">
+        <view
+          class="state-card__btn"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onReturnToToday"
+        >返回最新榜单</view>
+      </view>
     </view>
   </view>
 
@@ -346,13 +380,24 @@
     class="state-container"
     wx:elif="{{entries.length === 0 && (newOnly || hideRead)}}"
   >
-    <t-empty icon="info-circle" description="{{filteredEmptyMessage}}" />
-    <view class="action-wrap">
-      <t-button theme="light" size="small" bind:tap="onResetFilters">重置筛选</t-button>
+    <view class="astral-card state-card">
+      <view class="state-card__icon-wrap state-card__icon-wrap--warn">
+        <view class="ui-icon ui-icon--xl ui-icon--eye-off" />
+      </view>
+      <text class="state-card__title">{{filteredEmptyMessage}}</text>
+      <text class="state-card__desc">重置筛选条件即可查看本榜单全部 {{totalEntryCount}} 个收录仓库</text>
+      <view class="state-card__actions">
+        <view
+          class="state-card__btn state-card__btn--ghost"
+          hover-class="press-chip"
+          aria-role="button"
+          bind:tap="onResetFilters"
+        >重置筛选</view>
+      </view>
     </view>
   </view>
 
-  <!-- Unified Full-Width Rank Entry Feed (NO.01 - NO.25 across all Sort Lenses) -->
+  <!-- Compact, High-Density Rank Entry Feed (footer-free cards, 2.5~3 cards/viewport) -->
   <view
     class="board-feed {{isSweeping ? 'board-feed--revealing' : ''}}"
     wx:else
@@ -369,8 +414,8 @@
       >
         <view class="rank-card__main">
           <view class="rank-col">
-            <view class="rank-badge {{item.podiumTier ? 'rank-badge--' + item.podiumTier : ''}}">
-              <text class="num rank-numeral {{item.podiumTier ? 'rank-numeral--' + item.podiumTier : ''}}">{{item.rankLabel}}</text>
+            <view class="rank-badge">
+              <view class="num rank-numeral {{item.podiumTier ? 'rank-numeral--' + item.podiumTier : (activeSortMode !== 'official' && index < 3 ? 'rank-numeral--lens' : '')}}">{{item.rankLabel}}</view>
             </view>
             <text
               wx:if="{{item.movementTone && activeSortMode === 'official' && item.movementTone !== 'new'}}"
@@ -379,29 +424,68 @@
           </view>
 
           <view class="entry-body">
-            <view class="entry-eyebrow-row">
-              <text class="eyebrow entry-owner">{{item.owner}}/</text>
-              <text
-                wx:if="{{item.movementTone === 'new'}}"
-                class="signal-glyph signal-glyph--new"
-              >{{item.movementLabel}}</text>
-              <text
-                wx:if="{{item.officialRankLabel}}"
-                class="mono num official-rank-badge"
-              >{{item.officialRankLabel}}</text>
-              <text
-                wx:if="{{activeSortMode !== 'official' && item.movementTone && item.movementTone !== 'new'}}"
-                class="signal-glyph signal-glyph--{{item.movementTone}}"
-              >{{item.movementLabel}}</text>
-              <text
-                wx:if="{{item.newbornLabel}}"
-                class="num newborn-badge"
-              >{{item.newbornLabel}}</text>
+            <!-- Top Row: Owner/Badges on left, Ergonomic Corner Icon Actions on right -->
+            <view class="entry-top-row">
+              <view class="entry-identity">
+                <view class="entry-eyebrow-row">
+                  <text class="eyebrow entry-owner">{{item.owner}}/</text>
+                  <text
+                    wx:if="{{item.movementTone === 'new'}}"
+                    class="signal-glyph signal-glyph--new"
+                  >{{item.movementLabel}}</text>
+                  <text
+                    wx:if="{{item.officialRankLabel}}"
+                    class="mono num official-rank-badge"
+                  >{{item.officialRankLabel}}</text>
+                  <text
+                    wx:if="{{activeSortMode !== 'official' && item.movementTone && item.movementTone !== 'new'}}"
+                    class="signal-glyph signal-glyph--{{item.movementTone}}"
+                  >{{item.movementLabel}}</text>
+                  <text
+                    wx:if="{{item.newbornLabel}}"
+                    class="num newborn-badge"
+                  >{{item.newbornLabel}}</text>
+                </view>
+                <text class="repo-title entry-name">{{item.name}}</text>
+              </view>
+
+              <view class="entry-corner-actions">
+                <view
+                  class="corner-icon-btn {{item.isBookmarked ? 'corner-icon-btn--bookmarked' : ''}}"
+                  hover-class="press-chip"
+                  hover-stop-propagation="{{true}}"
+                  aria-role="button"
+                  aria-label="{{item.isBookmarked ? '取消收藏 ' + item.slug : '收藏 ' + item.slug}}"
+                  data-slug="{{item.slug}}"
+                  catch:tap="onToggleBookmark"
+                >
+                  <view class="ui-icon ui-icon--sm {{item.isBookmarked ? 'ui-icon--bookmark' : 'ui-icon--bookmark-outline'}}" />
+                </view>
+
+                <view
+                  class="corner-icon-btn {{item.isRead ? 'corner-icon-btn--read' : ''}}"
+                  hover-class="press-chip"
+                  hover-stop-propagation="{{true}}"
+                  aria-role="button"
+                  aria-label="{{item.isRead ? '取消已读 ' + item.slug : '标为已读 ' + item.slug}}"
+                  data-slug="{{item.slug}}"
+                  catch:tap="onToggleReadMarker"
+                >
+                  <view class="ui-icon ui-icon--sm {{item.isRead ? 'ui-icon--check-circle' : 'ui-icon--eye'}}" />
+                </view>
+              </view>
             </view>
 
-            <text class="repo-title entry-name">{{item.name}}</text>
-
             <text class="entry-desc {{item.hasBrief ? '' : 'entry-desc--fallback'}}">{{item.displaySummary || '暂无仓库简介'}}</text>
+
+            <view class="entry-tech-tags" wx:if="{{item.displayTags.length > 0}}">
+              <text
+                wx:for="{{item.displayTags}}"
+                wx:for-item="tag"
+                wx:key="*this"
+                class="mono entry-tech-tag"
+              >{{tag}}</text>
+            </view>
 
             <view class="entry-meta">
               <view class="meta-cluster">
@@ -413,68 +497,118 @@
                   <text class="meta-item">{{item.primaryLanguage}}</text>
                 </view>
                 <text class="meta-sep" wx:if="{{item.primaryLanguage}}">·</text>
-                <text class="num meta-item">★ {{item.totalStarsLabel}}</text>
+                <view class="meta-stars-wrap">
+                  <view class="ui-icon ui-icon--xs ui-icon--star meta-star-icon" />
+                  <text class="num meta-item">{{item.totalStarsLabel}}</text>
+                </view>
                 <text class="meta-sep" wx:if="{{item.streakLabel}}">·</text>
                 <text class="num meta-item" wx:if="{{item.streakLabel}}">{{item.streakLabel}}</text>
               </view>
 
               <view class="gain-cluster">
                 <view class="surge-metric-stack" wx:if="{{item.surgeRatioLabel}}">
-                  <text class="num surge-ratio-badge">倍率 {{item.surgeRatioLabel}}</text>
+                  <text class="num surge-ratio-badge">涨幅 {{item.surgeRatioLabel}}</text>
                   <view class="gain-wrap gain-wrap--sub">
-                    <text class="gain-star">★</text>
+                    <view class="ui-icon ui-icon--xs ui-icon--star gain-star-icon gain-star-icon--sub" />
                     <text class="num gain-num gain-num--sub">+{{item.starsGainedLabel}}</text>
                   </view>
                 </view>
-                <view class="gain-wrap" wx:else>
-                  <text class="gain-star">★</text>
-                  <text class="num gain-num">+{{item.starsGainedLabel}}</text>
-                  <text class="gain-unit">{{selectedDate ? '' : gainUnitLabel}}</text>
+                <view class="gain-visual-stack" wx:else>
+                  <view class="gain-wrap">
+                    <view class="ui-icon ui-icon--xs ui-icon--star gain-star-icon" />
+                    <text class="num gain-num">+{{item.starsGainedLabel}}</text>
+                    <text class="gain-unit">{{selectedDate ? archiveGainUnitLabel : gainUnitLabel}}</text>
+                  </view>
+                  <view
+                    wx:if="{{item.sparklineSvgUri}}"
+                    class="gain-sparkline"
+                    style="background-image: url({{item.sparklineSvgUri}});"
+                    aria-label="近期在榜星标走势"
+                  />
+                  <view class="gain-meter" wx:elif="{{item.gainMeterPct > 0}}">
+                    <view class="gain-meter__fill" style="width: {{item.gainMeterPct}}%;" />
+                  </view>
                 </view>
               </view>
             </view>
-          </view>
-        </view>
-
-        <!-- Ergonomic Quick Actions: Inline Bookmark Toggle & Reversible Read Toggle -->
-        <view class="rank-card__actions">
-          <view
-            class="card-action-btn {{item.isBookmarked ? 'card-action-btn--bookmarked' : ''}}"
-            hover-class="press-chip"
-            hover-stop-propagation="{{true}}"
-            data-slug="{{item.slug}}"
-            catch:tap="onToggleBookmark"
-          >
-            <view class="ui-icon ui-icon--sm {{item.isBookmarked ? 'ui-icon--bookmark' : 'ui-icon--bookmark-outline'}} card-action-btn__icon" />
-            <text>{{item.isBookmarked ? '已收藏' : '收藏'}}</text>
-          </view>
-
-          <view
-            class="card-action-btn {{item.isRead ? 'card-action-btn--read' : ''}}"
-            hover-class="press-chip"
-            hover-stop-propagation="{{true}}"
-            data-slug="{{item.slug}}"
-            catch:tap="onToggleReadMarker"
-          >
-            <view class="ui-icon ui-icon--sm {{item.isRead ? 'ui-icon--check' : 'ui-icon--eye'}} card-action-btn__icon" />
-            <text>{{item.isRead ? '已读' : '标为已读'}}</text>
           </view>
         </view>
       </view>
     </view>
   </view>
 
-  <!-- 5-Second Bottom Undo Snackbar when Hiding Read Entry -->
-  <view class="undo-bar" wx:if="{{undoVisible}}">
-    <text class="undo-bar__message">{{undoMessage}}</text>
+  <!-- Unified Bottom Action Snackbar (5s Read-Hide Undo OR 3s Bookmark Shelf Switch) -->
+  <view class="undo-bar" wx:if="{{snackbarVisible}}">
+    <text class="undo-bar__message">{{snackbarMessage}}</text>
     <view
       class="undo-bar__action"
       hover-class="press-chip"
-      bind:tap="onUndoHideRead"
-    >撤销</view>
+      aria-role="button"
+      bind:tap="onTapSnackbarAction"
+    >{{snackbarActionLabel}}</view>
   </view>
 
-  <!-- Real Available-Archive-Dates Bottom Sheet -->
+  <!-- Viewport-Centered Fixed Modal for Official Order Explanation (works at any scroll position) -->
+  <view wx:if="{{showSortExplainer}}" class="explainer-modal-root">
+    <view
+      class="explainer-modal-backdrop"
+      catchtouchmove="noop"
+      bind:tap="onCloseSortExplainer"
+    />
+    <view class="astral-card sort-explainer-modal" catch:tap="noop">
+      <view class="sort-explainer__head">
+        <text class="sort-explainer__title">为什么高涨星仓库有时排在后面？</text>
+        <view
+          class="sort-explainer__close"
+          hover-class="press-chip"
+          aria-role="button"
+          aria-label="关闭排序说明"
+          bind:tap="onCloseSortExplainer"
+        >
+          <view class="ui-icon ui-icon--close sort-explainer__close-icon" />
+        </view>
+      </view>
+      <text class="sort-explainer__lead">GitHub 官方趋势榜并非仅按纯星标增量排位，而是综合四类热度信号：</text>
+      <view class="sort-explainer__factors">
+        <text class="sort-explainer__factor">· 短窗增速：近几小时的即时星标爆发权重高于整段累计</text>
+        <text class="sort-explainer__factor">· 时效衰减：越接近当前时刻的新增关注权重越高</text>
+        <text class="sort-explainer__factor">· 活跃加权：综合 Fork、代码提交与社区讨论等活跃信号</text>
+        <text class="sort-explainer__factor">· 防刷修正：对异常集中加星或低权重账号做降权处理</text>
+      </view>
+      <text class="sort-explainer__lens-note">「涨星最多」按当前周期净增星标直排；「黑马涨幅」按增量占前期基数比例（基数保底 100 星）凸显爆发新秀。</text>
+      <view class="sort-explainer__actions">
+        <view
+          wx:for="{{explainerJumpOptions}}"
+          wx:key="mode"
+          class="explainer-jump-btn {{item.mode === 'surgeRatio' ? 'explainer-jump-btn--surge' : ''}} {{activeSortMode === item.mode ? 'explainer-jump-btn--active' : ''}}"
+          hover-class="press-chip"
+          data-mode="{{item.mode}}"
+          bind:tap="onSelectSortMode"
+        >{{activeSortMode === item.mode ? '当前：' + item.label : '切到「' + item.label + '」'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- In-Page All-Languages Picker Drawer -->
+  <language-sheet
+    visible="{{languageSheetVisible}}"
+    active-scope="{{activeLanguageScope}}"
+    pinned-scopes="{{pinnedLanguageScopes}}"
+    bind:close="onCloseLanguageSheet"
+    bind:select="onPickLanguageFromSheet"
+    bind:manage="onOpenLanguageSettings"
+  />
+
+  <!-- Quick Tactical Shelf Sheet triggered from Board Bookmark Snackbar -->
+  <shelf-sheet
+    visible="{{shelfSheetVisible}}"
+    repository-slug="{{shelfSheetSlug}}"
+    current-shelf="{{shelfSheetCurrent}}"
+    bind:close="onCloseShelfSheet"
+    bind:select="onSelectBookmarkShelf"
+  />
+
+  <!-- Month-Grouped Available-Archive-Dates Bottom Sheet -->
   <view wx:if="{{archiveSheetVisible}}" class="archive-sheet-root">
     <view
       class="archive-sheet-backdrop"
@@ -492,6 +626,8 @@
         <view
           class="archive-sheet-close"
           hover-class="press-chip"
+          aria-role="button"
+          aria-label="关闭历史归档抽屉"
           bind:tap="onCloseArchiveSheet"
         >
           <view class="ui-icon ui-icon--close archive-sheet-close-icon" />
@@ -506,6 +642,7 @@
         class="archive-sheet-return"
         wx:if="{{selectedDate}}"
         hover-class="press-chip"
+        aria-role="button"
         bind:tap="onReturnToToday"
       >
         <text class="archive-sheet-return__text">返回最新实时榜单</text>
@@ -521,13 +658,14 @@
         <view
           class="archive-sheet-retry"
           hover-class="press-chip"
+          aria-role="button"
           bind:tap="onRetryArchiveDates"
         >重新加载</view>
       </view>
 
       <view
         class="archive-sheet-state"
-        wx:elif="{{availableArchiveDates.length === 0}}"
+        wx:elif="{{archiveDateGroups.length === 0}}"
       >
         <text class="archive-sheet-state-text">当前榜单暂无历史归档记录</text>
       </view>
@@ -540,20 +678,31 @@
         enhanced="{{true}}"
         show-scrollbar="{{false}}"
       >
-        <view class="archive-date-grid">
-          <view
-            wx:for="{{availableArchiveDates}}"
-            wx:key="*this"
-            class="archive-date-tile {{selectedDate === item ? 'archive-date-tile--active' : ''}}"
-            hover-class="press-chip"
-            data-date="{{item}}"
-            bind:tap="onPickArchiveDate"
-          >
-            <text class="num archive-date-tile__label">{{item}}</text>
-            <text
-              wx:if="{{selectedDate === item}}"
-              class="archive-date-tile__tag"
-            >当前</text>
+        <view
+          wx:for="{{archiveDateGroups}}"
+          wx:key="monthKey"
+          class="archive-month-group"
+        >
+          <text class="archive-month-title">{{item.monthLabel}}</text>
+          <view class="archive-date-grid">
+            <view
+              wx:for="{{item.items}}"
+              wx:for-item="day"
+              wx:key="dateKey"
+              class="archive-date-tile {{selectedDate === day.dateKey ? 'archive-date-tile--active' : ''}}"
+              hover-class="press-chip"
+              data-date="{{day.dateKey}}"
+              bind:tap="onPickArchiveDate"
+            >
+              <view class="archive-date-tile__texts">
+                <text class="num archive-date-tile__label">{{day.dayLabel}}</text>
+                <text class="archive-date-tile__sub" wx:if="{{day.subLabel}}">{{day.subLabel}}</text>
+              </view>
+              <text
+                wx:if="{{selectedDate === day.dateKey}}"
+                class="archive-date-tile__tag"
+              >当前</text>
+            </view>
           </view>
         </view>
       </scroll-view>

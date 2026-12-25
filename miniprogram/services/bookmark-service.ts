@@ -46,6 +46,109 @@ let inFlightHydration: Promise<Bookmark[]> | null = null;
 let hydrationSequence = 0;
 let mutationSequence = 0;
 
+export const DEFERRED_REMOVAL_DURATION_MS = 5000;
+
+export interface DeferredBookmarkRemovalState {
+  readonly entry: EnrichedBookmark;
+  readonly docId: string;
+}
+
+interface InternalDeferredRemoval extends DeferredBookmarkRemovalState {
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+type DeferredRemovalListener = (event: {
+  readonly kind: "staged" | "undone" | "committed" | "failed";
+  readonly entry: EnrichedBookmark;
+}) => void;
+
+let activeDeferredRemoval: InternalDeferredRemoval | null = null;
+const deferredRemovalListeners = new Set<DeferredRemovalListener>();
+
+function notifyDeferredRemovalListeners(event: {
+  readonly kind: "staged" | "undone" | "committed" | "failed";
+  readonly entry: EnrichedBookmark;
+}): void {
+  for (const listener of [...deferredRemovalListeners]) {
+    try {
+      listener(event);
+    } catch (error) {
+      console.error("Deferred bookmark removal listener failed:", error);
+    }
+  }
+}
+
+export function getPendingDeferredBookmarkRemoval(): DeferredBookmarkRemovalState | null {
+  if (!activeDeferredRemoval) {
+    return null;
+  }
+  return {
+    entry: activeDeferredRemoval.entry,
+    docId: activeDeferredRemoval.docId,
+  };
+}
+
+export function subscribeDeferredBookmarkRemoval(
+  listener: DeferredRemovalListener,
+): () => void {
+  deferredRemovalListeners.add(listener);
+  return () => {
+    deferredRemovalListeners.delete(listener);
+  };
+}
+
+export function flushDeferredBookmarkRemoval(): void {
+  const pending = activeDeferredRemoval;
+  if (!pending) {
+    return;
+  }
+  clearTimeout(pending.timer);
+  activeDeferredRemoval = null;
+
+  void removeBookmark(pending.entry.slug)
+    .then(() => {
+      notifyDeferredRemovalListeners({
+        kind: "committed",
+        entry: pending.entry,
+      });
+    })
+    .catch((error) => {
+      console.error(
+        "Failed to commit deferred bookmark removal:",
+        pending.entry.slug,
+        error,
+      );
+      notifyDeferredRemovalListeners({
+        kind: "failed",
+        entry: pending.entry,
+      });
+    });
+}
+
+export function stageDeferredBookmarkRemoval(entry: EnrichedBookmark): void {
+  if (activeDeferredRemoval) {
+    flushDeferredBookmarkRemoval();
+  }
+  const docId = repositoryDocId(entry.slug);
+  const timer = setTimeout(() => {
+    flushDeferredBookmarkRemoval();
+  }, DEFERRED_REMOVAL_DURATION_MS);
+
+  activeDeferredRemoval = { entry, docId, timer };
+  notifyDeferredRemovalListeners({ kind: "staged", entry });
+}
+
+export function undoDeferredBookmarkRemoval(): EnrichedBookmark | null {
+  const pending = activeDeferredRemoval;
+  if (!pending) {
+    return null;
+  }
+  clearTimeout(pending.timer);
+  activeDeferredRemoval = null;
+  notifyDeferredRemovalListeners({ kind: "undone", entry: pending.entry });
+  return pending.entry;
+}
+
 function toPlainBookmark(doc: StoredBookmarkDoc): Bookmark {
   const totalStars = isNonNegativeFiniteNumber(doc.totalStars)
     ? doc.totalStars

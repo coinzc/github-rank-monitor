@@ -245,6 +245,7 @@ describe("runSyncCycle", () => {
           starsGained: 1280,
           description: "The React Framework",
           briefOneLine: null,
+          technologyTags: ["react", "nextjs"],
           rankDelta: null,
           isNewEntry: false,
           consecutiveDays: 1,
@@ -261,6 +262,7 @@ describe("runSyncCycle", () => {
           starsGained: 95,
           description: null,
           briefOneLine: null,
+          technologyTags: ["python", "linter"],
           rankDelta: null,
           isNewEntry: false,
           consecutiveDays: 1,
@@ -323,7 +325,12 @@ describe("runSyncCycle", () => {
       activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
       latestPeriodGains: { daily: 1280 },
       trajectory: [
-        { dateKey: "2026-12-18", bestRank: 1, totalStars: 128500 },
+        {
+          dateKey: "2026-12-18",
+          bestRank: 1,
+          totalStars: 128500,
+          boardKey: "daily:all",
+        },
       ],
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
@@ -359,7 +366,12 @@ describe("runSyncCycle", () => {
       activePlacementsCapturedAt: "2026-12-18T12:00:00.000Z",
       latestPeriodGains: { daily: 1200 },
       trajectory: [
-        { dateKey: "2026-12-18", bestRank: 3, totalStars: 340500 },
+        {
+          dateKey: "2026-12-18",
+          bestRank: 3,
+          totalStars: 340500,
+          boardKey: "daily:all",
+        },
       ],
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
@@ -867,8 +879,10 @@ describe("runSyncCycle", () => {
         isNewEntry: false,
         consecutiveDays: 2,
         cumulativeAppearances: null,
+        recentStars: [100000, 100400],
       },
     ]);
+    expect(day2Latest?.entries[1]?.recentStars).toBeUndefined();
 
     // Daily archive for 2026-12-11 reflects the 23:55 UTC+8 final run
     expect(
@@ -898,6 +912,7 @@ describe("runSyncCycle", () => {
         rankDelta: 2,
         isNewEntry: false,
         consecutiveDays: 3,
+        recentStars: [100000, 100400, 101000],
       },
       {
         rank: 2,
@@ -905,6 +920,7 @@ describe("runSyncCycle", () => {
         rankDelta: null,
         isNewEntry: true,
         consecutiveDays: 1,
+        recentStars: [340000, 341000],
       },
     ]);
   });
@@ -1438,8 +1454,18 @@ describe("runSyncCycle", () => {
       daily: 520,
     });
     expect(nextRepository?.trajectory).toEqual([
-      { dateKey: "2026-12-10", bestRank: 1, totalStars: 125000 },
-      { dateKey: "2026-12-15", bestRank: 3, totalStars: 128000 },
+      {
+        dateKey: "2026-12-10",
+        bestRank: 1,
+        totalStars: 125000,
+        boardKey: "daily:typescript",
+      },
+      {
+        dateKey: "2026-12-15",
+        bestRank: 3,
+        totalStars: 128000,
+        boardKey: "daily:all",
+      },
     ]);
   });
 

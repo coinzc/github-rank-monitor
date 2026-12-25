@@ -1,0 +1,79 @@
+<view
+  wx:if="{{visible}}"
+  class="lang-sheet-root"
+>
+  <view
+    class="lang-sheet-backdrop"
+    catchtouchmove="noop"
+    bind:tap="onClose"
+  />
+  <view class="lang-sheet-panel" catch:tap="noop">
+    <view class="lang-sheet-handle" />
+
+    <view class="lang-sheet-header">
+      <view class="lang-sheet-heading">
+        <text class="lang-sheet-title">选择编程语言</text>
+        <text class="lang-sheet-subtitle">共 {{items.length}} 个追踪维度 · 轻触即刻切换榜单</text>
+      </view>
+      <view
+        class="lang-sheet-close"
+        hover-class="press-chip"
+        aria-role="button"
+        aria-label="关闭语言选择抽屉"
+        bind:tap="onClose"
+      >
+        <view class="ui-icon ui-icon--close lang-sheet-close-icon" />
+      </view>
+    </view>
+
+    <scroll-view
+      class="lang-sheet-scroll"
+      scroll-y="{{true}}"
+      enhanced="{{true}}"
+      show-scrollbar="{{false}}"
+    >
+      <view class="lang-sheet-grid">
+        <view
+          wx:for="{{items}}"
+          wx:key="scope"
+          class="lang-tile {{activeScope === item.scope ? 'lang-tile--active' : ''}}"
+          hover-class="press-chip"
+          aria-role="button"
+          aria-label="切换到{{item.label}}榜单"
+          data-scope="{{item.scope}}"
+          bind:tap="onSelectScope"
+        >
+          <view class="lang-tile__main">
+            <view
+              wx:if="{{item.scope === 'all'}}"
+              class="ui-icon ui-icon--xs ui-icon--spark lang-tile__spark"
+            />
+            <view
+              wx:else
+              class="lang-dot"
+              style="background-color: {{item.dotColor}};"
+            />
+            <text class="lang-tile__label">{{item.label}}</text>
+          </view>
+          <view
+            wx:if="{{item.isPinned}}"
+            class="ui-icon ui-icon--xs ui-icon--star lang-tile__pin"
+          />
+        </view>
+      </view>
+    </scroll-view>
+
+    <view
+      class="lang-sheet-manage"
+      hover-class="press-chip"
+      aria-role="button"
+      bind:tap="onManagePinned"
+    >
+      <view class="lang-sheet-manage__left">
+        <view class="ui-icon ui-icon--sm ui-icon--sliders lang-sheet-manage__icon" />
+        <text class="lang-sheet-manage__text">调整常用置顶顺序</text>
+      </view>
+      <view class="ui-icon ui-icon--sm ui-icon--chevron-right lang-sheet-manage__arrow" />
+    </view>
+  </view>
+</view>
