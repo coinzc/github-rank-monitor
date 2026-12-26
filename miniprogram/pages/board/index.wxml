@@ -522,7 +522,7 @@
                   <view
                     wx:if="{{item.sparklineSvgUri}}"
                     class="gain-sparkline"
-                    style="background-image: url({{item.sparklineSvgUri}});"
+                    style="background-image: url('{{item.sparklineSvgUri}}');"
                     aria-label="近期在榜星标走势"
                   />
                   <view class="gain-meter" wx:elif="{{item.gainMeterPct > 0}}">

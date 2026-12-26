@@ -82,18 +82,23 @@ describe("board sparkline SVG and momentum meter", () => {
     expect(buildSparklineSvgDataUri([1200, Number.NaN, 1500], "dark")).toBe("");
 
     const darkUri = buildSparklineSvgDataUri([1000, 1400, 2100, 2850], "dark");
-    expect(darkUri.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
-    expect(darkUri).not.toMatch(/[\s"'#<>]/);
+    expect(darkUri.startsWith("data:image/svg+xml,")).toBe(true);
+    // Must escape parens, quotes, hashes, semicolons, and whitespace so CSS url(...) & WXML style never break
+    expect(darkUri).not.toMatch(/[\s"'#<>()!;]/);
     const decodedDark = decodeURIComponent(
-      darkUri.slice("data:image/svg+xml;charset=utf-8,".length),
+      darkUri.slice("data:image/svg+xml,".length),
     );
     expect(decodedDark).toContain("#FFC145");
+    expect(decodedDark).toContain('gradientUnits="userSpaceOnUse"');
+    expect(decodedDark).toContain('stop-opacity="0.28"');
     expect(decodedDark).toContain("<path d=\"M4,20 ");
     expect(decodedDark).not.toContain("NaN");
 
     const lightUri = buildSparklineSvgDataUri([500, 500, 500], "light");
+    expect(lightUri.startsWith("data:image/svg+xml,")).toBe(true);
+    expect(lightUri).not.toMatch(/[\s"'#<>()!;]/);
     const decodedLight = decodeURIComponent(
-      lightUri.slice("data:image/svg+xml;charset=utf-8,".length),
+      lightUri.slice("data:image/svg+xml,".length),
     );
     expect(decodedLight).toContain("#D97706");
     expect(decodedLight).toContain("#FDFDFC");
