@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips, ${result.refreshedBookmarkedRepositoryCount} off-board bookmarked Repository refreshes) at ${result.capturedAt}`,
+    `Synced ${result.syncedBoards.length} boards (${result.failedBoards.length} board failures, ${result.briefFailures.length} brief skips, ${result.activePlacementFailures.length} active placement failures, ${result.refreshedBookmarkedRepositoryCount} off-board bookmarked Repository refreshes) at ${result.capturedAt}`,
   );
 
   for (const failure of result.failedBoards) {
@@ -125,6 +125,12 @@ async function main(): Promise<void> {
   for (const briefFailure of result.briefFailures) {
     console.warn(
       `Skipped Brief for ${briefFailure.slug}: ${briefFailure.reason}`,
+    );
+  }
+
+  for (const placementFailure of result.activePlacementFailures) {
+    console.warn(
+      `Skipped Active Placement update for ${placementFailure.slug}: ${placementFailure.reason}`,
     );
   }
 

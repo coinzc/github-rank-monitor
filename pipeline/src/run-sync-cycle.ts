@@ -86,11 +86,17 @@ export interface BriefGenerationFailure {
   readonly reason: string;
 }
 
+export interface ActivePlacementFailure {
+  readonly slug: RepositorySlug;
+  readonly reason: string;
+}
+
 export interface SyncCycleResult {
   readonly capturedAt: string;
   readonly syncedBoards: readonly BoardLatest[];
   readonly failedBoards: readonly BoardSyncFailure[];
   readonly briefFailures: readonly BriefGenerationFailure[];
+  readonly activePlacementFailures: readonly ActivePlacementFailure[];
   readonly refreshedBookmarkedRepositoryCount: number;
   readonly exceededFailureThreshold: boolean;
 }
@@ -564,8 +570,9 @@ async function syncSingleBoard(
 async function persistCycleActivePlacements(
   deps: SyncCycleDeps,
   context: CycleRepositoryContext,
-): Promise<void> {
+): Promise<ActivePlacementFailure[]> {
   const entries = Array.from(context.activePlacementsByDocId.entries());
+  const failures: ActivePlacementFailure[] = [];
   await mapWithConcurrency(
     entries,
     context.repositoryConcurrency,
@@ -582,10 +589,18 @@ async function persistCycleActivePlacements(
         ),
         activePlacementsCapturedAt: context.capturedAt,
       };
-      context.repositoryCache.set(docId, updated);
-      await deps.store.upsertRepository(updated);
+      try {
+        await deps.store.upsertRepository(updated);
+        context.repositoryCache.set(docId, updated);
+      } catch (error) {
+        failures.push({
+          slug: repository.slug,
+          reason: toErrorMessage(error),
+        });
+      }
     },
   );
+  return failures;
 }
 
 export async function runSyncCycle(
@@ -697,9 +712,10 @@ export async function runSyncCycle(
 
   // Persist cycle-wide Active Placements only after all Boards complete (with daily:all
   // succeeding when requested) so clients never observe partial mid-cycle placements.
-  if (syncedBoards.length > 0 && !(dailyAllRequested && dailyAllFailed)) {
-    await persistCycleActivePlacements(deps, repositoryContext);
-  }
+  const activePlacementFailures =
+    syncedBoards.length > 0 && !(dailyAllRequested && dailyAllFailed)
+      ? await persistCycleActivePlacements(deps, repositoryContext)
+      : [];
 
   const shouldRefreshOffBoardBookmarks = !(
     boards.length > 0 &&
@@ -726,6 +742,7 @@ export async function runSyncCycle(
     syncedBoards,
     failedBoards,
     briefFailures: repositoryContext.briefFailures,
+    activePlacementFailures,
     refreshedBookmarkedRepositoryCount,
     exceededFailureThreshold,
   };

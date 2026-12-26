@@ -20,6 +20,10 @@ import {
   type RepositorySlug,
   type Snapshot,
 } from "@github-rank-monitor/shared";
+import {
+  isTransientCloudBaseError,
+  withCloudBaseRetry,
+} from "../src/adapters/cloudbase-ranking-store.js";
 import { createGitHubHttpDataSource } from "../src/adapters/github-http-data-source.js";
 import type {
   BriefGenerationInput,
@@ -2606,5 +2610,141 @@ describe("runSyncCycle", () => {
       trajectory: [{ dateKey: "2026-12-10", bestRank: 10, totalStars: 500 }],
       updatedAt: "2026-12-18T12:00:00.000Z",
     });
+  });
+
+  test("retries transient CloudBase timeout errors with exponential backoff and fails fast on permanent errors", async () => {
+    const socketTimeout = Object.assign(new Error("request timeout"), {
+      code: "ESOCKETTIMEDOUT",
+    });
+    expect(isTransientCloudBaseError(socketTimeout)).toBe(true);
+    expect(isTransientCloudBaseError(new Error("socket hang up"))).toBe(true);
+    expect(isTransientCloudBaseError(new Error("PERMISSION_DENIED"))).toBe(
+      false,
+    );
+
+    const delays: number[] = [];
+    let attempts = 0;
+    const value = await withCloudBaseRetry(
+      "upsertRepository(test)",
+      async () => {
+        attempts += 1;
+        if (attempts < 3) {
+          throw socketTimeout;
+        }
+        return "ok";
+      },
+      {
+        maxAttempts: 3,
+        baseDelayMs: 50,
+        sleep: async (ms) => {
+          delays.push(ms);
+        },
+      },
+    );
+    expect(value).toBe("ok");
+    expect(attempts).toBe(3);
+    expect(delays).toEqual([50, 150]);
+
+    let permanentAttempts = 0;
+    await expect(
+      withCloudBaseRetry(
+        "upsertRepository(perm)",
+        async () => {
+          permanentAttempts += 1;
+          throw new Error("PERMISSION_DENIED");
+        },
+        {
+          maxAttempts: 3,
+          sleep: async () => {},
+        },
+      ),
+    ).rejects.toThrow("PERMISSION_DENIED");
+    expect(permanentAttempts).toBe(1);
+  });
+
+  test("isolates per-repository failures during persistCycleActivePlacements without aborting the cycle or off-board bookmark refresh", async () => {
+    const baseStore = createInMemoryRankingStore();
+    await baseStore.upsertRepository({
+      slug: "offboard/saved",
+      owner: "offboard",
+      name: "saved",
+      url: "https://github.com/offboard/saved",
+      description: "Saved repo",
+      primaryLanguage: "TypeScript",
+      totalStars: 100,
+      forks: 10,
+      license: "MIT",
+      topics: [],
+      brief: null,
+      latestPeriodGains: { daily: 5 },
+      trajectory: [{ dateKey: "2026-12-20", bestRank: 12, totalStars: 100 }],
+      latestRankedAt: "2026-12-20T12:00:00.000Z",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    baseStore.seedBookmarkedSlugs(["offboard/saved"]);
+
+    const store: RankingStore = {
+      ...baseStore,
+      async upsertRepository(repository) {
+        if (
+          repository.slug === "owner/fail-placement" &&
+          repository.activePlacementsCapturedAt === "2026-12-26T12:00:00.000Z"
+        ) {
+          throw new Error("request timeout");
+        }
+        await baseStore.upsertRepository(repository);
+      },
+    };
+
+    const html = buildTrendingHtml([
+      { owner: "owner", name: "fail-placement", stars: 500, gain: 100 },
+      { owner: "owner", name: "ok-placement", stars: 400, gain: 80 },
+    ]);
+    const baseGithub = createStubGitHubDataSource(html);
+    const github: GitHubDataSource = {
+      ...baseGithub,
+      async fetchRepositoryMetadata(owner, name) {
+        if (owner === "offboard" && name === "saved") {
+          return {
+            description: "Saved repo",
+            primaryLanguage: "TypeScript",
+            totalStars: 150,
+            forks: 15,
+            license: "MIT",
+            topics: [],
+          };
+        }
+        return baseGithub.fetchRepositoryMetadata(owner, name);
+      },
+    };
+
+    const result = await runSyncCycle(
+      {
+        github,
+        store,
+        clock: createFixedClock("2026-12-26T12:00:00.000Z"),
+      },
+      { boards: [DAILY_ALL_BOARD] },
+    );
+
+    expect(result.exceededFailureThreshold).toBe(false);
+    expect(result.syncedBoards).toHaveLength(1);
+    expect(result.activePlacementFailures).toEqual([
+      { slug: "owner/fail-placement", reason: "request timeout" },
+    ]);
+    expect(result.refreshedBookmarkedRepositoryCount).toBe(1);
+    expect(
+      (await baseStore.getRepository("owner/ok-placement"))?.activePlacements,
+    ).toEqual([
+      {
+        boardKey: "daily:all",
+        period: "daily",
+        languageScope: "all",
+        rank: 2,
+      },
+    ]);
+    expect(
+      (await baseStore.getRepository("offboard/saved"))?.totalStars,
+    ).toBe(150);
   });
 });

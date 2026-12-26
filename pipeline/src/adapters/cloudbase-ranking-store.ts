@@ -27,6 +27,81 @@ function stripDocId<T extends object>(doc: T & { _id?: unknown }): T {
 }
 
 const CLOUDBASE_ADMIN_BATCH_LIMIT = 100;
+const CLOUDBASE_REQUEST_TIMEOUT_MS = 30_000;
+const CLOUDBASE_MAX_ATTEMPTS = 3;
+const CLOUDBASE_RETRY_BASE_DELAY_MS = 500;
+
+const TRANSIENT_ERROR_CODES = new Set([
+  "ESOCKETTIMEDOUT",
+  "ETIMEDOUT",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EPIPE",
+  "EAI_AGAIN",
+]);
+
+const TRANSIENT_ERROR_PATTERNS = [
+  /request timeout/i,
+  /connect timeout/i,
+  /socket hang up/i,
+  /network error/i,
+  /exceeded time limit/i,
+  /INTERNAL_ERROR/i,
+];
+
+export function isTransientCloudBaseError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string" && TRANSIENT_ERROR_CODES.has(code)) {
+    return true;
+  }
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown }).message === "string"
+        ? (error as { message: string }).message
+        : "";
+  return TRANSIENT_ERROR_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function withCloudBaseRetry<T>(
+  operationName: string,
+  operation: () => Promise<T>,
+  options: {
+    readonly maxAttempts?: number;
+    readonly baseDelayMs?: number;
+    readonly sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<T> {
+  const maxAttempts = Math.max(1, options.maxAttempts ?? CLOUDBASE_MAX_ATTEMPTS);
+  const baseDelayMs = options.baseDelayMs ?? CLOUDBASE_RETRY_BASE_DELAY_MS;
+  const sleep = options.sleep ?? defaultSleep;
+
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= maxAttempts || !isTransientCloudBaseError(error)) {
+        throw error;
+      }
+      const delayMs = baseDelayMs * 3 ** (attempt - 1);
+      const reason = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `[CloudBase] Transient error in ${operationName} (attempt ${attempt}/${maxAttempts}): ${reason}; retrying in ${delayMs}ms`,
+      );
+      await sleep(delayMs);
+    }
+  }
+  throw lastError;
+}
 
 function parseCanonicalSlug(value: unknown): RepositorySlug | null {
   if (typeof value !== "string") {
@@ -51,39 +126,48 @@ export function createCloudBaseRankingStore(
     env: config.envId,
     secretId: config.secretId,
     secretKey: config.secretKey,
+    timeout: CLOUDBASE_REQUEST_TIMEOUT_MS,
   });
   const db = app.database();
   const _ = db.command;
 
   return {
     async saveBoardLatest(boardLatest: BoardLatest): Promise<void> {
-      await db
-        .collection(COLLECTIONS.BOARD_LATEST)
-        .doc(boardLatest.boardKey)
-        .set(boardLatest);
+      await withCloudBaseRetry(`saveBoardLatest(${boardLatest.boardKey})`, () =>
+        db
+          .collection(COLLECTIONS.BOARD_LATEST)
+          .doc(boardLatest.boardKey)
+          .set(boardLatest),
+      );
     },
 
     async saveSnapshot(snapshot: Snapshot): Promise<void> {
       const docId = snapshot.isDailyArchive
         ? snapshotDailyArchiveDocId(snapshot.boardKey, snapshot.dateKey)
         : snapshotFineDocId(snapshot.boardKey, snapshot.capturedAt);
-      await db.collection(COLLECTIONS.SNAPSHOTS).doc(docId).set(snapshot);
+      await withCloudBaseRetry(`saveSnapshot(${docId})`, () =>
+        db.collection(COLLECTIONS.SNAPSHOTS).doc(docId).set(snapshot),
+      );
     },
 
     async getLatestDailyArchiveInRange(
       boardKey: BoardKey,
       range: DateKeyRange,
     ): Promise<Snapshot | null> {
-      const result = await db
-        .collection(COLLECTIONS.SNAPSHOTS)
-        .where({
-          boardKey,
-          isDailyArchive: true,
-          dateKey: _.gte(range.startDateKey).and(_.lte(range.endDateKey)),
-        })
-        .orderBy("dateKey", "desc")
-        .limit(1)
-        .get();
+      const result = await withCloudBaseRetry(
+        `getLatestDailyArchiveInRange(${boardKey})`,
+        () =>
+          db
+            .collection(COLLECTIONS.SNAPSHOTS)
+            .where({
+              boardKey,
+              isDailyArchive: true,
+              dateKey: _.gte(range.startDateKey).and(_.lte(range.endDateKey)),
+            })
+            .orderBy("dateKey", "desc")
+            .limit(1)
+            .get(),
+      );
       const doc = result.data[0] as
         | (Snapshot & { _id?: unknown })
         | undefined;
@@ -94,29 +178,34 @@ export function createCloudBaseRankingStore(
       boardKey: BoardKey,
       cutoffDateKey: DateKey,
     ): Promise<void> {
-      await db
-        .collection(COLLECTIONS.SNAPSHOTS)
-        .where({
-          boardKey,
-          isDailyArchive: false,
-          dateKey: _.lt(cutoffDateKey),
-        })
-        .remove();
+      await withCloudBaseRetry(`deleteFineSnapshotsBefore(${boardKey})`, () =>
+        db
+          .collection(COLLECTIONS.SNAPSHOTS)
+          .where({
+            boardKey,
+            isDailyArchive: false,
+            dateKey: _.lt(cutoffDateKey),
+          })
+          .remove(),
+      );
     },
 
     async upsertRepository(repository: Repository): Promise<void> {
-      await db
-        .collection(COLLECTIONS.REPOSITORIES)
-        .doc(repositoryDocId(repository.slug))
-        .set(repository);
+      const docId = repositoryDocId(repository.slug);
+      await withCloudBaseRetry(`upsertRepository(${docId})`, () =>
+        db.collection(COLLECTIONS.REPOSITORIES).doc(docId).set(repository),
+      );
     },
 
     async getRepository(slug: RepositorySlug): Promise<Repository | null> {
-      const result = await db
-        .collection(COLLECTIONS.REPOSITORIES)
-        .where({ _id: repositoryDocId(slug) })
-        .limit(1)
-        .get();
+      const docId = repositoryDocId(slug);
+      const result = await withCloudBaseRetry(`getRepository(${docId})`, () =>
+        db
+          .collection(COLLECTIONS.REPOSITORIES)
+          .where({ _id: docId })
+          .limit(1)
+          .get(),
+      );
       const doc = result.data[0] as
         | (Repository & { _id?: unknown })
         | undefined;
@@ -143,11 +232,15 @@ export function createCloudBaseRankingStore(
           offset,
           offset + CLOUDBASE_ADMIN_BATCH_LIMIT,
         );
-        const result = await db
-          .collection(COLLECTIONS.REPOSITORIES)
-          .where({ _id: _.in(chunk) })
-          .limit(chunk.length)
-          .get();
+        const result = await withCloudBaseRetry(
+          `getRepositories(offset=${offset}, size=${chunk.length})`,
+          () =>
+            db
+              .collection(COLLECTIONS.REPOSITORIES)
+              .where({ _id: _.in(chunk) })
+              .limit(chunk.length)
+              .get(),
+        );
         const docs = result.data as Array<Repository & { _id?: unknown }>;
         for (const doc of docs) {
           if (doc) {
@@ -164,15 +257,21 @@ export function createCloudBaseRankingStore(
       let lastId: string | null = null;
 
       while (true) {
-        const baseQuery = db.collection(COLLECTIONS.READER_BOOKMARKS);
-        const scopedQuery = lastId
-          ? baseQuery.where({ _id: _.gt(lastId) })
-          : baseQuery;
-        const result = await scopedQuery
-          .orderBy("_id", "asc")
-          .field({ _id: true, slug: true })
-          .limit(CLOUDBASE_ADMIN_BATCH_LIMIT)
-          .get();
+        const cursor = lastId;
+        const result = await withCloudBaseRetry(
+          `listDistinctBookmarkedSlugs(after=${cursor ?? "start"})`,
+          () => {
+            const baseQuery = db.collection(COLLECTIONS.READER_BOOKMARKS);
+            const scopedQuery = cursor
+              ? baseQuery.where({ _id: _.gt(cursor) })
+              : baseQuery;
+            return scopedQuery
+              .orderBy("_id", "asc")
+              .field({ _id: true, slug: true })
+              .limit(CLOUDBASE_ADMIN_BATCH_LIMIT)
+              .get();
+          },
+        );
 
         const docs = result.data as Array<{ _id?: unknown; slug?: unknown }>;
         if (docs.length === 0) {
